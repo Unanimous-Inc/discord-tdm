@@ -563,3 +563,7 @@ export fn input(id: string, label: string): Input {
   return new Input().named(id).label(label);
 }
 
+export fn display(content: string): TextDisplay {
+  return new TextDisplay().text(content);
+}
+export fn thumb(url: string): Thumbnail { return new Thumbnail().url(url); }
