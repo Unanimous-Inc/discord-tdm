@@ -113,3 +113,6 @@ export const GuildMessageReactions = 1024;
 export const GuildMessageTyping = 2048;
 export const DirectMessages = 4096;
 export const DirectMessageReactions = 8192;
+export const DirectMessageTyping = 16384;
+export const MessageContent = 32768;
+export const GuildScheduledEvents = 65536;
