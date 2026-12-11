@@ -20,3 +20,19 @@ export const primary = ButtonStyle.Primary;
 export const secondary = ButtonStyle.Secondary;
 export const success = ButtonStyle.Success;
 export const danger = ButtonStyle.Danger;
+export const link = ButtonStyle.Link;
+
+// Every builder answers toJSON(); instanceof Builder tells a builder from a
+// plain object without reading a key that may not exist.
+export class Builder {
+  toJSON(): any { return {}; }
+}
+
+// What a command file exports: something the bot can register and run.
+export interface CommandDefinition {
+  handler: (ctx: any) => void;
+  toJSON(): any;
+}
+
+// ---- arguments of a slash command ------------------------------------------
+
