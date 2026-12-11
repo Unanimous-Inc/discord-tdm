@@ -469,3 +469,51 @@ export class Separator extends Builder {
   toJSON(): any { return this.data; }
 }
 
+export class Container extends Builder {
+  data: any = { type: ComponentType.Container, components: [] };
+  add(...components: any[]): Container {
+    for (const c of components) {
+      this.data.components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    return this;
+  }
+  color(color: any): Container {
+    this.data.accent_color = resolveColor(color);
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- polls ----------------------------------------------------------------
+
+export class PollBuilder extends Builder {
+  data: any = { answers: [] };
+
+  constructor(question: string = "") {
+    super();
+    if (question !== "") { this.data.question = { text: question }; }
+  }
+
+  asking(question: string): PollBuilder { this.data.question = { text: question }; return this; }
+
+  answer(text: string, emoji: string = ""): PollBuilder {
+    const media: any = { text: text };
+    if (emoji !== "") { media.emoji = { name: emoji }; }
+    this.data.answers.push({ poll_media: media });
+    return this;
+  }
+
+  // Duration in hours (Discord allows 1 to 768).
+  lasting(hours: number): PollBuilder { this.data.duration = hours; return this; }
+  multi(on: boolean = true): PollBuilder { this.data.allow_multiselect = on; return this; }
+  layout(type: number): PollBuilder { this.data.layout_type = type; return this; }
+
+  toJSON(): any { return this.data; }
+}
+
+// ---- the factories --------------------------------------------------------
+
+export fn slash(name: string, about: string): SlashCommand {
+  return new SlashCommand().named(name).about(about);
+}
+
