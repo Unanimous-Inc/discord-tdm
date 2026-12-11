@@ -1639,3 +1639,23 @@ export class AuditLogEntry {
   }
 }
 
+export class WelcomeScreen {
+  description: string;
+  welcomeChannels: any[];
+
+  constructor(data: any) {
+    this.description = data?.description ?? "";
+    this.welcomeChannels = data?.welcome_channels ?? [];
+  }
+}
+
+export class Widget {
+  enabled: boolean;
+  channelId: string;
+
+  constructor(data: any) {
+    this.enabled = data?.enabled ?? false;
+    this.channelId = data?.channel_id ?? "";
+  }
+}
+
