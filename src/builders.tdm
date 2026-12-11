@@ -1,0 +1,15 @@
+// builders.tdm - the declarative vocabulary: slash commands, embeds, buttons,
+// menus and forms.
+//
+//   slash("echo", "Says it back")
+//     .text("text", "What to say", required)
+//     .handles((ctx) => ctx.say(ctx.text("text")));
+
+import { ButtonStyle, TextInputStyle, ApplicationCommandType,
+         ApplicationCommandOptionType, ComponentType } from "./constants.tdm";
+import { resolveColor, hasKey } from "./core.tdm";
+
+// ---- the little words -----------------------------------------------------
+
+export const required = true;
+export const skippable = false;
