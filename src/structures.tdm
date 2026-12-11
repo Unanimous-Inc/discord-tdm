@@ -774,3 +774,63 @@ export class Attachment {
   }
 }
 
+export class Emoji {
+  id: string;
+  name: string;
+  animated: boolean;
+  constructor(data: any) {
+    this.id = data.id === undefined ? "" : data.id;
+    this.name = data.name;
+    this.animated = data.animated === true;
+  }
+  get url(): string {
+    return this.id === "" ? "" : CDN + "/emojis/" + this.id +
+      (this.animated ? ".gif" : ".png");
+  }
+  toString(): string {
+    if (this.id === "") { return this.name; }
+    return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
+  }
+}
+
+export class Sticker {
+  id: string;
+  name: string;
+  description: string;
+  tags: string;
+  type: number;
+  format: number;
+  available: boolean;
+  guildId: string;
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = data.name;
+    this.description = data.description === undefined ? "" : data.description;
+    this.tags = data.tags === undefined ? "" : data.tags;
+    this.type = data.type;
+    this.format = data.format_type;
+    this.available = data.available === undefined ? true : data.available;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+  }
+  get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
+  toString(): string { return this.name; }
+}
+
+export class MessageReaction {
+  emoji: Emoji;
+  count: number;
+  me: boolean;
+  message: any;
+  constructor(message: any, data: any) {
+    this.message = message;
+    this.emoji = new Emoji(data.emoji);
+    this.count = data.count;
+    this.me = data.me === true;
+  }
+  get users(): any {
+    return this.message.client.rest.get(
+      Routes.channelMessageReactions(this.message.channelId, this.message.id,
+        String(this.emoji)));
+  }
+}
+
