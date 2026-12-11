@@ -567,3 +567,7 @@ export fn display(content: string): TextDisplay {
   return new TextDisplay().text(content);
 }
 export fn thumb(url: string): Thumbnail { return new Thumbnail().url(url); }
+export fn section(...contents: string[]): Section {
+  return new Section().text(...contents);
+}
+export fn gallery(): MediaGallery { return new MediaGallery(); }
