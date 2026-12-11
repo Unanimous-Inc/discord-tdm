@@ -450,3 +450,12 @@ export const ExplicitContentFilterLevel = {
 
 export const MFALevel = { None: 0, Elevated: 1 };
 
+export const NSFWLevel = {
+  Default: 0,
+  Explicit: 1,
+  Safe: 2,
+  AgeRestricted: 3,
+};
+
+export const PremiumTier = { None: 0, Tier1: 1, Tier2: 2, Tier3: 3 };
+
