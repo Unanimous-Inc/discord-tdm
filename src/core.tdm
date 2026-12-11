@@ -1,0 +1,32 @@
+// core.tdm - the small building blocks: bits, collections, events,
+// snowflakes, errors and text formatting.
+
+import { Colors } from "./constants.tdm";
+
+// ---- bit helpers ----------------------------------------------------------
+// Tandem has no bitwise operators, so masks are done arithmetically. Every
+// Discord bit lives below 2^52, which a double represents exactly.
+
+export fn bitHas(field: number, bits: number): boolean {
+  let bit = 1;
+  while (bit <= bits) {
+    if (Math.floor(bits / bit) % 2 === 1) {
+      if (Math.floor(field / bit) % 2 !== 1) { return false; }
+    }
+    bit = bit * 2;
+  }
+  return bits !== 0;
+}
+
+export fn bitOr(a: number, b: number): number {
+  let out = 0;
+  let bit = 1;
+  while (bit <= a || bit <= b) {
+    if (Math.floor(a / bit) % 2 === 1 || Math.floor(b / bit) % 2 === 1) {
+      out += bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
