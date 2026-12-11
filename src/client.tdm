@@ -83,3 +83,632 @@ export class CommandRegistry {
   }
 }
 
+export class Client extends Emitter {
+  token: string = "";
+  intents: number = 0;
+  rest: REST;
+  user: any = null;
+  application: any = null;
+  applicationId: string = "";
+  guilds: Collection = new Collection();
+  channels: Collection = new Collection();
+  users: Collection = new Collection();
+  commands: CommandRegistry = new CommandRegistry();
+  readyTimestamp: number = 0;
+  destroyed: boolean = false;
+  allReady: boolean = false;
+  shards: Shards;
+
+  shardId: number = 0;
+  shardCount: number = 1;
+  shardProcesses: boolean = true;
+  presence: any = null;
+  autoRegister: boolean = true;
+  devGuildId: string = "";
+  commandRegistry: any = null; // set to `commands` for CommandInteraction.command
+
+  componentHandlers: any = {};
+  componentPrefixes: any[] = [];
+  modalHandlers: any = {};
+  autocompleteHandlers: any = {};
+
+  constructor(intents: number = 0) {
+    super();
+    this.intents = intents;
+    this.rest = new REST();
+    this.shards = new Shards(this);
+    this.commandRegistry = this.commands;
+  }
+
+  // ---- the short words ----------------------------------------------------
+
+  // intends(GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages)
+  intends(...bits: number[]): Client {
+    for (const b of bits) { this.intents = bitOr(this.intents, b); }
+    return this;
+  }
+
+  when(event: string, handler: fn): Client {
+    this.on(event, handler);
+    return this;
+  }
+
+  // How many shards this bot runs: split(4), or split(auto) to ask Discord.
+  split(count: number): Client {
+    this.shardCount = count;
+    return this;
+  }
+
+  // Shards as OS processes (the default) or coroutines in this process.
+  processes(on: boolean = true): Client {
+    this.shardProcesses = on;
+    return this;
+  }
+
+  coroutines(): Client {
+    this.shardProcesses = false;
+    return this;
+  }
+
+  whenShardReady(handler: (shard: Shard) => any): Client {
+    this.on(Events.ShardReady, handler);
+    return this;
+  }
+
+  whenShardDown(handler: (shard: Shard, code: number) => any): Client {
+    this.on(Events.ShardDisconnect, handler);
+    return this;
+  }
+
+  // Which shard owns a guild (snowflake >> 22 % shard count).
+  shardOf(guildId: string): number {
+    if (this.shards.count < 1) { return 0; }
+    return Math.floor(Number(guildId) / 4194304) % this.shards.count;
+  }
+  whenReady(handler: () => void): Client {
+    this.on(Events.Ready, handler);
+    return this;
+  }
+  whenMessage(handler: (message: Message) => any): Client {
+    this.on(Events.MessageCreate, handler);
+    return this;
+  }
+  whenInteraction(handler: (interaction: Interaction) => any): Client {
+    this.on(Events.InteractionCreate, handler);
+    return this;
+  }
+  whenJoin(handler: (member: GuildMember) => any): Client {
+    this.on(Events.GuildMemberAdd, handler);
+    return this;
+  }
+  whenLeave(handler: (member: GuildMember) => any): Client {
+    this.on(Events.GuildMemberRemove, handler);
+    return this;
+  }
+
+  // hears("!ping", (message) => ...) on every message that starts with it.
+  hears(trigger: string, handler: (message: Message) => any): Client {
+    return this.hearsWith(trigger, (message: any, rest: string) => handler(message));
+  }
+
+  // The same, with whatever followed the trigger: (message, rest) => ...
+  hearsWith(trigger: string, handler: (message: Message, rest: string) => any): Client {
+    this.on(Events.MessageCreate, (message: any) => {
+      if (message.content.startsWith(trigger)) {
+        handler(message, message.content.slice(trigger.length).trim());
+      }
+    });
+    return this;
+  }
+
+  slash(...builders: any[]): Client {
+    for (const b of builders) { this.commands.add(b, b.handler); }
+    return this;
+  }
+
+  // mount(commands) or mount(slash(...), slash(...))
+  mount(...sources: any[]): Client {
+    for (const s of sources) {
+      if (s instanceof Commands) {
+        for (const b of s.list) { this.commands.add(b, b.handler); }
+      } else {
+        this.commands.add(s, s.handler);
+      }
+    }
+    return this;
+  }
+
+  // ready(() => ...) is whenReady() in one word.
+  ready(handler: () => void): Client { return this.whenReady(handler); }
+
+  // Usually fed by ./commands/all.tdm, the generated list of command files.
+  mountAll(sources: CommandDefinition[]): Client {
+    for (const s of sources) { this.commands.add(s, s.handler); }
+    return this;
+  }
+
+  // hook() starts the bot. The token comes from the argument, or from
+  // DISCORD_TOKEN in the environment.
+  async hook(token: string = ""): void {
+    let value = token;
+    if (value === "") { value = os.getenv("DISCORD_TOKEN") ?? ""; }
+    if (value !== "") { this.token = value; }
+    await this.login("");
+  }
+
+  async start(token: string = ""): void {
+    const warning = "bot.start() is deprecated, use bot.hook() instead";
+    if (this.listenerCount(Events.Warn) === 0) { println("warning: " + warning); }
+    this.emit(Events.Warn, warning);
+    await this.hook(token);
+  }
+  stop(): void { this.destroy(); }
+
+  get readyAt(): number | null {
+    return this.readyTimestamp === 0 ? null : this.readyTimestamp;
+  }
+  get uptime(): number | null {
+    return this.readyTimestamp === 0 ? null : Date.now() - this.readyTimestamp;
+  }
+
+  isReady(): boolean { return this.readyTimestamp !== 0; }
+
+  // ---- caches -------------------------------------------------------------
+
+  _addChannel(data: any): any {
+    let channel: any;
+    if (data.type === ChannelType.DM) {
+      channel = new DMChannel(this, data);
+    } else if (data.type === ChannelType.GuildCategory) {
+      channel = new CategoryChannel(this, data);
+    } else if (data.type === ChannelType.GuildStageVoice) {
+      channel = new StageChannel(this, data);
+    } else if (data.type === ChannelType.GuildVoice) {
+      channel = new VoiceChannel(this, data);
+    } else if (data.type === ChannelType.PublicThread ||
+               data.type === ChannelType.PrivateThread ||
+               data.type === ChannelType.AnnouncementThread) {
+      channel = new ThreadChannel(this, data);
+    } else if (data.type === ChannelType.GuildForum ||
+               data.type === ChannelType.GuildMedia) {
+      channel = new ForumChannel(this, data);
+    } else {
+      channel = new TextChannel(this, data);
+    }
+    this.channels.set(channel.id, channel);
+    if (channel.guildId !== "") {
+      const guild: any = this.guilds.get(channel.guildId);
+      if (guild !== undefined) { guild.channels.set(channel.id, channel); }
+    }
+    return channel;
+  }
+
+  _patchUser(user: User, data: any): User {
+    user.raw = data;
+    user.username = data.username;
+    user.globalName = data.global_name === undefined ? "" : data.global_name;
+    user.avatar = data.avatar;
+    return user;
+  }
+
+  _addInteraction(data: any): Interaction {
+    return resolveInteraction(this, data);
+  }
+
+  // ---- fetch helpers ------------------------------------------------------
+
+  fetchUser(id: string): User {
+    const data = this.rest.get(Routes.user(id));
+    const cached: any = this.users.get(id);
+    if (cached === undefined) {
+      const user = new User(this, data);
+      this.users.set(id, user);
+      return user;
+    }
+    this._patchUser(cached, data);
+    return cached;
+  }
+
+  fetchGuild(id: string): Guild {
+    const data = this.rest.get(Routes.guild(id));
+    const cached: any = this.guilds.get(id);
+    if (cached === undefined) {
+      const guild = new Guild(this, data);
+      this.guilds.set(id, guild);
+      return guild;
+    }
+    cached.raw = data;
+    return cached;
+  }
+
+  fetchChannel(id: string): any {
+    const data = this.rest.get(Routes.channel(id));
+    const cached: any = this.channels.get(id);
+    if (cached !== undefined) { cached._patch(data); return cached; }
+    return this._addChannel(data);
+  }
+
+  fetchWebhook(id: string, token: string = ""): Webhook {
+    const data = this.rest.get(Routes.webhook(id, token), { auth: token === "" });
+    return new Webhook(this, data);
+  }
+
+  // ---- commands -----------------------------------------------------------
+
+  command(builder: any, handler: (interaction: any) => void): Client {
+    this.commands.add(builder, handler);
+    return this;
+  }
+
+  whenComponent(customId: string, handler: fn): Client {
+    this.componentHandlers[customId] = handler;
+    return this;
+  }
+
+  whenButton(customId: string, handler: fn): Client {
+    return this.whenComponent(customId, handler);
+  }
+
+  whenMenu(customId: string, handler: fn): Client {
+    return this.whenComponent(customId, handler);
+  }
+
+  whenComponentStarts(prefix: string, handler: fn): Client {
+    this.componentPrefixes.push({ prefix: prefix, handler: handler });
+    return this;
+  }
+
+  whenForm(customId: string, handler: fn): Client {
+    this.modalHandlers[customId] = handler;
+    return this;
+  }
+
+  whenTyping(commandName: string, handler: fn): Client {
+    this.autocompleteHandlers[commandName] = handler;
+    return this;
+  }
+
+  registerCommands(guildId: string = ""): any {
+    const body = this.commands.toJSON();
+    if (guildId === "") {
+      return this.rest.put(
+        Routes.applicationCommands(this.applicationId), { body: body });
+    }
+    return this.rest.put(
+      Routes.applicationGuildCommands(this.applicationId, guildId),
+      { body: body });
+  }
+
+  clearCommands(guildId: string = ""): any {
+    const path = guildId === ""
+      ? Routes.applicationCommands(this.applicationId)
+      : Routes.applicationGuildCommands(this.applicationId, guildId);
+    return this.rest.put(path, { body: [] });
+  }
+
+  // ---- interaction responses ---------------------------------------------
+
+  createInteractionResponse(id: string, token: string, payload: any,
+                            files: any = undefined): any {
+    const options: any = { auth: false, body: payload };
+    if (files !== undefined) { options.files = files; }
+    return this.rest.post(Routes.interactionCallback(id, token), options);
+  }
+
+  editInteractionResponse(applicationId: string, token: string, data: any): any {
+    return this.rest.patch(Routes.webhookOriginal(applicationId, token),
+      { auth: false, body: data });
+  }
+
+  createFollowup(applicationId: string, token: string, data: any): any {
+    return this.rest.post(Routes.webhook(applicationId, token),
+      { auth: false, body: data, query: "wait=true" });
+  }
+
+  deleteInteractionResponse(applicationId: string, token: string): any {
+    return this.rest.delete(Routes.webhookOriginal(applicationId, token),
+      { auth: false });
+  }
+
+  // ---- routing ------------------------------------------------------------
+
+  _routeInteraction(interaction: Interaction): void {
+    if (interaction.type === InteractionType.ApplicationCommandAutocomplete) {
+      const name = interaction.raw.data.name;
+      const handler = optional(this.autocompleteHandlers, name, null);
+      if (handler !== null) { handler(interaction); return; }
+      return;
+    }
+    if (interaction.type === InteractionType.ApplicationCommand) {
+      this.commands.handle(interaction);
+      return;
+    }
+    if (interaction.type === InteractionType.MessageComponent) {
+      const customId: string = interaction.raw.data.custom_id;
+      const exact = optional(this.componentHandlers, customId, null);
+      if (exact !== null) { exact(interaction); return; }
+      for (const entry of this.componentPrefixes) {
+        if (customId.startsWith(entry.prefix)) { entry.handler(interaction); return; }
+      }
+      return;
+    }
+    if (interaction.type === InteractionType.ModalSubmit) {
+      const customId: string = interaction.raw.data.custom_id;
+      const handler = optional(this.modalHandlers, customId, null);
+      if (handler !== null) { handler(interaction); }
+    }
+  }
+
+  // ---- gateway dispatch ---------------------------------------------------
+
+  // Called by a Shard when its gateway becomes READY.
+  _shardReady(shard: Shard, data: any): void {
+    if (this.user === null) {
+      const user = new User(this, data.user);
+      this.user = user;
+      this.users.set(user.id, user);
+      this.application = data.application;
+      this.applicationId = data.application.id;
+    }
+    if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
+    this.emit(Events.ShardReady, shard);
+    if (!this.allReady && this.shards.every((s: Shard) => s.ready)) {
+      this.allReady = true;
+      this.emit(Events.Ready, this);
+      if (this.autoRegister && shard.id === 0 &&
+          this.commands.entries.length > 0) {
+        this.registerCommands(this.devGuildId);
+      }
+    }
+  }
+
+  _dispatch(rawEvent: string, data: any): void {
+    const event = camelEvent(rawEvent);
+    this.emit(Events.Raw, rawEvent, data);
+    this.emit(event, data);
+
+    if (event === "guildCreate") {
+      const guild = new Guild(this, data);
+      this.guilds.set(guild.id, guild);
+      this.emit(Events.GuildCreate, guild);
+      return;
+    }
+
+    if (event === "guildDelete") {
+      const guild = this.guilds.get(data.id);
+      this.guilds.delete(data.id);
+      this.emit(Events.GuildDelete, guild === undefined ? data : guild);
+      return;
+    }
+
+    if (event === "channelCreate") {
+      this.emit(Events.ChannelCreate, this._addChannel(data));
+      return;
+    }
+
+    if (event === "threadCreate") {
+      this.emit(Events.ThreadCreate, this._addChannel(data), true);
+      return;
+    }
+
+    if (event === "threadUpdate") {
+      const cached: any = this.channels.get(data.id);
+      if (cached !== undefined) {
+        cached._patch(data);
+        this.emit(Events.ThreadUpdate, cached, false);
+      } else {
+        this.emit(Events.ThreadUpdate, this._addChannel(data), true);
+      }
+      return;
+    }
+
+    if (event === "threadDelete") {
+      const cached: any = this.channels.get(data.id);
+      this.channels.delete(data.id);
+      this.emit(Events.ThreadDelete, cached ?? data);
+      return;
+    }
+
+    if (event === "guildUpdate") {
+      const guild: any = this.guilds.get(data.id);
+      if (guild !== undefined) { guild.raw = data; guild.name = data.name; }
+      this.emit(Events.GuildUpdate, guild ?? data);
+      return;
+    }
+
+    if (event === "guildRoleCreate" || event === "guildRoleUpdate") {
+      const guild: any = this.guilds.get(data.guild_id);
+      const role = new Role(this, data.guild_id, data.role);
+      if (guild !== undefined) { guild.roles.set(role.id, role); }
+      this.emit(event === "guildRoleCreate"
+        ? Events.GuildRoleCreate : Events.GuildRoleUpdate, role);
+      return;
+    }
+
+    if (event === "guildRoleDelete") {
+      const guild: any = this.guilds.get(data.guild_id);
+      const cached: any = guild === undefined
+        ? undefined : guild.roles.get(data.role_id);
+      if (guild !== undefined) { guild.roles.delete(data.role_id); }
+      this.emit(Events.GuildRoleDelete, cached ?? data);
+      return;
+    }
+
+    if (event === "inviteCreate") {
+      this.emit(Events.InviteCreate, new Invite(this, data));
+      return;
+    }
+
+    if (event === "inviteDelete") {
+      this.emit(Events.InviteDelete, data);
+      return;
+    }
+
+    if (event === "channelUpdate" || event === "channelDelete") {
+      const cached: any = this.channels.get(data.id);
+      if (event === "channelDelete") { this.channels.delete(data.id); }
+      else if (cached !== undefined) { cached._patch(data); }
+      else { this._addChannel(data); }
+      this.emit(event === "channelUpdate" ? Events.ChannelUpdate : Events.ChannelDelete,
+        cached === undefined ? data : cached);
+      return;
+    }
+
+    if (event === "messageCreate" || event === "messageUpdate") {
+      const message = new Message(this, data);
+      this.emit(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
+        message);
+      return;
+    }
+
+    if (event === "messageDelete" || event === "messageBulkDelete") {
+      this.emit(event === "messageDelete" ? Events.MessageDelete : Events.MessageBulkDelete,
+        data);
+      return;
+    }
+
+    if (event === "interactionCreate") {
+      const interaction = this._addInteraction(data);
+      this.emit(Events.InteractionCreate, interaction);
+      this._routeInteraction(interaction);
+      return;
+    }
+
+    if (event === "guildMemberAdd" || event === "guildMemberUpdate") {
+      const member = new GuildMember(this, data.guild_id, data);
+      const guild: any = this.guilds.get(data.guild_id);
+      if (guild !== undefined) { guild.members.set(member.id, member); }
+      this.users.set(member.user.id, member.user);
+      this.emit(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
+        member);
+      return;
+    }
+
+    if (event === "guildMemberRemove") {
+      const guild: any = this.guilds.get(data.guild_id);
+      if (guild !== undefined) { guild.members.delete(data.user.id); }
+      this.emit(Events.GuildMemberRemove, data);
+      return;
+    }
+
+    if (event === "presenceUpdate") {
+      this.emit(Events.PresenceUpdate, new Presence(data));
+      return;
+    }
+
+    if (event === "typingStart") { this.emit(Events.TypingStart, data); return; }
+    if (event === "voiceStateUpdate") { this.emit(Events.VoiceStateUpdate, data); return; }
+  }
+
+  // ---- lifecycle ----------------------------------------------------------
+
+  async login(token: string = ""): void {
+    if (token !== "") { this.token = token; }
+    if (this.token === "") { throw "client.login: a token is required"; }
+    this.rest.setToken(this.token);
+    await this.shards.spawn();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.shards.stop();
+    this.emit(Events.Invalidated);
+  }
+}
+
+// The friendlier name for a Client.
+// Discord is the bot type, and Discord.Bot is the class you build:
+//   const bot: Discord = new Discord.Bot();
+// The statics are filled in by namespace.tdm.
+export class Discord extends Client {
+  static Bot: any = null;
+  static Client: any = null;
+  static Commands: any = null;
+  static Message: any = null;
+  static User: any = null;
+  static Guild: any = null;
+  static Member: any = null;
+  static Role: any = null;
+  static Channel: any = null;
+  static TextChannel: any = null;
+  static DMChannel: any = null;
+  static Thread: any = null;
+  static Forum: any = null;
+  static Voice: any = null;
+  static Attachment: any = null;
+  static Emoji: any = null;
+  static Sticker: any = null;
+  static Invite: any = null;
+  static Webhook: any = null;
+  static Presence: any = null;
+  static ApplicationCommand: any = null;
+  static Collection: any = null;
+  static Permissions: any = null;
+  static Embed: any = null;
+  static Row: any = null;
+  static Button: any = null;
+  static Menu: any = null;
+  static Form: any = null;
+  static Input: any = null;
+  static SlashCommand: any = null;
+  static Slash: any = null;
+  static ContextCommand: any = null;
+  static Arg: any = null;
+  static Events: any = null;
+  static Intents: any = null;
+  static Flags: any = null;
+  static Colors: any = null;
+  static ChannelType: any = null;
+  static MessageFlags: any = null;
+  static ButtonStyle: any = null;
+  static ComponentType: any = null;
+  static InteractionType: any = null;
+  static Formatters: any = null;
+  static Snowflake: any = null;
+  static Shards: any = null;
+  static Shard: any = null;
+  static ShardingManager: any = null;
+  static ShardProcess: any = null;
+  static auto: any = null;
+  static slash: any = null;
+  static embed: any = null;
+  static row: any = null;
+  static button: any = null;
+  static menu: any = null;
+  static userMenu: any = null;
+  static roleMenu: any = null;
+  static channelMenu: any = null;
+  static mentionMenu: any = null;
+  static form: any = null;
+  static input: any = null;
+  static userCommand: any = null;
+  static messageCommand: any = null;
+  static required: any = null;
+  static skippable: any = null;
+  static whisper: any = null;
+  static aloud: any = null;
+  static primary: any = null;
+  static secondary: any = null;
+  static success: any = null;
+  static danger: any = null;
+  static link: any = null;
+  static PollBuilder: any = null;
+  static Poll: any = null;
+  static Container: any = null;
+  static Section: any = null;
+  static TextDisplay: any = null;
+  static WebhookClient: any = null;
+  static GuildScheduledEvent: any = null;
+  static StageInstance: any = null;
+  static AutoModerationRule: any = null;
+  static poll: any = null;
+  static display: any = null;
+  static section: any = null;
+  static container: any = null;
+  static gallery: any = null;
+  static thumb: any = null;
+  static separator: any = null;
+  static file: any = null;
+}
+
+export class Bot extends Discord {}
