@@ -104,3 +104,6 @@ export const GuildMembers = 2;
 export const GuildModeration = 4;
 export const GuildExpressions = 8;
 export const GuildIntegrations = 16;
+export const GuildWebhooks = 32;
+export const GuildInvites = 64;
+export const GuildVoiceStates = 128;
