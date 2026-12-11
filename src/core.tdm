@@ -466,3 +466,12 @@ export fn escapeMarkdown(text: string): string {
   return out;
 }
 
+export fn escapeCodeBlock(text: string): string {
+  return text.replaceAll("```", "\\`\\`\\`");
+}
+
+export fn escapeInlineCode(text: string): string {
+  return text.replaceAll("`", "\\`");
+}
+
+// Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
