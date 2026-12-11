@@ -486,3 +486,68 @@ export class ModalSubmitInteraction extends Interaction {
   field(id: string): any { return this.fields.getField(id); }
 }
 
+export class ModalSubmitFields {
+  rows: any[];
+
+  constructor(rows: any[]) { this.rows = rows; }
+
+  private find(customId: string): any {
+    for (const row of this.rows) {
+      for (const c of row.components) {
+        if (c.custom_id === customId) { return c; }
+      }
+    }
+    return null;
+  }
+
+  getTextInputValue(customId: string): string {
+    const c = this.find(customId);
+    if (c === null || !hasKey(c, "value")) { return ""; }
+    return c.value;
+  }
+
+  getStringSelectValues(customId: string): string[] {
+    const c = this.find(customId);
+    if (c === null || !hasKey(c, "values")) { return []; }
+    return c.values;
+  }
+
+  getField(customId: string): any { return this.find(customId); }
+}
+
+// Builds the right instance for an INTERACTION_CREATE payload.
+export fn resolveInteraction(client: any, data: any): Interaction {
+  if (data.type === InteractionType.ApplicationCommandAutocomplete) {
+    return new AutocompleteInteraction(client, data);
+  }
+  if (data.type === InteractionType.ApplicationCommand) {
+    if (hasKey(data.data, "type") && data.data.type !== 1) {
+      return new ContextMenuCommandInteraction(client, data);
+    }
+    return new ChatInputCommandInteraction(client, data);
+  }
+  if (data.type === InteractionType.ModalSubmit) {
+    return new ModalSubmitInteraction(client, data);
+  }
+  if (data.type === InteractionType.MessageComponent) {
+    if (data.data.component_type === ComponentType.Button) {
+      return new ButtonInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.StringSelect) {
+      return new StringSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.UserSelect) {
+      return new UserSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.RoleSelect) {
+      return new RoleSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.MentionableSelect) {
+      return new MentionableSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.ChannelSelect) {
+      return new ChannelSelectMenuInteraction(client, data);
+    }
+  }
+  return new Interaction(client, data);
+}
