@@ -396,3 +396,73 @@ export class RateLimitError {
 // Parses an ISO-8601 timestamp ("2023-01-01T12:34:56.789000+00:00") to epoch
 // milliseconds. Tandem's Date host object only provides Date.now(), so this
 // is done by hand (days-from-civil algorithm).
+export fn parseTimestamp(text: any): number {
+  if (text === null || text === undefined) { return 0; }
+  const s: string = String(text);
+  if (s.length < 19) { return 0; }
+  const year = Number(s.slice(0, 4));
+  const month = Number(s.slice(5, 7));
+  const day = Number(s.slice(8, 10));
+  const hour = Number(s.slice(11, 13));
+  const minute = Number(s.slice(14, 16));
+  const second = Number(s.slice(17, 19));
+  let millis = 0;
+  let rest = s.slice(19);
+  if (rest.startsWith(".")) {
+    const frac = rest.slice(1, 4);
+    millis = Number(frac.padEnd(3, "0"));
+    rest = rest.slice(1 + frac.length);
+  }
+  let y = year;
+  if (month <= 2) { y--; }
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = month > 2 ? month - 3 : month + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  const days = era * 146097 + doe - 719468;
+  let offsetMinutes = 0;
+  if (rest.startsWith("+")) {
+    offsetMinutes = Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6));
+  } else if (rest.startsWith("-")) {
+    offsetMinutes = -(Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6)));
+  }
+  return ((days * 24 + hour) * 60 + minute - offsetMinutes) * 60000 +
+    second * 1000 + millis;
+}
+
+// ---- text formatting ------------------------------------------------------
+
+export const Formatters = {
+  userMention: (id: string): string => "<@" + id + ">",
+  memberMention: (id: string): string => "<@!" + id + ">",
+  channelMention: (id: string): string => "<#" + id + ">",
+  roleMention: (id: string): string => "<@&" + id + ">",
+  slashCommandMention: (commandId: string, name: string): string =>
+    "</" + name + ":" + commandId + ">",
+  time: (timestamp: number, style: string = "f"): string =>
+    "<t:" + Math.floor(timestamp / 1000) + ":" + style + ">",
+  bold: (text: string): string => "**" + text + "**",
+  italic: (text: string): string => "*" + text + "*",
+  underline: (text: string): string => "__" + text + "__",
+  strikethrough: (text: string): string => "~~" + text + "~~",
+  spoiler: (text: string): string => "||" + text + "||",
+  inlineCode: (text: string): string => "`" + text + "`",
+  codeBlock: (language: string, code: string): string =>
+    "```" + language + "\n" + code + "\n```",
+  quote: (text: string): string => "> " + text,
+  blockQuote: (text: string): string => ">>> " + text,
+  heading: (text: string, level: number = 1): string =>
+    "#".repeat(level) + " " + text,
+  subtext: (text: string): string => "-# " + text,
+  hyperlink: (url: string, text: string): string => "[" + text + "](" + url + ")",
+};
+
+export fn escapeMarkdown(text: string): string {
+  let out = text;
+  for (const ch of ["\\", "*", "_", "~", "`", ">", "|"]) {
+    out = out.replaceAll(ch, "\\" + ch);
+  }
+  return out;
+}
+
