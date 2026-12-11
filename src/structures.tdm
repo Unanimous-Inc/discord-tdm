@@ -663,3 +663,68 @@ export class DMChannel extends TextChannel {
   }
 }
 
+export class ThreadChannel extends TextChannel {
+  ownerId: string = "";
+  archived: boolean = false;
+  locked: boolean = false;
+  autoArchiveDuration: number = 0;
+  messageCount: number = 0;
+  memberCount: number = 0;
+  threadMetadata: any = null;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.ownerId = optional(data, "owner_id", "");
+    this.messageCount = optional(data, "message_count", 0);
+    this.memberCount = optional(data, "member_count", 0);
+    this.threadMetadata = optional(data, "thread_metadata", null);
+    if (hasKey(data, "thread_metadata")) {
+      this.archived = data.thread_metadata.archived;
+      this.locked = data.thread_metadata.locked;
+      this.autoArchiveDuration = data.thread_metadata.auto_archive_duration;
+    }
+  }
+
+  setArchived(archived: boolean = true): ThreadChannel {
+    this.edit({ archived: archived });
+    this.archived = archived;
+    return this;
+  }
+  setLocked(locked: boolean = true): ThreadChannel {
+    this.edit({ locked: locked });
+    this.locked = locked;
+    return this;
+  }
+  setAutoArchiveDuration(minutes: number): ThreadChannel {
+    this.edit({ auto_archive_duration: minutes });
+    return this;
+  }
+  join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
+  leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
+  fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
+}
+
+export class ForumChannel extends TextChannel {
+  availableTags: any[] = [];
+  defaultReactionEmoji: any = null;
+  defaultSortOrder: number = 0;
+  defaultForumLayout: number = 0;
+  threads: Collection = new Collection();
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.availableTags = optional(data, "available_tags", []);
+    this.defaultReactionEmoji = optional(data, "default_reaction_emoji", null);
+    this.defaultSortOrder = optional(data, "default_sort_order", 0);
+    this.defaultForumLayout = optional(data, "default_forum_layout", 0);
+  }
+
+  fetchActiveThreads(): any {
+    return this.client.rest.get(Routes.channelThreads(this.id));
+  }
+}
+
+export class CategoryChannel extends Channel {
+  children: Collection = new Collection();
+}
+
