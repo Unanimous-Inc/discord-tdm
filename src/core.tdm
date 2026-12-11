@@ -328,3 +328,71 @@ export const SnowflakeUtil = {
 
 // ---- errors ---------------------------------------------------------------
 
+export class DiscordAPIError {
+  code: number = 0;
+  status: number = 0;
+  method: string = "";
+  path: string = "";
+  message: string = "";
+  data: any = null;
+
+  constructor(data: any, status: number, method: string, path: string) {
+    this.data = data;
+    this.status = status;
+    this.method = method;
+    this.path = path;
+    if (data !== null) {
+      this.code = optional(data, "code", 0);
+      this.message = optional(data, "message", "");
+    }
+  }
+
+  toString(): string {
+    return "DiscordAPIError[" + this.code + "]: " + this.message +
+      " (" + this.method + " " + this.path + ", " + this.status + ")";
+  }
+}
+
+export class HTTPError {
+  status: number = 0;
+  method: string = "";
+  path: string = "";
+  body: string = "";
+
+  constructor(status: number, method: string, path: string, body: string) {
+    this.status = status;
+    this.method = method;
+    this.path = path;
+    this.body = body;
+  }
+
+  toString(): string {
+    return "HTTPError[" + this.status + "]: " + this.method + " " + this.path;
+  }
+}
+
+export class RateLimitError {
+  retryAfter: number = 0;
+  global: boolean = false;
+  method: string = "";
+  path: string = "";
+  bucket: string = "";
+
+  constructor(retryAfter: number, global: boolean, method: string, path: string,
+             bucket: string = "") {
+    this.retryAfter = retryAfter;
+    this.global = global;
+    this.method = method;
+    this.path = path;
+    this.bucket = bucket;
+  }
+
+  toString(): string {
+    return "RateLimitError: retry after " + this.retryAfter + "ms (" +
+      this.method + " " + this.path + ")";
+  }
+}
+
+// Parses an ISO-8601 timestamp ("2023-01-01T12:34:56.789000+00:00") to epoch
+// milliseconds. Tandem's Date host object only provides Date.now(), so this
+// is done by hand (days-from-civil algorithm).
