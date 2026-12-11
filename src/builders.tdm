@@ -17,3 +17,6 @@ export const whisper = true;
 export const aloud = false;
 
 export const primary = ButtonStyle.Primary;
+export const secondary = ButtonStyle.Secondary;
+export const success = ButtonStyle.Success;
+export const danger = ButtonStyle.Danger;
