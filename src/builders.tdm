@@ -414,3 +414,31 @@ export class Form extends Builder {
 // ---- Components V2 --------------------------------------------------------
 // These go directly in `components`, without an action row.
 
+export class TextDisplay extends Builder {
+  data: any = { type: ComponentType.TextDisplay };
+  text(content: string): TextDisplay { this.data.content = content; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Thumbnail extends Builder {
+  data: any = { type: ComponentType.Thumbnail };
+  url(url: string): Thumbnail { this.data.media = { url: url }; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Section extends Builder {
+  data: any = { type: ComponentType.Section, components: [] };
+  text(...contents: string[]): Section {
+    for (const c of contents) {
+      this.data.components.push({ type: ComponentType.TextDisplay, content: c });
+    }
+    return this;
+  }
+  accessory(component: any): Section {
+    this.data.accessory = component instanceof Builder
+      ? component.toJSON() : component;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
