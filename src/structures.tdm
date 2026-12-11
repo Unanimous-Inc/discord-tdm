@@ -1565,3 +1565,77 @@ export class ThreadMember {
   }
 }
 
+export class AutoModerationRule {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  name: string;
+  creatorId: string;
+  eventType: number;
+  triggerType: number;
+  triggerMetadata: any;
+  actions: any[];
+  enabled: boolean;
+  exemptRoles: string[];
+  exemptChannels: string[];
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.name = data.name;
+    this.creatorId = data.creator_id;
+    this.eventType = data.event_type;
+    this.triggerType = data.trigger_type;
+    this.triggerMetadata = data.trigger_metadata;
+    this.actions = data.actions;
+    this.enabled = data.enabled;
+    this.exemptRoles = data.exempt_roles ?? [];
+    this.exemptChannels = data.exempt_channels ?? [];
+  }
+
+  fetch(): AutoModerationRule {
+    const data = this.client.rest.get(
+      Routes.guildAutoModerationRule(this.guildId, this.id));
+    this.raw = data;
+    this.name = data.name;
+    return this;
+  }
+
+  edit(options: any): AutoModerationRule {
+    const data = this.client.rest.patch(
+      Routes.guildAutoModerationRule(this.guildId, this.id), { body: options });
+    this.raw = data;
+    this.name = data.name;
+    this.enabled = data.enabled;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(
+      Routes.guildAutoModerationRule(this.guildId, this.id));
+  }
+}
+
+export class AuditLogEntry {
+  id: string;
+  action: number;
+  userId: string;
+  targetId: string;
+  reason: string;
+  changes: any[];
+  options: any;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.action = data.action_type ?? data.action;
+    this.userId = data.user_id ?? "";
+    this.targetId = data.target_id ?? "";
+    this.reason = data.reason ?? "";
+    this.changes = data.changes ?? [];
+    this.options = data.options ?? null;
+  }
+}
+
