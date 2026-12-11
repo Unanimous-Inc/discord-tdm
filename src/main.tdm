@@ -1,0 +1,27 @@
+import { Discord, Guilds, GuildMessages, Message, CommandInteraction }
+  from "./index.tdm";
+
+// The token comes from the environment, or the placeholder below.
+const token: string = os.getenv("DISCORD_TOKEN") ?? "token.";
+
+const bot: Discord = new Discord.Bot()
+  .intends(Guilds, GuildMessages)
+  .ready(() => println("online as", bot.user.info.username));
+
+bot.hears("!ping", (message: Message) => message.say("pong"));
+
+const commands = new Discord.Commands();
+commands.add(
+  Discord.slash("echo", "Says it back")
+    .text("text", "What to say", Discord.required)
+    .handles((ctx: CommandInteraction) => ctx.say(ctx.text("text"))),
+  Discord.slash("secret", "Ephemeral message.")
+    .handles((ctx: CommandInteraction) => ctx.whisper("secret, shush")),
+);
+bot.mount(commands);
+
+// Close the gateway cleanly on Ctrl-C or a service manager's stop.
+os.onSignal(os.SIGINT, () => bot.stop());
+os.onSignal(os.SIGTERM, () => bot.stop());
+
+await bot.hook(token);
