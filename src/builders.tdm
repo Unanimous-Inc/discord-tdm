@@ -36,3 +36,216 @@ export interface CommandDefinition {
 
 // ---- arguments of a slash command ------------------------------------------
 
+export class Arg extends Builder {
+  data: any = {};
+
+  constructor(kind: number) {
+    super();
+    this.data.type = kind;
+  }
+
+  named(name: string): Arg { this.data.name = name; return this; }
+  about(text: string): Arg { this.data.description = text; return this; }
+  needed(need: boolean = true): Arg { this.data.required = need; return this; }
+  auto(on: boolean = true): Arg { this.data.autocomplete = on; return this; }
+
+  choices(...choices: any[]): Arg {
+    const out: any[] = [];
+    for (const c of choices) {
+      if (typeof c === "string") { out.push({ name: c, value: c }); }
+      else { out.push(c); }
+    }
+    this.data.choices = out;
+    return this;
+  }
+
+  range(min: number, max: number): Arg {
+    this.data.min_value = min;
+    this.data.max_value = max;
+    return this;
+  }
+
+  lengths(min: number, max: number): Arg {
+    this.data.min_length = min;
+    this.data.max_length = max;
+    return this;
+  }
+
+  channels(...types: number[]): Arg {
+    this.data.channel_types = types;
+    return this;
+  }
+
+  toJSON(): any { return this.data; }
+}
+
+// ---- slash commands --------------------------------------------------------
+
+export class SlashCommand extends Builder implements CommandDefinition {
+  data: any = { options: [] };
+  last: Arg | null = null;
+  open: Arg | null = null;
+  handler: (ctx: any) => void = (ctx) => {};
+
+  constructor(name: string = "", about: string = "") {
+    super();
+    if (name !== "") { this.data.name = name; }
+    if (about !== "") { this.data.description = about; }
+  }
+
+  named(name: string): SlashCommand { this.data.name = name; return this; }
+  about(text: string): SlashCommand { this.data.description = text; return this; }
+  only(bits: any): SlashCommand {
+    this.data.default_member_permissions = String(bits);
+    return this;
+  }
+  dm(enabled: boolean): SlashCommand { this.data.dm_permission = enabled; return this; }
+  nsfw(on: boolean = true): SlashCommand { this.data.nsfw = on; return this; }
+  // Where the command shows up (guild, bot DM, private channel).
+  contexts(...types: number[]): SlashCommand { this.data.contexts = types; return this; }
+  // Guild install, user install, or both.
+  installs(...types: number[]): SlashCommand {
+    this.data.integration_types = types;
+    return this;
+  }
+
+  private arg(name: string, about: string, needed: boolean,
+              kind: number): SlashCommand {
+    const a = new Arg(kind).named(name).about(about).needed(needed);
+    this.push(a);
+    this.last = a;
+    return this;
+  }
+
+  // Adds to the open subcommand/group, or to the command itself.
+  private push(a: Arg): void {
+    if (this.open !== null) {
+      if (!hasKey(this.open.data, "options")) { this.open.data.options = []; }
+      this.open.data.options.push(a.toJSON());
+    } else {
+      this.data.options.push(a.toJSON());
+    }
+  }
+
+  // A subcommand. The callback gets the same builder, scoped to it:
+  //   .sub("ban", "Ban a member", (s) => {
+  //     s.user("target", "Who", required);
+  //     s.text("reason", "Why");
+  //   })
+  sub(name: string, about: string,
+      build: (s: SlashCommand) => void = (s) => {}): SlashCommand {
+    const a = new Arg(1).named(name).about(about);
+    this.push(a);
+    const previous = this.open;
+    this.open = a;
+    build(this);
+    this.open = previous;
+    return this;
+  }
+
+  // A group of subcommands: .group("config", "Settings", (g) => {
+  //   g.sub("get", "Read a setting", (s) => s.text("key", "Which"));
+  // })
+  group(name: string, about: string,
+        build: (g: SlashCommand) => void = (g) => {}): SlashCommand {
+    const a = new Arg(2).named(name).about(about);
+    this.push(a);
+    const previous = this.open;
+    this.open = a;
+    build(this);
+    this.open = previous;
+    return this;
+  }
+
+  text(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.String);
+  }
+  whole(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Integer);
+  }
+  number(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Number);
+  }
+  flag(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Boolean);
+  }
+  user(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.User);
+  }
+  channel(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Channel);
+  }
+  role(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Role);
+  }
+  mention(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Mentionable);
+  }
+  file(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Attachment);
+  }
+
+  // These shape the most recently declared argument.
+  choices(...choices: any[]): SlashCommand {
+    if (this.last !== null) { this.last.choices(...choices); }
+    return this;
+  }
+  auto(on: boolean = true): SlashCommand {
+    if (this.last !== null) { this.last.auto(on); }
+    return this;
+  }
+  range(min: number, max: number): SlashCommand {
+    if (this.last !== null) { this.last.range(min, max); }
+    return this;
+  }
+  lengths(min: number, max: number): SlashCommand {
+    if (this.last !== null) { this.last.lengths(min, max); }
+    return this;
+  }
+  channels(...types: number[]): SlashCommand {
+    if (this.last !== null) { this.last.channels(...types); }
+    return this;
+  }
+
+  handles(handler: (ctx: any) => void): SlashCommand {
+    this.handler = handler;
+    return this;
+  }
+
+  toJSON(): any {
+    const out: any = { name: this.data.name, description: this.data.description };
+    if (this.data.options.length > 0) { out.options = this.data.options; }
+    if (hasKey(this.data, "default_member_permissions")) {
+      out.default_member_permissions = this.data.default_member_permissions;
+    }
+    if (hasKey(this.data, "dm_permission")) { out.dm_permission = this.data.dm_permission; }
+    if (hasKey(this.data, "nsfw")) { out.nsfw = this.data.nsfw; }
+    if (hasKey(this.data, "contexts")) { out.contexts = this.data.contexts; }
+    if (hasKey(this.data, "integration_types")) {
+      out.integration_types = this.data.integration_types;
+    }
+    return out;
+  }
+}
+
+// A right-click command on a user or a message.
+export class ContextCommand extends Builder implements CommandDefinition {
+  data: any = {};
+  handler: (ctx: any) => void = (ctx) => {};
+
+  named(name: string): ContextCommand { this.data.name = name; return this; }
+  ofKind(type: number): ContextCommand { this.data.type = type; return this; }
+  only(bits: any): ContextCommand {
+    this.data.default_member_permissions = String(bits);
+    return this;
+  }
+  dm(enabled: boolean): ContextCommand { this.data.dm_permission = enabled; return this; }
+  handles(handler: (ctx: any) => void): ContextCommand {
+    this.handler = handler;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- embeds ---------------------------------------------------------------
+
