@@ -119,3 +119,27 @@ export const GuildScheduledEvents = 65536;
 export const AutoModerationConfiguration = 1048576;
 export const AutoModerationExecution = 2097152;
 export const GuildMessagePolls = 16777216;
+export const DirectMessagePolls = 33554432;
+
+// ---- channels -------------------------------------------------------------
+export const ChannelType = {
+  GuildText: 0,
+  DM: 1,
+  GuildVoice: 2,
+  GroupDM: 3,
+  GuildCategory: 4,
+  GuildAnnouncement: 5,
+  AnnouncementThread: 10,
+  PublicThread: 11,
+  PrivateThread: 12,
+  GuildStageVoice: 13,
+  GuildDirectory: 14,
+  GuildForum: 15,
+  GuildMedia: 16,
+};
+
+export const OverwriteType = {
+  Role: 0,
+  Member: 1,
+};
+
