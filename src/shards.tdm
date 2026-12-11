@@ -1,0 +1,78 @@
+// shards.tdm - sharding, either as OS processes (the default) or as
+// coroutines in one process.
+//
+// Process mode: the parent forks one child per shard, and each child runs the
+// same binary with SHARD_ID / SHARD_COUNT in its environment. A child sees
+// SHARD_ID and runs exactly one gateway connection instead of forking again.
+//
+// Coroutine mode: N gateway connections in one event loop, sharing caches.
+
+import { Gateway } from "./gateway.tdm";
+import { Events } from "./constants.tdm";
+import { Routes } from "./rest.tdm";
+
+// Pass to split(): ask Discord for the recommended shard count.
+export const auto = -1;
+
+export class Shard {
+  manager: Shards;
+  id: number;
+  count: number;
+  gateway: any = null;
+  ready: boolean = false;
+  status: string = "idle";
+  stopped: boolean = false;
+
+  constructor(manager: Shards, id: number) {
+    this.manager = manager;
+    this.id = id;
+    this.count = manager.count;
+  }
+
+  get bot(): any { return this.manager.bot; }
+  get ping(): number {
+    return this.gateway === null ? 0 : this.gateway.ping;
+  }
+
+  toString(): string { return "Shard(" + this.id + "/" + this.count + ")"; }
+
+  async start(): void {
+    this.status = "connecting";
+    const gw = new Gateway(this.bot.token, this.bot.intents, this.id, this.count,
+                           this.bot.presence);
+    this.gateway = gw;
+    gw.on("dispatch", (t: string, d: any) => this.onDispatch(t, d));
+    gw.on("debug", (message: string) => this.bot.emit(Events.Debug, message));
+    gw.on("close", () => {
+      this.ready = false;
+      this.status = this.stopped ? "closed" : "connecting";
+      this.bot.emit(Events.ShardDisconnect, this, 0);
+    });
+    await gw.start();
+  }
+
+  onDispatch(event: string, data: any): void {
+    if (event === "READY") {
+      this.ready = true;
+      this.status = "ready";
+      this.bot._shardReady(this, data);
+      return;
+    }
+    this.bot._dispatch(event, data);
+  }
+
+  // Close the socket; the gateway resumes on a fresh one.
+  reconnect(): void {
+    this.bot.emit(Events.ShardReconnect, this);
+    if (this.gateway !== null) { this.gateway.reconnect(); }
+  }
+
+  close(): void {
+    this.stopped = true;
+    this.status = "closed";
+    if (this.gateway !== null) { this.gateway.stop(); }
+  }
+}
+
+// ---- OS process sharding ---------------------------------------------------
+
