@@ -488,3 +488,7 @@ export const ForumLayoutType = { NotSet: 0, ListView: 1, GalleryView: 2 };
 // ---- stickers, invites, webhooks ------------------------------------------
 export const StickerType = { Standard: 1, Guild: 2 };
 
+export const StickerFormatType = { PNG: 1, APNG: 2, Lottie: 3, GIF: 4 };
+
+export const WebhookType = { Incoming: 1, ChannelFollower: 2, Application: 3 };
+
