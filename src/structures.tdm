@@ -1659,3 +1659,62 @@ export class Widget {
   }
 }
 
+export class Template {
+  code: string;
+  name: string;
+  description: string;
+  usageCount: number;
+  creatorId: string;
+  createdAt: number;
+  serializedSourceGuild: any;
+
+  constructor(data: any) {
+    this.code = data.code;
+    this.name = data.name;
+    this.description = data.description ?? "";
+    this.usageCount = data.usage_count ?? 0;
+    this.creatorId = data.creator_id;
+    this.createdAt = parseTimestamp(data.created_at);
+    this.serializedSourceGuild = data.serialized_source_guild;
+  }
+
+  get url(): string { return "https://discord.new/" + this.code; }
+}
+
+// A webhook with just an id and a token - no client or gateway needed.
+export class WebhookClient {
+  id: string;
+  token: string;
+  rest: REST = new REST();
+
+  constructor(id: string, token: string) {
+    this.id = id;
+    this.token = token;
+  }
+
+  send(options: any): any {
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    if (files === undefined) {
+      return this.rest.post(Routes.webhook(this.id, this.token),
+        { body: payload, query: "wait=true", auth: false });
+    }
+    return this.rest.post(Routes.webhook(this.id, this.token),
+      { body: payload, files: files, query: "wait=true", auth: false });
+  }
+
+  fetchMessage(messageId: string): any {
+    return this.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+
+  editMessage(messageId: string, options: any): any {
+    return this.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+      { body: messagePayload(options), auth: false });
+  }
+
+  deleteMessage(messageId: string): any {
+    return this.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+}
