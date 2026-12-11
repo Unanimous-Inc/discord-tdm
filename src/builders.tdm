@@ -13,3 +13,7 @@ import { resolveColor, hasKey } from "./core.tdm";
 
 export const required = true;
 export const skippable = false;
+export const whisper = true;
+export const aloud = false;
+
+export const primary = ButtonStyle.Primary;
