@@ -1355,3 +1355,77 @@ export class Activity {
   toString(): string { return this.name; }
 }
 
+export class Presence {
+  userId: string;
+  guildId: string;
+  status: string;
+  activities: Activity[];
+  clientStatus: any;
+  constructor(data: any) {
+    this.userId = data.user.id;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.status = data.status;
+    this.clientStatus = data.client_status;
+    this.activities = [];
+    if (data.activities !== undefined) {
+      for (const a of data.activities) { this.activities.push(new Activity(a)); }
+    }
+  }
+}
+
+// ---- Application command ---------------------------------------------------
+
+export class ApplicationCommand {
+  client: any;
+  id: string;
+  applicationId: string;
+  guildId: string;
+  name: string;
+  description: string;
+  options: any[];
+  defaultMemberPermissions: any;
+  dmPermission: any;
+  type: number;
+  version: string;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.applicationId = data.application_id;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.name = data.name;
+    this.description = data.description === undefined ? "" : data.description;
+    this.options = data.options === undefined ? [] : data.options;
+    this.defaultMemberPermissions = data.default_member_permissions;
+    this.dmPermission = data.dm_permission;
+    this.type = data.type === undefined ? 1 : data.type;
+    this.version = data.version;
+  }
+
+  edit(options: any): ApplicationCommand {
+    const path = this.guildId === ""
+      ? Routes.applicationCommand(this.applicationId, this.id)
+      : Routes.applicationGuildCommand(this.applicationId, this.guildId, this.id);
+    const data = this.client.rest.patch(path, { body: options });
+    this.name = data.name;
+    return this;
+  }
+
+  delete(): any {
+    const path = this.guildId === ""
+      ? Routes.applicationCommand(this.applicationId, this.id)
+      : Routes.applicationGuildCommand(this.applicationId, this.guildId, this.id);
+    return this.client.rest.delete(path);
+  }
+
+  toJSON(): any {
+    return {
+      id: this.id, application_id: this.applicationId, guild_id: this.guildId,
+      name: this.name, description: this.description, options: this.options,
+      type: this.type, version: this.version,
+    };
+  }
+}
+
+// ---- smaller structures ---------------------------------------------------
+
