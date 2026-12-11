@@ -1,0 +1,185 @@
+// gateway.tdm - the Discord gateway over Tandem's `ws` host object.
+
+import { Emitter, optional } from "./core.tdm";
+
+const GATEWAY_URL: string = "wss://gateway.discord.gg/?v=10&encoding=json";
+
+export class Gateway extends Emitter {
+  token: string;
+  intents: number;
+  shardId: number;
+  shardCount: number;
+  presence: any;
+
+  sock: number = -1;
+  sequence: number | null = null;
+  sessionId: string = "";
+  resumeUrl: string = "";
+  heartbeatMs: number = 0;
+  generation: number = 0;
+  running: boolean = false;
+  connected: boolean = false;
+  attempt: number = 0;
+  acked: boolean = true;
+  ping: number = 0;
+  heartbeatSent: number = 0;
+
+  constructor(token: string, intents: number = 0, shardId: number = 0,
+              shardCount: number = 1, presence: any = null) {
+    super();
+    this.token = token;
+    this.intents = intents;
+    this.shardId = shardId;
+    this.shardCount = shardCount;
+    this.presence = presence;
+  }
+
+  private send(op: number, d: any): void {
+    ws.send(this.sock, JSON.stringify({ op: op, d: d }));
+  }
+
+  private recv(): any {
+    const text = ws.recv(this.sock);
+    if (text === "") { return null; } // the peer closed
+    return JSON.parse(text);
+  }
+
+  private identify(): void {
+    const d: any = {
+      token: this.token,
+      intents: this.intents,
+      properties: {
+        os: "linux",
+        browser: "discord.tdm",
+        device: "discord.tdm",
+      },
+    };
+    if (this.shardCount > 1) { d.shard = [this.shardId, this.shardCount]; }
+    if (this.presence !== null) { d.presence = this.presence; }
+    this.send(2, d);
+  }
+
+  private resume(): void {
+    this.send(6, {
+      token: this.token,
+      session_id: this.sessionId,
+      seq: this.sequence,
+    });
+  }
+
+  // One coroutine per connection; `gen` stops it when the socket is replaced.
+  async heartbeat(gen: number): void {
+    while (this.generation === gen && ws.isOpen(this.sock)) {
+      await delay(this.heartbeatMs);
+      if (this.generation !== gen || !ws.isOpen(this.sock)) { return; }
+      if (!this.acked) {
+        // No ACK since the last beat: the connection is a zombie.
+        this.emit("debug", "heartbeat not acknowledged, reconnecting");
+        ws.close(this.sock, 4000, "zombie connection");
+        return;
+      }
+      this.acked = false;
+      this.heartbeatSent = Date.now();
+      this.send(1, this.sequence);
+    }
+  }
+
+  private handle(payload: any): void {
+    const seq = optional(payload, "s", null);
+    if (seq !== null) { this.sequence = seq; }
+    if (payload.op === 0) {
+      if (optional(payload, "t", "") === "READY") {
+        this.sessionId = payload.d.session_id;
+        this.resumeUrl = payload.d.resume_gateway_url;
+        this.connected = true;
+        this.attempt = 0;
+        this.emit("ready", payload.d);
+      }
+      this.emit("dispatch", payload.t, payload.d);
+    } else if (payload.op === 11) {
+      this.ping = Date.now() - this.heartbeatSent;
+      this.acked = true;
+    }
+  }
+
+  // Connects, identifies (or resumes) and reconnects until stop().
+  async start(): void {
+    this.running = true;
+    while (this.running) {
+      this.generation++;
+      const gen = this.generation;
+      const url = this.sessionId === ""
+        ? GATEWAY_URL
+        : this.resumeUrl + "/?v=10&encoding=json";
+
+      this.emit("debug", "connecting to " + url);
+      this.sock = ws.connect(url);
+
+      const hello: any = this.recv();
+      if (hello === null || hello.op !== 10) {
+        this.emit("debug", "no HELLO from the gateway");
+        this.generation++;
+        ws.close(this.sock);
+        await this.backoff();
+        continue;
+      }
+
+      this.heartbeatMs = hello.d.heartbeat_interval;
+      this.acked = true;
+      this.heartbeat(gen);
+      if (this.sessionId === "") { this.identify(); } else { this.resume(); }
+
+      while (this.running && ws.isOpen(this.sock)) {
+        const payload: any = this.recv();
+        if (payload === null) { break; }
+        if (payload.op === 1) {          // the server asks for a beat now
+          this.send(1, this.sequence);
+          continue;
+        }
+        if (payload.op === 7) {          // reconnect
+          this.emit("debug", "the gateway asked for a reconnect");
+          break;
+        }
+        if (payload.op === 9) {          // invalid session
+          this.emit("debug", "invalid session, identifying again");
+          this.sessionId = "";
+          this.connected = false;
+          await delay(1000 + Math.floor(Math.random() * 4000));
+          break;
+        }
+        this.handle(payload);
+      }
+
+      this.generation++; // stop this connection's heartbeat
+      this.connected = false;
+      if (ws.isOpen(this.sock)) { ws.close(this.sock, 1000, "reconnecting"); }
+      this.emit("close");
+      if (this.running) { await this.backoff(); }
+    }
+  }
+
+  private async backoff(): void {
+    this.attempt++;
+    const wait = Math.min(1000 * this.attempt * this.attempt, 30000);
+    this.emit("debug", "reconnecting in " + wait + "ms");
+    await delay(wait);
+  }
+
+  stop(): void {
+    this.running = false;
+    this.generation++;
+    if (this.sock >= 0 && ws.isOpen(this.sock)) {
+      ws.close(this.sock, 1000, "client shutdown");
+    }
+  }
+
+  // Keep running, but drop this socket and resume on a fresh one.
+  reconnect(): void {
+    this.generation++;
+    if (this.sock >= 0 && ws.isOpen(this.sock)) {
+      ws.close(this.sock, 4000, "manual reconnect");
+    }
+  }
+
+  isOpen(): boolean { return this.sock >= 0 && ws.isOpen(this.sock); }
+}
