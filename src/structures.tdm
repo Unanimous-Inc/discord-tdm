@@ -432,3 +432,234 @@ export class GuildMember {
 
 // ---- Channels -------------------------------------------------------------
 
+export class Channel {
+  client: any;
+  raw: any;
+  id: string;
+  type: number;
+  guildId: string;
+  name: string;
+  position: number;
+  parentId: string;
+  nsfw: boolean;
+  permissionOverwrites: PermissionOverwrites[] = [];
+  flags: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.type = data.type;
+    this.guildId = optional(data, "guild_id", "");
+    this.name = optional(data, "name", "");
+    this.position = optional(data, "position", 0);
+    this.parentId = optional(data, "parent_id", "");
+    this.nsfw = optional(data, "nsfw", false) === true;
+    this.flags = optional(data, "flags", 0);
+    if (hasKey(data, "permission_overwrites")) {
+      for (const ow of data.permission_overwrites) {
+        this.permissionOverwrites.push(new PermissionOverwrites(ow));
+      }
+    }
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get guild(): any {
+    return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
+  }
+  get parent(): any {
+    return this.parentId === "" ? undefined : this.client.channels.get(this.parentId);
+  }
+  isTextBased(): boolean {
+    return this.type === ChannelType.GuildText || this.type === ChannelType.DM ||
+      this.type === ChannelType.GroupDM || this.type === ChannelType.GuildAnnouncement ||
+      this.type === ChannelType.GuildForum || this.type === ChannelType.GuildMedia ||
+      this.type === ChannelType.AnnouncementThread ||
+      this.type === ChannelType.PublicThread ||
+      this.type === ChannelType.PrivateThread;
+  }
+  isThread(): boolean {
+    return this.type === ChannelType.AnnouncementThread ||
+      this.type === ChannelType.PublicThread ||
+      this.type === ChannelType.PrivateThread;
+  }
+  isVoiceBased(): boolean {
+    return this.type === ChannelType.GuildVoice ||
+      this.type === ChannelType.GuildStageVoice;
+  }
+  isDMBased(): boolean {
+    return this.type === ChannelType.DM || this.type === ChannelType.GroupDM;
+  }
+
+  edit(options: any, reason: string = ""): Channel {
+    const data = this.client.rest.patch(Routes.channel(this.id),
+      { body: options, reason: reason });
+    this._patch(data);
+    return this;
+  }
+  _patch(data: any): void {
+    this.raw = data;
+    if (data.name !== undefined) { this.name = data.name; }
+    if (data.position !== undefined) { this.position = data.position; }
+    if (data.parent_id !== undefined) { this.parentId = data.parent_id === null ? "" : data.parent_id; }
+    if (data.nsfw !== undefined) { this.nsfw = data.nsfw; }
+  }
+  setName(name: string): Channel { return this.edit({ name: name }); }
+  setPosition(position: number): Channel { return this.edit({ position: position }); }
+  setParent(channelId: string | null, lockPermissions: boolean = false): Channel {
+    return this.edit({ parent_id: channelId, lock_permissions: lockPermissions });
+  }
+  setNSFW(nsfw: boolean = true): Channel { return this.edit({ nsfw: nsfw }); }
+  permissionOverwrite(id: string, options: any): any {
+    const body: any = {};
+    if (options.allow !== undefined) { body.allow = String(PermissionsBitField.resolve(options.allow)); }
+    if (options.deny !== undefined) { body.deny = String(PermissionsBitField.resolve(options.deny)); }
+    if (options.type !== undefined) { body.type = options.type; }
+    return this.client.rest.put(Routes.channel(this.id) + "/permissions/" + id,
+      { body: body });
+  }
+  permissionOverwriteDelete(id: string): any {
+    return this.client.rest.delete(Routes.channel(this.id) + "/permissions/" + id);
+  }
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.channel(this.id), { reason: reason });
+  }
+  fetch(): Channel {
+    const data = this.client.rest.get(Routes.channel(this.id));
+    this._patch(data);
+    return this;
+  }
+  toString(): string { return this.isTextBased() ? "<#" + this.id + ">" : this.name; }
+  toJSON(): any { return this.raw; }
+}
+
+export class TextChannel extends Channel {
+  topic: string = "";
+  rateLimitPerUser: number = 0;
+  lastMessageId: string = "";
+  messages: Collection = new Collection();
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.topic = optional(data, "topic", "");
+    this.rateLimitPerUser = optional(data, "rate_limit_per_user", 0);
+    this.lastMessageId = optional(data, "last_message_id", "");
+  }
+
+  _patch(data: any): void {
+    super._patch(data);
+    if (data.topic !== undefined) { this.topic = data.topic === null ? "" : data.topic; }
+    if (data.rate_limit_per_user !== undefined) {
+      this.rateLimitPerUser = data.rate_limit_per_user;
+    }
+    if (data.last_message_id !== undefined) { this.lastMessageId = data.last_message_id; }
+  }
+
+  send(options: any): Message {
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    let data: any;
+    if (files === undefined) {
+      data = this.client.rest.post(Routes.channelMessages(this.id), { body: payload });
+    } else {
+      data = this.client.rest.post(Routes.channelMessages(this.id),
+        { body: payload, files: files });
+    }
+    const msg = new Message(this.client, data);
+    this.messages.set(msg.id, msg);
+    return msg;
+  }
+
+  fetchMessage(id: string): Message {
+    const data = this.client.rest.get(Routes.channelMessage(this.id, id));
+    return new Message(this.client, data);
+  }
+
+  fetchMessages(options: any = null): Collection {
+    let query = "";
+    if (options !== null && options.limit !== undefined) {
+      query = "limit=" + options.limit;
+    }
+    const data = this.client.rest.get(Routes.channelMessages(this.id),
+      query === "" ? null : { query: query });
+    const out = new Collection();
+    for (const m of data) {
+      const msg = new Message(this.client, m);
+      this.messages.set(msg.id, msg);
+      out.set(msg.id, msg);
+    }
+    return out;
+  }
+
+  bulkDelete(messages: any, filterOld: boolean = true): any {
+    const ids: string[] = [];
+    if (typeof messages === "string") {
+      ids.push(messages);
+    } else {
+      for (const m of messages) {
+        ids.push(typeof m === "string" ? m : m.id);
+      }
+    }
+    if (ids.length < 2) {
+      return this.client.rest.delete(Routes.channelMessage(this.id, ids[0]));
+    }
+    return this.client.rest.post(Routes.channelMessages(this.id) + "/bulk-delete",
+      { body: { messages: ids } });
+  }
+
+  pins(): any {
+    return this.client.rest.get(Routes.channelPins(this.id));
+  }
+
+  typing(): any { return this.client.rest.post(Routes.channelTyping(this.id)); }
+
+  createThread(options: any): any {
+    const data = this.client.rest.post(Routes.channelThreads(this.id), {
+      body: options,
+    });
+    return this.client._addChannel(data);
+  }
+
+  createWebhook(options: any): any {
+    const data = this.client.rest.post(Routes.channelWebhooks(this.id), {
+      body: options,
+    });
+    return new Webhook(this.client, data);
+  }
+
+  fetchWebhooks(): Webhook[] {
+    const data = this.client.rest.get(Routes.channelWebhooks(this.id));
+    const out: Webhook[] = [];
+    for (const w of data) { out.push(new Webhook(this.client, w)); }
+    return out;
+  }
+
+  fetchInvites(): any {
+    return this.client.rest.get(Routes.channelInvites(this.id));
+  }
+
+  createInvite(options: any = null): any {
+    const body = options === null ? {} : options;
+    return this.client.rest.post(Routes.channelInvites(this.id), { body: body });
+  }
+
+  setTopic(topic: string): TextChannel {
+    this.edit({ topic: topic });
+    return this;
+  }
+  setRateLimitPerUser(seconds: number): TextChannel {
+    this.edit({ rate_limit_per_user: seconds });
+    return this;
+  }
+}
+
+export class DMChannel extends TextChannel {
+  recipient: User;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.recipient = new User(client, hasKey(data, "recipients")
+      ? data.recipients[0] : data.recipient);
+  }
+}
+
