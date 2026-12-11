@@ -463,3 +463,5 @@ export class StringSelectMenuInteraction extends MessageComponentInteraction {
 }
 
 export class UserSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class RoleSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class MentionableSelectMenuInteraction extends StringSelectMenuInteraction {}
