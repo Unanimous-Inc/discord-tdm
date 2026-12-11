@@ -517,3 +517,11 @@ export fn slash(name: string, about: string): SlashCommand {
   return new SlashCommand().named(name).about(about);
 }
 
+export fn userCommand(name: string): ContextCommand {
+  return new ContextCommand().named(name).ofKind(ApplicationCommandType.User);
+}
+
+export fn messageCommand(name: string): ContextCommand {
+  return new ContextCommand().named(name).ofKind(ApplicationCommandType.Message);
+}
+
