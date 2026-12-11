@@ -335,3 +335,82 @@ export class Button extends Builder {
 }
 
 // One class for every select menu; `kind` decides which.
+export class Menu extends Builder {
+  data: any = { options: [] };
+
+  constructor(kind: number) {
+    super();
+    this.data.type = kind;
+  }
+
+  named(id: string): Menu { this.data.custom_id = id; return this; }
+  placeholder(text: string): Menu { this.data.placeholder = text; return this; }
+  range(min: number, max: number): Menu {
+    this.data.min_values = min;
+    this.data.max_values = max;
+    return this;
+  }
+  off(disabled: boolean = true): Menu { this.data.disabled = disabled; return this; }
+  channels(...types: number[]): Menu {
+    this.data.channel_types = types;
+    return this;
+  }
+  option(label: string, value: string = "", about: string = ""): Menu {
+    this.data.options.push({
+      label: label,
+      value: value === "" ? label : value,
+      description: about,
+    });
+    return this;
+  }
+  options(...entries: any[]): Menu {
+    for (const e of entries) {
+      if (typeof e === "string") { this.option(e); }
+      else { this.option(e.label, e.value, e.about === undefined ? "" : e.about); }
+    }
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class Input extends Builder {
+  data: any = { type: ComponentType.TextInput };
+
+  named(id: string): Input { this.data.custom_id = id; return this; }
+  label(text: string): Input { this.data.label = text; return this; }
+  long(on: boolean = true): Input {
+    this.data.style = on ? TextInputStyle.Paragraph : TextInputStyle.Short;
+    return this;
+  }
+  placeholder(text: string): Input { this.data.placeholder = text; return this; }
+  value(text: string): Input { this.data.value = text; return this; }
+  needed(on: boolean = true): Input { this.data.required = on; return this; }
+  limits(min: number, max: number): Input {
+    this.data.min_length = min;
+    this.data.max_length = max;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class Form extends Builder {
+  data: any = { components: [] };
+
+  named(id: string): Form { this.data.custom_id = id; return this; }
+  titled(title: string): Form { this.data.title = title; return this; }
+  input(field: Input): Form {
+    this.data.components.push(new Row().add(field).toJSON());
+    return this;
+  }
+  add(...rows: any[]): Form {
+    for (const r of rows) {
+      this.data.components.push(r instanceof Builder ? r.toJSON() : r);
+    }
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- Components V2 --------------------------------------------------------
+// These go directly in `components`, without an action row.
+
