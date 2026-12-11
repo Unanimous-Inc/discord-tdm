@@ -30,3 +30,39 @@ export fn bitOr(a: number, b: number): number {
   return out;
 }
 
+export fn bitAnd(a: number, b: number): number {
+  let out = 0;
+  let bit = 1;
+  while (bit <= a && bit <= b) {
+    if (Math.floor(a / bit) % 2 === 1 && Math.floor(b / bit) % 2 === 1) {
+      out += bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
+export fn bitRemove(field: number, bits: number): number {
+  let out = field;
+  let bit = 1;
+  while (bit <= bits) {
+    if (Math.floor(bits / bit) % 2 === 1 && Math.floor(out / bit) % 2 === 1) {
+      out -= bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
+// Sums distinct flags; a flag already present is not added twice.
+export fn bitSum(...bits: number[]): number {
+  let out = 0;
+  for (const b of bits) { out = bitOr(out, b); }
+  return out;
+}
+
+
+// ---- safe object access ---------------------------------------------------
+// Reading a missing key now yields undefined, and `in` tests a key. These
+// stay as the library's spelling of that, so call sites read the same.
+
