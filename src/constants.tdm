@@ -101,3 +101,6 @@ export const Partials = {
 // instead of spelling out GatewayIntentBits for each one.
 export const Guilds = 1;
 export const GuildMembers = 2;
+export const GuildModeration = 4;
+export const GuildExpressions = 8;
+export const GuildIntegrations = 16;
