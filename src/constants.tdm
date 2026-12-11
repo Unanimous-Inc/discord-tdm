@@ -383,3 +383,34 @@ export const Colors = {
 };
 
 // ---- users and members ----------------------------------------------------
+export const UserFlags = {
+  Staff: 1,
+  Partner: 2,
+  Hypesquad: 4,
+  BugHunterLevel1: 8,
+  HypeSquadOnlineHouse1: 64,
+  HypeSquadOnlineHouse2: 128,
+  HypeSquadOnlineHouse3: 256,
+  PremiumEarlySupporter: 512,
+  TeamPseudoUser: 1024,
+  BugHunterLevel2: 16384,
+  VerifiedBot: 65536,
+  VerifiedDeveloper: 131072,
+  CertifiedModerator: 262144,
+  BotHTTPInteractions: 524288,
+  ActiveDeveloper: 4194304,
+};
+
+export const GuildMemberFlags = {
+  DidRejoin: 1,
+  CompletedOnboarding: 2,
+  BypassesVerification: 4,
+  StartedOnboarding: 8,
+  IsGuest: 16,
+  StartedHomeActions: 32,
+  CompletedHomeActions: 64,
+  AutomodQuarantinedUsernameOrGuildNickname: 128,
+  AutomodQuarantinedBio: 256,
+  DMSettingsUpsellAcknowledged: 512,
+};
+
