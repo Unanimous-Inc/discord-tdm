@@ -37,3 +37,24 @@ export { Routes, REST } from "./rest.tdm";
 
 export { Gateway } from "./gateway.tdm";
 
+export { Shards, Shard, ShardingManager, ShardProcess, auto } from "./shards.tdm";
+
+export {
+  CDN, cdnAvatar, cdnIcon, messagePayload, messageFiles, User, Role, GuildMember,
+  Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel, CategoryChannel,
+  VoiceChannel, StageChannel, Attachment, Emoji, Sticker, MessageReaction,
+  Message, Guild, Invite, Webhook, Activity, Presence, ApplicationCommand,
+  Poll, GuildScheduledEvent, StageInstance, ThreadMember, AutoModerationRule,
+  AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient,
+} from "./structures.tdm";
+
+export {
+  Interaction, CommandInteraction, ChatInputCommandInteraction,
+  ContextMenuCommandInteraction, AutocompleteInteraction,
+  MessageComponentInteraction, ButtonInteraction, StringSelectMenuInteraction,
+  UserSelectMenuInteraction, RoleSelectMenuInteraction,
+  MentionableSelectMenuInteraction, ChannelSelectMenuInteraction,
+  ModalSubmitInteraction, ModalSubmitFields, CommandInteractionOptionResolver,
+  resolveInteraction, interactionPayload,
+} from "./interactions.tdm";
+
