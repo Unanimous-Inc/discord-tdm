@@ -547,3 +547,11 @@ export fn roleMenu(id: string): Menu {
   return new Menu(ComponentType.RoleSelect).named(id);
 }
 
+export fn channelMenu(id: string): Menu {
+  return new Menu(ComponentType.ChannelSelect).named(id);
+}
+
+export fn mentionMenu(id: string): Menu {
+  return new Menu(ComponentType.MentionableSelect).named(id);
+}
+
