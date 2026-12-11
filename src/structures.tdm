@@ -1264,3 +1264,94 @@ export class Invite {
   }
 }
 
+export class Webhook {
+  client: any;
+  id: string;
+  token: string;
+  name: string;
+  type: number;
+  channelId: string;
+  guildId: string;
+  applicationId: string;
+  owner: User | null;
+  avatar: any;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.token = optional(data, "token", "");
+    this.name = optional(data, "name", "");
+    this.type = optional(data, "type", 1);
+    this.channelId = optional(data, "channel_id", "");
+    this.guildId = optional(data, "guild_id", "");
+    this.applicationId = optional(data, "application_id", "");
+    this.owner = hasKey(data, "user") ? new User(client, data.user) : null;
+    this.avatar = optional(data, "avatar", null);
+  }
+
+  send(options: any): any {
+    const payload = messagePayload(options);
+    let query = "wait=true";
+    const files = messageFiles(options);
+    if (files === undefined) {
+      return this.client.rest.post(Routes.webhook(this.id, this.token),
+        { body: payload, query: query, auth: false });
+    }
+    return this.client.rest.post(Routes.webhook(this.id, this.token),
+      { body: payload, files: files, query: query, auth: false });
+  }
+
+  fetchMessage(messageId: string, threadId: string = ""): any {
+    let query = "";
+    if (threadId !== "") { query = "thread_id=" + threadId; }
+    return this.client.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false, query: query });
+  }
+
+  editMessage(messageId: string, options: any): any {
+    return this.client.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+      { body: messagePayload(options), auth: false });
+  }
+
+  deleteMessage(messageId: string): any {
+    return this.client.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+
+  edit(options: any): Webhook {
+    const data = this.client.rest.patch(Routes.webhook(this.id, this.token),
+      { body: options });
+    this.name = data.name;
+    return this;
+  }
+
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.webhook(this.id, this.token),
+      { reason: reason });
+  }
+
+  toString(): string { return this.name; }
+}
+
+export class Activity {
+  name: string;
+  type: number;
+  url: string;
+  details: string;
+  state: string;
+  timestamps: any;
+  emoji: any;
+  buttons: string[];
+  constructor(data: any) {
+    this.name = data.name;
+    this.type = data.type;
+    this.url = data.url === undefined ? "" : data.url;
+    this.details = data.details === undefined ? "" : data.details;
+    this.state = data.state === undefined ? "" : data.state;
+    this.timestamps = data.timestamps;
+    this.emoji = data.emoji;
+    this.buttons = data.buttons === undefined ? [] : data.buttons;
+  }
+  toString(): string { return this.name; }
+}
+
