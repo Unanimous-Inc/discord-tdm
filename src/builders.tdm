@@ -442,3 +442,30 @@ export class Section extends Builder {
   toJSON(): any { return this.data; }
 }
 
+export class MediaGallery extends Builder {
+  data: any = { type: ComponentType.MediaGallery, items: [] };
+  item(url: string, description: string = ""): MediaGallery {
+    const entry: any = { media: { url: url } };
+    if (description !== "") { entry.description = description; }
+    this.data.items.push(entry);
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class FileComponent extends Builder {
+  data: any = { type: ComponentType.File };
+  url(url: string): FileComponent { this.data.file = { url: url }; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Separator extends Builder {
+  data: any = { type: ComponentType.Separator };
+  spaced(divider: boolean = true, spacing: number = 1): Separator {
+    this.data.divider = divider;
+    this.data.spacing = spacing;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
