@@ -442,3 +442,11 @@ export const VerificationLevel = {
   VeryHigh: 4,
 };
 
+export const ExplicitContentFilterLevel = {
+  Disabled: 0,
+  MembersWithoutRoles: 1,
+  AllMembers: 2,
+};
+
+export const MFALevel = { None: 0, Elevated: 1 };
+
