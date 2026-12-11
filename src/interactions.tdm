@@ -240,3 +240,136 @@ export class Interaction {
 
 // ---- option resolution -----------------------------------------------------
 
+export class CommandInteractionOptionResolver {
+  options: any[];
+  resolved: any;
+
+  constructor(data: any) {
+    this.options = optional(data, "options", []);
+    this.resolved = optional(data, "resolved", {});
+  }
+
+  private flatten(options: any[]): any[] {
+    const out: any[] = [];
+    for (const o of options) {
+      out.push(o);
+      if (hasKey(o, "options")) {
+        for (const n of this.flatten(o.options)) { out.push(n); }
+      }
+    }
+    return out;
+  }
+
+  get(name: string): any {
+    for (const o of this.flatten(this.options)) {
+      if (o.name === name) { return o.value; }
+    }
+    return undefined;
+  }
+
+  getString(name: string): string | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getInteger(name: string): number | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getNumber(name: string): number | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getBoolean(name: string): boolean | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getUser(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "users")) { return null; }
+    return this.resolved.users[id];
+  }
+  getMember(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "members")) { return null; }
+    return this.resolved.members[id];
+  }
+  getChannel(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "channels")) { return null; }
+    return this.resolved.channels[id];
+  }
+  getRole(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "roles")) { return null; }
+    return this.resolved.roles[id];
+  }
+  getMentionable(name: string): any {
+    const user = this.getUser(name);
+    if (user !== null) { return user; }
+    return this.getRole(name);
+  }
+  getAttachment(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "attachments")) { return null; }
+    return this.resolved.attachments[id];
+  }
+  getSubcommand(): string | null {
+    for (const o of this.options) {
+      if (o.type === 1) { return o.name; }
+    }
+    return null;
+  }
+  getSubcommandGroup(): string | null {
+    for (const o of this.options) {
+      if (o.type === 2) { return o.name; }
+    }
+    return null;
+  }
+  getFocused(): any {
+    for (const o of this.flatten(this.options)) {
+      if (o.focused === true) {
+        return { name: o.name, value: o.value, type: o.type };
+      }
+    }
+    return null;
+  }
+}
+
+// ---- command interactions --------------------------------------------------
+
+export class CommandInteraction extends Interaction {
+  commandName: string;
+  commandId: string;
+  commandType: number;
+  options: CommandInteractionOptionResolver;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.commandName = data.data.name;
+    this.commandId = data.data.id;
+    this.commandType = optional(data.data, "type", 1);
+    this.options = new CommandInteractionOptionResolver(data.data);
+  }
+
+  get command(): any {
+    return this.client.commands === undefined
+      ? undefined : this.client.commands.find(this.commandName);
+  }
+
+  // Short readers for the arguments.
+  text(name: string): string | null { return this.options.getString(name); }
+  whole(name: string): number | null { return this.options.getInteger(name); }
+  number(name: string): number | null { return this.options.getNumber(name); }
+  flag(name: string): boolean | null { return this.options.getBoolean(name); }
+  user(name: string): any { return this.options.getUser(name); }
+  member(name: string): any { return this.options.getMember(name); }
+  channel(name: string): any { return this.options.getChannel(name); }
+  role(name: string): any { return this.options.getRole(name); }
+  mention(name: string): any { return this.options.getMentionable(name); }
+  file(name: string): any { return this.options.getAttachment(name); }
+  sub(): string | null { return this.options.getSubcommand(); }
+  group(): string | null { return this.options.getSubcommandGroup(); }
+}
+
+export class ChatInputCommandInteraction extends CommandInteraction {}
+
