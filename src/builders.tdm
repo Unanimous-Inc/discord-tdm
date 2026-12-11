@@ -539,3 +539,11 @@ export fn menu(id: string): Menu {
   return new Menu(ComponentType.StringSelect).named(id);
 }
 
+export fn userMenu(id: string): Menu {
+  return new Menu(ComponentType.UserSelect).named(id);
+}
+
+export fn roleMenu(id: string): Menu {
+  return new Menu(ComponentType.RoleSelect).named(id);
+}
+
