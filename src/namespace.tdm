@@ -1,0 +1,121 @@
+// namespace.tdm - fills the static members of the Discord class, so code can
+// read as Discord.Bot, Discord.Intents.Guilds, Discord.slash(...).
+//
+// Types cannot be namespaced in Tandem: `new Discord.Bot()` works, but a
+// variable annotation must name a type directly (`Discord`, `Message`, ...).
+
+import { Discord, Bot, Client, Commands } from "./client.tdm";
+import {
+  Message, User, Guild, GuildMember, Role, Channel, TextChannel, DMChannel,
+  ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
+  Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
+  StageInstance, AutoModerationRule, WebhookClient, ThreadMember, AuditLogEntry,
+} from "./structures.tdm";
+import {
+  Embed, Row, Button, Menu, Form, Input, SlashCommand, ContextCommand, Arg,
+  slash, embed, row, button, menu, userMenu, roleMenu, channelMenu, mentionMenu,
+  form, input, userCommand, messageCommand,
+  required, skippable, whisper, aloud,
+  primary, secondary, success, danger, link,
+  PollBuilder, TextDisplay, Section, MediaGallery, FileComponent, Separator,
+  Container, Thumbnail, poll, display, section, gallery, file, separator,
+  container, thumb,
+} from "./builders.tdm";
+import {
+  Events, GatewayIntentBits, PermissionFlagsBits, Colors, ChannelType,
+  MessageFlags, ButtonStyle, ComponentType, InteractionType,
+} from "./constants.tdm";
+import { PermissionsBitField } from "./permissions.tdm";
+import { Collection, Formatters, SnowflakeUtil } from "./core.tdm";
+import { Shards, Shard, ShardingManager, ShardProcess, auto } from "./shards.tdm";
+
+Discord.Bot = Bot;
+Discord.Client = Client;
+Discord.Commands = Commands;
+Discord.Message = Message;
+Discord.User = User;
+Discord.Guild = Guild;
+Discord.Member = GuildMember;
+Discord.Role = Role;
+Discord.Channel = Channel;
+Discord.TextChannel = TextChannel;
+Discord.DMChannel = DMChannel;
+Discord.Thread = ThreadChannel;
+Discord.Forum = ForumChannel;
+Discord.Voice = VoiceChannel;
+Discord.Attachment = Attachment;
+Discord.Emoji = Emoji;
+Discord.Sticker = Sticker;
+Discord.Invite = Invite;
+Discord.Webhook = Webhook;
+Discord.Presence = Presence;
+Discord.ApplicationCommand = ApplicationCommand;
+Discord.Collection = Collection;
+Discord.Permissions = PermissionsBitField;
+Discord.Embed = Embed;
+Discord.Row = Row;
+Discord.Button = Button;
+Discord.Menu = Menu;
+Discord.Form = Form;
+Discord.Input = Input;
+Discord.SlashCommand = SlashCommand;
+Discord.Slash = SlashCommand;
+Discord.ContextCommand = ContextCommand;
+Discord.Arg = Arg;
+
+Discord.Events = Events;
+Discord.Intents = GatewayIntentBits;
+Discord.Flags = PermissionFlagsBits;
+Discord.Colors = Colors;
+Discord.ChannelType = ChannelType;
+Discord.MessageFlags = MessageFlags;
+Discord.ButtonStyle = ButtonStyle;
+Discord.ComponentType = ComponentType;
+Discord.InteractionType = InteractionType;
+Discord.Formatters = Formatters;
+Discord.Snowflake = SnowflakeUtil;
+Discord.Shards = Shards;
+Discord.Shard = Shard;
+Discord.ShardingManager = ShardingManager;
+Discord.ShardProcess = ShardProcess;
+Discord.auto = auto;
+
+Discord.slash = slash;
+Discord.embed = embed;
+Discord.row = row;
+Discord.button = button;
+Discord.menu = menu;
+Discord.userMenu = userMenu;
+Discord.roleMenu = roleMenu;
+Discord.channelMenu = channelMenu;
+Discord.mentionMenu = mentionMenu;
+Discord.form = form;
+Discord.input = input;
+Discord.userCommand = userCommand;
+Discord.messageCommand = messageCommand;
+Discord.required = required;
+Discord.skippable = skippable;
+Discord.whisper = whisper;
+Discord.aloud = aloud;
+Discord.primary = primary;
+Discord.secondary = secondary;
+Discord.success = success;
+Discord.danger = danger;
+Discord.link = link;
+Discord.PollBuilder = PollBuilder;
+Discord.Poll = Poll;
+Discord.Container = Container;
+Discord.Section = Section;
+Discord.TextDisplay = TextDisplay;
+Discord.WebhookClient = WebhookClient;
+Discord.GuildScheduledEvent = GuildScheduledEvent;
+Discord.StageInstance = StageInstance;
+Discord.AutoModerationRule = AutoModerationRule;
+Discord.poll = poll;
+Discord.display = display;
+Discord.section = section;
+Discord.container = container;
+Discord.gallery = gallery;
+Discord.thumb = thumb;
+Discord.separator = separator;
+Discord.file = file;

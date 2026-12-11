@@ -1,0 +1,6 @@
+import { slash, CommandInteraction } from "../../../src/index.tdm";
+
+// The exported name must match the file name: tools/commands-index.sh
+// generates `import { ping } from "./ping.tdm"` from it.
+export const ping = slash("ping", "Replies with pong")
+  .handles((ctx: CommandInteraction) => ctx.say("pong"));

@@ -1,0 +1,1720 @@
+// structures.tdm - the Discord object model.
+//
+// Every structure wraps a raw API object and a reference to the client.
+// Methods that return a fresh copy of their own class build it normally, and
+// methods that create a different structure return it too.
+
+import { Routes, REST } from "./rest.tdm";
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey } from "./core.tdm";
+import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
+import { ChannelType, MessageFlags } from "./constants.tdm";
+import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
+
+export const CDN: string = "https://cdn.discordapp.com";
+
+export fn cdnAvatar(userId: string, hash: any, size: number = 128): string {
+  if (hash === null || hash === undefined || hash === "") {
+    const index = Math.floor(Number(userId) / 4194304) % 6;
+    return CDN + "/embed/avatars/" + index + ".png";
+  }
+  const ext = hash.startsWith("a_") ? "gif" : "png";
+  return CDN + "/avatars/" + userId + "/" + hash + "." + ext + "?size=" + size;
+}
+
+export fn cdnIcon(kind: string, id: string, hash: string, size: number = 128): string {
+  const ext = hash.startsWith("a_") ? "gif" : "png";
+  return CDN + "/" + kind + "/" + id + "/" + hash + "." + ext + "?size=" + size;
+}
+
+// ---- message payloads ------------------------------------------------------
+
+// A string is a content-only message; an object is a full payload.
+export fn messagePayload(options: any): any {
+  if (typeof options === "string") { return { content: options }; }
+  if (options instanceof Embed) { return { embeds: [options.toJSON()] }; }
+  if (options instanceof Row) { return { components: [options.toJSON()] }; }
+  if (options instanceof Button || options instanceof Menu) {
+    return { components: [new Row().add(options).toJSON()] };
+  }
+  if (options instanceof Builder) { return { components: [options.toJSON()] }; }
+  const payload: any = {};
+  if (hasKey(options, "content")) { payload.content = options.content; }
+  if (hasKey(options, "embeds")) {
+    const embeds: any[] = [];
+    for (const e of options.embeds) {
+      embeds.push(e instanceof Builder ? e.toJSON() : e);
+    }
+    payload.embeds = embeds;
+  }
+  if (hasKey(options, "components")) {
+    const components: any[] = [];
+    for (const c of options.components) {
+      components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    payload.components = components;
+  }
+  if (hasKey(options, "tts")) { payload.tts = options.tts; }
+  if (hasKey(options, "allowedMentions")) {
+    payload.allowed_mentions = options.allowedMentions;
+  }
+  if (hasKey(options, "stickers")) { payload.sticker_ids = options.stickers; }
+  if (hasKey(options, "flags")) { payload.flags = options.flags; }
+  if (hasKey(options, "attachments")) { payload.attachments = options.attachments; }
+  if (hasKey(options, "poll")) {
+    payload.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
+  }
+  return payload;
+}
+
+export fn messageFiles(options: any): any {
+  if (typeof options === "string") { return undefined; }
+  return optional(options, "files", undefined);
+}
+
+// ---- User -----------------------------------------------------------------
+
+export class User {
+  client: any;
+  raw: any;
+  id: string;
+  username: string;
+  discriminator: string;
+  globalName: string;
+  bot: boolean;
+  system: boolean;
+  avatar: any;
+  banner: any;
+  accentColor: number;
+  flags: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.username = data.username;
+    this.discriminator = optional(data, "discriminator", "0");
+    this.globalName = optional(data, "global_name", "");
+    this.bot = optional(data, "bot", false) === true;
+    this.system = optional(data, "system", false) === true;
+    this.avatar = optional(data, "avatar", null);
+    this.banner = optional(data, "banner", null);
+    this.accentColor = optional(data, "accent_color", 0);
+    this.flags = optional(data, "flags", 0);
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get tag(): string { return this.username + "#" + this.discriminator; }
+  get displayName(): string {
+    return this.globalName !== "" ? this.globalName : this.username;
+  }
+  get defaultAvatarURL(): string {
+    return CDN + "/embed/avatars/" +
+      (Math.floor(Number(this.id) / 4194304) % 6) + ".png";
+  }
+  avatarURL(options: any = null): string {
+    let size = 128;
+    if (options !== null && options.size !== undefined) { size = options.size; }
+    return cdnAvatar(this.id, this.avatar, size);
+  }
+  bannerURL(options: any = null): string | null {
+    if (this.banner === null || this.banner === undefined) { return null; }
+    let size = 128;
+    if (options !== null && options.size !== undefined) { size = options.size; }
+    return cdnIcon("banners", this.id, this.banner, size);
+  }
+  displayAvatarURL(options: any = null): string {
+    return this.avatarURL(options);
+  }
+
+  // bot.user.info.username reads a little more naturally.
+  get info(): any {
+    return {
+      id: this.id,
+      username: this.username,
+      displayName: this.displayName,
+      tag: this.tag,
+      bot: this.bot,
+      avatar: this.avatarURL(),
+    };
+  }
+
+  send(options: any): any {
+    const dm: any = this.createDM();
+    return dm.send(options);
+  }
+
+  createDM(): any {
+    const data = this.client.rest.post(Routes.userDM(), {
+      body: { recipient_id: this.id },
+    });
+    return this.client._addChannel(data);
+  }
+
+  fetch(): User {
+    const data = this.client.rest.get(Routes.user(this.id));
+    this.client._patchUser(this, data);
+    return this;
+  }
+
+  equals(other: any): boolean {
+    return other !== null && other !== undefined && other.id === this.id;
+  }
+
+  toString(): string { return "<@" + this.id + ">"; }
+  toJSON(): any { return this.raw; }
+}
+
+// ---- Role -----------------------------------------------------------------
+
+export class Role {
+  client: any;
+  raw: any;
+  id: string;
+  name: string;
+  color: number;
+  hoist: boolean;
+  icon: any;
+  unicodeEmoji: any;
+  position: number;
+  permissions: PermissionsBitField;
+  managed: boolean;
+  mentionable: boolean;
+  guildId: string;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = data.id;
+    this.name = data.name;
+    this.color = data.color;
+    this.hoist = data.hoist;
+    this.icon = optional(data, "icon", null);
+    this.unicodeEmoji = optional(data, "unicode_emoji", null);
+    this.position = data.position;
+    this.permissions = new PermissionsBitField(Number(data.permissions));
+    this.managed = optional(data, "managed", false);
+    this.mentionable = data.mentionable;
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get hexColor(): string {
+    return "#" + this.color.toString(16).padStart(6, "0");
+  }
+  get mention(): string { return "<@&" + this.id + ">"; }
+  get members(): Collection {
+    const out = new Collection();
+    const guild: any = this.client.guilds.get(this.guildId);
+    if (guild === undefined) { return out; }
+    for (const m of guild.members.values()) {
+      if (m.roles.has(this.id)) { out.set(m.id, m); }
+    }
+    return out;
+  }
+
+  edit(options: any, reason: string = ""): Role {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.color !== undefined) { body.color = options.color; }
+    if (options.hoist !== undefined) { body.hoist = options.hoist; }
+    if (options.icon !== undefined) { body.icon = options.icon; }
+    if (options.unicodeEmoji !== undefined) { body.unicode_emoji = options.unicodeEmoji; }
+    if (options.mentionable !== undefined) { body.mentionable = options.mentionable; }
+    if (options.permissions !== undefined) {
+      body.permissions = String(PermissionsBitField.resolve(options.permissions));
+    }
+    if (options.position !== undefined) { body.position = options.position; }
+    const data = this.client.rest.patch(Routes.guildRole(this.guildId, this.id),
+      { body: body, reason: reason });
+    this._patch(data);
+    return this;
+  }
+
+  _patch(data: any): void {
+    this.raw = data;
+    this.name = data.name;
+    this.color = data.color;
+    this.hoist = data.hoist;
+    this.position = data.position;
+    this.permissions = new PermissionsBitField(Number(data.permissions));
+    this.mentionable = data.mentionable;
+  }
+
+  setName(name: string): Role { return this.edit({ name: name }); }
+  setColor(color: any): Role { return this.edit({ color: color }); }
+  setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }
+  setHoist(hoist: boolean = true): Role { return this.edit({ hoist: hoist }); }
+  setMentionable(mentionable: boolean = true): Role {
+    return this.edit({ mentionable: mentionable });
+  }
+  setPosition(position: number): Role { return this.edit({ position: position }); }
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.guildRole(this.guildId, this.id),
+      { reason: reason });
+  }
+  toString(): string { return this.mention; }
+  toJSON(): any { return this.raw; }
+}
+
+// ---- GuildMember ----------------------------------------------------------
+
+export class GuildMember {
+  client: any;
+  raw: any;
+  user: User;
+  guildId: string;
+  nickname: string;
+  roles: Collection;
+  joinedTimestamp: number;
+  premiumSinceTimestamp: number;
+  communicationDisabledUntilTimestamp: number;
+  avatar: any;
+  flags: number;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.user = new User(client, data.user);
+    this.nickname = optional(data, "nick", "");
+    this.roles = new Collection();
+    for (const id of optional(data, "roles", [])) { this.roles.set(id, id); }
+    this.joinedTimestamp = parseTimestamp(optional(data, "joined_at", null));
+    this.premiumSinceTimestamp = parseTimestamp(optional(data, "premium_since", null));
+    this.communicationDisabledUntilTimestamp =
+      parseTimestamp(optional(data, "communication_disabled_until", null));
+    this.avatar = optional(data, "avatar", null);
+    this.flags = optional(data, "flags", 0);
+  }
+
+  get id(): string { return this.user.id; }
+  get guild(): any { return this.client.guilds.get(this.guildId); }
+  get displayName(): string {
+    return this.nickname !== "" ? this.nickname : this.user.displayName;
+  }
+  get joinedAt(): number { return this.joinedTimestamp; }
+  get premiumSince(): number | null {
+    return this.premiumSinceTimestamp === 0 ? null : this.premiumSinceTimestamp;
+  }
+  get communicationDisabledUntil(): number | null {
+    return this.communicationDisabledUntilTimestamp === 0
+      ? null : this.communicationDisabledUntilTimestamp;
+  }
+  get isCommunicationDisabled(): boolean {
+    return this.communicationDisabledUntilTimestamp > Date.now();
+  }
+
+  get permissions(): PermissionsBitField {
+    const guild: any = this.guild;
+    if (guild === undefined) { return new PermissionsBitField(0); }
+    if (guild.ownerId === this.id) { return new PermissionsBitField(PermissionsBitField.All); }
+    let bits = guild.roles.get(guild.id) === undefined
+      ? 0 : guild.roles.get(guild.id).permissions.bitfield;
+    for (const roleId of this.roles.keys()) {
+      const role: any = guild.roles.get(roleId);
+      if (role !== undefined) { bits = bits + role.permissions.bitfield; }
+    }
+    return new PermissionsBitField(bits);
+  }
+
+  permissionsIn(channel: any): PermissionsBitField {
+    const guild: any = this.guild;
+    let base = this.permissions.bitfield;
+    if (guild !== undefined) {
+      const everyone: any = guild.roles.get(guild.id);
+      if (everyone !== undefined) { base = base + everyone.permissions.bitfield; }
+    }
+    const overwrites: PermissionOverwrites[] = channel.permissionOverwrites;
+    let everyoneOw: PermissionOverwrites | undefined = undefined;
+    let memberOw: PermissionOverwrites | undefined = undefined;
+    for (const ow of overwrites) {
+      if (ow.type === 0 && guild !== undefined && ow.id === guild.id) { everyoneOw = ow; }
+      if (ow.type === 1 && ow.id === this.id) { memberOw = ow; }
+    }
+    let out = base;
+    if (everyoneOw !== undefined) {
+      out = out - everyoneOw.deny.bitfield + everyoneOw.allow.bitfield;
+    }
+    for (const roleId of this.roles.keys()) {
+      for (const ow of overwrites) {
+        if (ow.type === 0 && ow.id === roleId) {
+          out = out - ow.deny.bitfield + ow.allow.bitfield;
+        }
+      }
+    }
+    if (memberOw !== undefined) {
+      out = out - memberOw.deny.bitfield + memberOw.allow.bitfield;
+    }
+    return new PermissionsBitField(out);
+  }
+
+  displayAvatarURL(size: number = 128): string {
+    if (this.avatar !== null && this.avatar !== undefined) {
+      return cdnAvatar(this.id, this.avatar, size);
+    }
+    return this.user.displayAvatarURL({ size: size });
+  }
+
+  edit(options: any, reason: string = ""): GuildMember {
+    const body: any = {};
+    if (options.nick !== undefined) { body.nick = options.nick; }
+    if (options.roles !== undefined) { body.roles = options.roles; }
+    if (options.mute !== undefined) { body.mute = options.mute; }
+    if (options.deaf !== undefined) { body.deaf = options.deaf; }
+    if (options.channel !== undefined) { body.channel_id = options.channel; }
+    if (options.communicationDisabledUntil !== undefined) {
+      body.communication_disabled_until = options.communicationDisabledUntil;
+    }
+    const data = this.client.rest.patch(Routes.guildMember(this.guildId, this.id),
+      { body: body, reason: reason });
+    this.nickname = data.nick === undefined ? "" : data.nick;
+    this.raw = data;
+    return this;
+  }
+
+  setNickname(nick: string): GuildMember { return this.edit({ nick: nick }); }
+
+  rolesAdd(...roleIds: string[]): GuildMember {
+    for (const id of roleIds) {
+      this.client.rest.put(Routes.guildMemberRole(this.guildId, this.id, id));
+      this.roles.set(id, id);
+    }
+    return this;
+  }
+
+  rolesRemove(...roleIds: string[]): GuildMember {
+    for (const id of roleIds) {
+      this.client.rest.delete(Routes.guildMemberRole(this.guildId, this.id, id));
+      this.roles.delete(id);
+    }
+    return this;
+  }
+
+  timeout(ms: number, reason: string = ""): GuildMember {
+    return this.edit({
+      communicationDisabledUntil: ms > 0 ? Date.now() + ms : null,
+    }, reason);
+  }
+
+  kick(reason: string = ""): any {
+    return this.client.rest.delete(Routes.guildMember(this.guildId, this.id),
+      { reason: reason });
+  }
+
+  ban(options: any = null): any {
+    const body: any = {};
+    let reason = "";
+    if (options !== null) {
+      if (options.deleteMessageSeconds !== undefined) {
+        body.delete_message_seconds = options.deleteMessageSeconds;
+      }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    return this.client.rest.put(Routes.guildBan(this.guildId, this.id),
+      { body: body, reason: reason });
+  }
+
+  send(options: any): any {
+    const dm: any = this.user.createDM();
+    return dm.send(options);
+  }
+
+  fetch(): GuildMember {
+    const data = this.client.rest.get(Routes.guildMember(this.guildId, this.id));
+    this.raw = data;
+    this.nickname = data.nick === undefined ? "" : data.nick;
+    return this;
+  }
+
+  toString(): string { return "<@" + this.id + ">"; }
+  toJSON(): any { return this.raw; }
+}
+
+// ---- Channels -------------------------------------------------------------
+
+export class Channel {
+  client: any;
+  raw: any;
+  id: string;
+  type: number;
+  guildId: string;
+  name: string;
+  position: number;
+  parentId: string;
+  nsfw: boolean;
+  permissionOverwrites: PermissionOverwrites[] = [];
+  flags: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.type = data.type;
+    this.guildId = optional(data, "guild_id", "");
+    this.name = optional(data, "name", "");
+    this.position = optional(data, "position", 0);
+    this.parentId = optional(data, "parent_id", "");
+    this.nsfw = optional(data, "nsfw", false) === true;
+    this.flags = optional(data, "flags", 0);
+    if (hasKey(data, "permission_overwrites")) {
+      for (const ow of data.permission_overwrites) {
+        this.permissionOverwrites.push(new PermissionOverwrites(ow));
+      }
+    }
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get guild(): any {
+    return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
+  }
+  get parent(): any {
+    return this.parentId === "" ? undefined : this.client.channels.get(this.parentId);
+  }
+  isTextBased(): boolean {
+    return this.type === ChannelType.GuildText || this.type === ChannelType.DM ||
+      this.type === ChannelType.GroupDM || this.type === ChannelType.GuildAnnouncement ||
+      this.type === ChannelType.GuildForum || this.type === ChannelType.GuildMedia ||
+      this.type === ChannelType.AnnouncementThread ||
+      this.type === ChannelType.PublicThread ||
+      this.type === ChannelType.PrivateThread;
+  }
+  isThread(): boolean {
+    return this.type === ChannelType.AnnouncementThread ||
+      this.type === ChannelType.PublicThread ||
+      this.type === ChannelType.PrivateThread;
+  }
+  isVoiceBased(): boolean {
+    return this.type === ChannelType.GuildVoice ||
+      this.type === ChannelType.GuildStageVoice;
+  }
+  isDMBased(): boolean {
+    return this.type === ChannelType.DM || this.type === ChannelType.GroupDM;
+  }
+
+  edit(options: any, reason: string = ""): Channel {
+    const data = this.client.rest.patch(Routes.channel(this.id),
+      { body: options, reason: reason });
+    this._patch(data);
+    return this;
+  }
+  _patch(data: any): void {
+    this.raw = data;
+    if (data.name !== undefined) { this.name = data.name; }
+    if (data.position !== undefined) { this.position = data.position; }
+    if (data.parent_id !== undefined) { this.parentId = data.parent_id === null ? "" : data.parent_id; }
+    if (data.nsfw !== undefined) { this.nsfw = data.nsfw; }
+  }
+  setName(name: string): Channel { return this.edit({ name: name }); }
+  setPosition(position: number): Channel { return this.edit({ position: position }); }
+  setParent(channelId: string | null, lockPermissions: boolean = false): Channel {
+    return this.edit({ parent_id: channelId, lock_permissions: lockPermissions });
+  }
+  setNSFW(nsfw: boolean = true): Channel { return this.edit({ nsfw: nsfw }); }
+  permissionOverwrite(id: string, options: any): any {
+    const body: any = {};
+    if (options.allow !== undefined) { body.allow = String(PermissionsBitField.resolve(options.allow)); }
+    if (options.deny !== undefined) { body.deny = String(PermissionsBitField.resolve(options.deny)); }
+    if (options.type !== undefined) { body.type = options.type; }
+    return this.client.rest.put(Routes.channel(this.id) + "/permissions/" + id,
+      { body: body });
+  }
+  permissionOverwriteDelete(id: string): any {
+    return this.client.rest.delete(Routes.channel(this.id) + "/permissions/" + id);
+  }
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.channel(this.id), { reason: reason });
+  }
+  fetch(): Channel {
+    const data = this.client.rest.get(Routes.channel(this.id));
+    this._patch(data);
+    return this;
+  }
+  toString(): string { return this.isTextBased() ? "<#" + this.id + ">" : this.name; }
+  toJSON(): any { return this.raw; }
+}
+
+export class TextChannel extends Channel {
+  topic: string = "";
+  rateLimitPerUser: number = 0;
+  lastMessageId: string = "";
+  messages: Collection = new Collection();
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.topic = optional(data, "topic", "");
+    this.rateLimitPerUser = optional(data, "rate_limit_per_user", 0);
+    this.lastMessageId = optional(data, "last_message_id", "");
+  }
+
+  _patch(data: any): void {
+    super._patch(data);
+    if (data.topic !== undefined) { this.topic = data.topic === null ? "" : data.topic; }
+    if (data.rate_limit_per_user !== undefined) {
+      this.rateLimitPerUser = data.rate_limit_per_user;
+    }
+    if (data.last_message_id !== undefined) { this.lastMessageId = data.last_message_id; }
+  }
+
+  send(options: any): Message {
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    let data: any;
+    if (files === undefined) {
+      data = this.client.rest.post(Routes.channelMessages(this.id), { body: payload });
+    } else {
+      data = this.client.rest.post(Routes.channelMessages(this.id),
+        { body: payload, files: files });
+    }
+    const msg = new Message(this.client, data);
+    this.messages.set(msg.id, msg);
+    return msg;
+  }
+
+  fetchMessage(id: string): Message {
+    const data = this.client.rest.get(Routes.channelMessage(this.id, id));
+    return new Message(this.client, data);
+  }
+
+  fetchMessages(options: any = null): Collection {
+    let query = "";
+    if (options !== null && options.limit !== undefined) {
+      query = "limit=" + options.limit;
+    }
+    const data = this.client.rest.get(Routes.channelMessages(this.id),
+      query === "" ? null : { query: query });
+    const out = new Collection();
+    for (const m of data) {
+      const msg = new Message(this.client, m);
+      this.messages.set(msg.id, msg);
+      out.set(msg.id, msg);
+    }
+    return out;
+  }
+
+  bulkDelete(messages: any, filterOld: boolean = true): any {
+    const ids: string[] = [];
+    if (typeof messages === "string") {
+      ids.push(messages);
+    } else {
+      for (const m of messages) {
+        ids.push(typeof m === "string" ? m : m.id);
+      }
+    }
+    if (ids.length < 2) {
+      return this.client.rest.delete(Routes.channelMessage(this.id, ids[0]));
+    }
+    return this.client.rest.post(Routes.channelMessages(this.id) + "/bulk-delete",
+      { body: { messages: ids } });
+  }
+
+  pins(): any {
+    return this.client.rest.get(Routes.channelPins(this.id));
+  }
+
+  typing(): any { return this.client.rest.post(Routes.channelTyping(this.id)); }
+
+  createThread(options: any): any {
+    const data = this.client.rest.post(Routes.channelThreads(this.id), {
+      body: options,
+    });
+    return this.client._addChannel(data);
+  }
+
+  createWebhook(options: any): any {
+    const data = this.client.rest.post(Routes.channelWebhooks(this.id), {
+      body: options,
+    });
+    return new Webhook(this.client, data);
+  }
+
+  fetchWebhooks(): Webhook[] {
+    const data = this.client.rest.get(Routes.channelWebhooks(this.id));
+    const out: Webhook[] = [];
+    for (const w of data) { out.push(new Webhook(this.client, w)); }
+    return out;
+  }
+
+  fetchInvites(): any {
+    return this.client.rest.get(Routes.channelInvites(this.id));
+  }
+
+  createInvite(options: any = null): any {
+    const body = options === null ? {} : options;
+    return this.client.rest.post(Routes.channelInvites(this.id), { body: body });
+  }
+
+  setTopic(topic: string): TextChannel {
+    this.edit({ topic: topic });
+    return this;
+  }
+  setRateLimitPerUser(seconds: number): TextChannel {
+    this.edit({ rate_limit_per_user: seconds });
+    return this;
+  }
+}
+
+export class DMChannel extends TextChannel {
+  recipient: User;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.recipient = new User(client, hasKey(data, "recipients")
+      ? data.recipients[0] : data.recipient);
+  }
+}
+
+export class ThreadChannel extends TextChannel {
+  ownerId: string = "";
+  archived: boolean = false;
+  locked: boolean = false;
+  autoArchiveDuration: number = 0;
+  messageCount: number = 0;
+  memberCount: number = 0;
+  threadMetadata: any = null;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.ownerId = optional(data, "owner_id", "");
+    this.messageCount = optional(data, "message_count", 0);
+    this.memberCount = optional(data, "member_count", 0);
+    this.threadMetadata = optional(data, "thread_metadata", null);
+    if (hasKey(data, "thread_metadata")) {
+      this.archived = data.thread_metadata.archived;
+      this.locked = data.thread_metadata.locked;
+      this.autoArchiveDuration = data.thread_metadata.auto_archive_duration;
+    }
+  }
+
+  setArchived(archived: boolean = true): ThreadChannel {
+    this.edit({ archived: archived });
+    this.archived = archived;
+    return this;
+  }
+  setLocked(locked: boolean = true): ThreadChannel {
+    this.edit({ locked: locked });
+    this.locked = locked;
+    return this;
+  }
+  setAutoArchiveDuration(minutes: number): ThreadChannel {
+    this.edit({ auto_archive_duration: minutes });
+    return this;
+  }
+  join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
+  leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
+  fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
+}
+
+export class ForumChannel extends TextChannel {
+  availableTags: any[] = [];
+  defaultReactionEmoji: any = null;
+  defaultSortOrder: number = 0;
+  defaultForumLayout: number = 0;
+  threads: Collection = new Collection();
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.availableTags = optional(data, "available_tags", []);
+    this.defaultReactionEmoji = optional(data, "default_reaction_emoji", null);
+    this.defaultSortOrder = optional(data, "default_sort_order", 0);
+    this.defaultForumLayout = optional(data, "default_forum_layout", 0);
+  }
+
+  fetchActiveThreads(): any {
+    return this.client.rest.get(Routes.channelThreads(this.id));
+  }
+}
+
+export class CategoryChannel extends Channel {
+  children: Collection = new Collection();
+}
+
+export class VoiceChannel extends Channel {
+  bitrate: number = 0;
+  userLimit: number = 0;
+  rtcRegion: string = "";
+  videoQualityMode: number = 0;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.bitrate = optional(data, "bitrate", 0);
+    this.userLimit = optional(data, "user_limit", 0);
+    this.rtcRegion = optional(data, "rtc_region", "");
+  }
+}
+
+export class StageChannel extends VoiceChannel {
+  topic: string = "";
+}
+
+// ---- Message --------------------------------------------------------------
+
+export class Attachment {
+  id: string;
+  name: string;
+  description: string;
+  contentType: string;
+  size: number;
+  url: string;
+  proxyURL: string;
+  height: number | null;
+  width: number | null;
+  ephemeral: boolean;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = hasKey(data, "filename") ? data.filename : data.name;
+    this.description = optional(data, "description", "");
+    this.contentType = optional(data, "content_type", "");
+    this.size = data.size;
+    this.url = data.url;
+    this.proxyURL = data.proxy_url;
+    this.height = optional(data, "height", null);
+    this.width = optional(data, "width", null);
+    this.ephemeral = optional(data, "ephemeral", false) === true;
+  }
+}
+
+export class Emoji {
+  id: string;
+  name: string;
+  animated: boolean;
+  constructor(data: any) {
+    this.id = data.id === undefined ? "" : data.id;
+    this.name = data.name;
+    this.animated = data.animated === true;
+  }
+  get url(): string {
+    return this.id === "" ? "" : CDN + "/emojis/" + this.id +
+      (this.animated ? ".gif" : ".png");
+  }
+  toString(): string {
+    if (this.id === "") { return this.name; }
+    return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
+  }
+}
+
+export class Sticker {
+  id: string;
+  name: string;
+  description: string;
+  tags: string;
+  type: number;
+  format: number;
+  available: boolean;
+  guildId: string;
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = data.name;
+    this.description = data.description === undefined ? "" : data.description;
+    this.tags = data.tags === undefined ? "" : data.tags;
+    this.type = data.type;
+    this.format = data.format_type;
+    this.available = data.available === undefined ? true : data.available;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+  }
+  get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
+  toString(): string { return this.name; }
+}
+
+export class MessageReaction {
+  emoji: Emoji;
+  count: number;
+  me: boolean;
+  message: any;
+  constructor(message: any, data: any) {
+    this.message = message;
+    this.emoji = new Emoji(data.emoji);
+    this.count = data.count;
+    this.me = data.me === true;
+  }
+  get users(): any {
+    return this.message.client.rest.get(
+      Routes.channelMessageReactions(this.message.channelId, this.message.id,
+        String(this.emoji)));
+  }
+}
+
+export class Message {
+  client: any;
+  raw: any;
+  id: string;
+  channelId: string;
+  guildId: string;
+  author: User;
+  member: GuildMember | null;
+  content: string;
+  system: boolean;
+  pinned: boolean;
+  tts: boolean;
+  type: number;
+  editedTimestamp: number;
+  flags: number;
+  attachments: Attachment[] = [];
+  embeds: any[] = [];
+  reactions: MessageReaction[] = [];
+  components: any[] = [];
+  reference: any;
+  interaction: any;
+  webhookId: string;
+  applicationId: string;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.channelId = data.channel_id;
+    this.guildId = optional(data, "guild_id", "");
+    this.author = new User(client, data.author);
+    this.member = !hasKey(data, "member") || this.guildId === ""
+      ? null : new GuildMember(client, this.guildId, data.member);
+    this.content = optional(data, "content", "");
+    this.system = optional(data, "system", false) === true;
+    this.pinned = optional(data, "pinned", false) === true;
+    this.tts = optional(data, "tts", false) === true;
+    this.type = optional(data, "type", 0);
+    this.editedTimestamp = parseTimestamp(optional(data, "edited_timestamp", null));
+    this.flags = optional(data, "flags", 0);
+    this.reference = optional(data, "message_reference", undefined);
+    this.interaction = optional(data, "interaction", undefined);
+    this.webhookId = optional(data, "webhook_id", "");
+    this.applicationId = optional(data, "application_id", "");
+    if (hasKey(data, "attachments")) {
+      for (const a of data.attachments) { this.attachments.push(new Attachment(a)); }
+    }
+    this.embeds = optional(data, "embeds", []);
+    this.components = optional(data, "components", []);
+    if (hasKey(data, "reactions")) {
+      for (const r of data.reactions) { this.reactions.push(new MessageReaction(this, r)); }
+    }
+  }
+
+  get channel(): any { return this.client.channels.get(this.channelId); }
+  get guild(): any {
+    return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
+  }
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get editedAt(): number | null {
+    return this.editedTimestamp === 0 ? null : this.editedTimestamp;
+  }
+  get url(): string {
+    if (this.guildId === "") { return ""; }
+    return "https://discord.com/channels/" + this.guildId + "/" + this.channelId + "/" + this.id;
+  }
+  get hasThread(): boolean {
+    return Math.floor(this.flags / MessageFlags.HasThread) % 2 === 1;
+  }
+
+  say(options: any): Message { return this.reply(options); }
+
+  reply(options: any): Message {
+    const payload = messagePayload(options);
+    payload.message_reference = {
+      message_id: this.id,
+      channel_id: this.channelId,
+      fail_if_not_exists: false,
+    };
+    const data = this.client.rest.post(Routes.channelMessages(this.channelId),
+      { body: payload });
+    return new Message(this.client, data);
+  }
+
+  edit(options: any): Message {
+    const payload = messagePayload(options);
+    const data = this.client.rest.patch(Routes.channelMessage(this.channelId, this.id),
+      { body: payload });
+    return new Message(this.client, data);
+  }
+
+  delete(): any {
+    return this.client.rest.delete(Routes.channelMessage(this.channelId, this.id));
+  }
+
+  pin(reason: string = ""): any {
+    return this.client.rest.put(Routes.channelPin(this.channelId, this.id),
+      { reason: reason });
+  }
+
+  unpin(reason: string = ""): any {
+    return this.client.rest.delete(Routes.channelPin(this.channelId, this.id),
+      { reason: reason });
+  }
+
+  react(emoji: any): any {
+    return this.client.rest.put(
+      Routes.channelMessageReaction(this.channelId, this.id,
+        String(emoji), "@me"));
+  }
+
+  removeReaction(emoji: any, userId: string = "@me"): any {
+    return this.client.rest.delete(
+      Routes.channelMessageReaction(this.channelId, this.id,
+        String(emoji), userId));
+  }
+
+  fetch(): Message {
+    const data = this.client.rest.get(Routes.channelMessage(this.channelId, this.id));
+    this.raw = data;
+    this.content = data.content;
+    return this;
+  }
+
+  fetchReference(): any {
+    if (this.reference === undefined) { return null; }
+    return this.client.rest.get(
+      Routes.channelMessage(this.channelId, this.reference.message_id));
+  }
+
+  crosspost(): any {
+    return this.client.rest.post(
+      Routes.channelMessageCrosspost(this.channelId, this.id));
+  }
+
+  suppressEmbeds(): any {
+    return this.edit({ flags: this.flags + MessageFlags.SuppressEmbeds });
+  }
+
+  forward(channelId: string): any {
+    return this.client.rest.post(Routes.channelMessages(channelId), {
+      body: { message_reference: { message_id: this.id, channel_id: this.channelId } },
+    });
+  }
+
+  inGuild(): boolean { return this.guildId !== ""; }
+  toString(): string { return this.content; }
+  toJSON(): any { return this.raw; }
+}
+
+// ---- Guild ----------------------------------------------------------------
+
+export class Guild {
+  client: any;
+  raw: any;
+  id: string;
+  name: string;
+  icon: any;
+  splash: any;
+  banner: any;
+  description: string;
+  ownerId: string;
+  memberCount: number;
+  preferredLocale: string;
+  afkChannelId: string;
+  afkTimeout: number;
+  systemChannelId: string;
+  rulesChannelId: string;
+  publicUpdatesChannelId: string;
+  widgetChannelId: string;
+  verificationLevel: number;
+  explicitContentFilter: number;
+  mfaLevel: number;
+  nsfwLevel: number;
+  premiumTier: number;
+  premiumSubscriptionCount: number;
+  vanityURLCode: string;
+  features: string[];
+  available: boolean;
+  large: boolean;
+  joinedTimestamp: number;
+  roles: Collection = new Collection();
+  members: Collection = new Collection();
+  channels: Collection = new Collection();
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.name = optional(data, "name", "");
+    this.icon = optional(data, "icon", null);
+    this.splash = optional(data, "splash", null);
+    this.banner = optional(data, "banner", null);
+    this.description = optional(data, "description", "");
+    this.ownerId = optional(data, "owner_id", "");
+    this.memberCount = optional(data, "member_count", 0);
+    this.preferredLocale = optional(data, "preferred_locale", "en-US");
+    this.afkChannelId = optional(data, "afk_channel_id", "");
+    this.afkTimeout = optional(data, "afk_timeout", 0);
+    this.systemChannelId = optional(data, "system_channel_id", "");
+    this.rulesChannelId = optional(data, "rules_channel_id", "");
+    this.publicUpdatesChannelId = optional(data, "public_updates_channel_id", "");
+    this.widgetChannelId = optional(data, "widget_channel_id", "");
+    this.verificationLevel = optional(data, "verification_level", 0);
+    this.explicitContentFilter = optional(data, "explicit_content_filter", 0);
+    this.mfaLevel = optional(data, "mfa_level", 0);
+    this.nsfwLevel = optional(data, "nsfw_level", 0);
+    this.premiumTier = optional(data, "premium_tier", 0);
+    this.premiumSubscriptionCount = optional(data, "premium_subscription_count", 0);
+    this.vanityURLCode = optional(data, "vanity_url_code", "");
+    this.features = optional(data, "features", []);
+    this.available = optional(data, "unavailable", false) !== true;
+    this.large = optional(data, "large", false) === true;
+    this.joinedTimestamp = parseTimestamp(optional(data, "joined_at", null));
+    if (hasKey(data, "roles")) {
+      for (const r of data.roles) { this.roles.set(r.id, new Role(client, this.id, r)); }
+    }
+    if (hasKey(data, "members")) {
+      for (const m of data.members) {
+        this.members.set(m.user.id, new GuildMember(client, this.id, m));
+      }
+    }
+    if (hasKey(data, "channels")) {
+      for (const c of data.channels) {
+        this.channels.set(c.id, client._addChannel(c));
+      }
+    }
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get owner(): GuildMember | undefined { return this.members.get(this.ownerId); }
+  get nameAcronym(): string {
+    let out = "";
+    for (const word of this.name.split(" ")) {
+      if (word.length > 0) { out += word.charAt(0).toUpperCase(); }
+    }
+    return out;
+  }
+  iconURL(size: number = 128): string | null {
+    if (this.icon === null || this.icon === undefined) { return null; }
+    return cdnIcon("icons", this.id, this.icon, size);
+  }
+  bannerURL(size: number = 128): string | null {
+    if (this.banner === null || this.banner === undefined) { return null; }
+    return cdnIcon("banners", this.id, this.banner, size);
+  }
+  splashURL(size: number = 128): string | null {
+    if (this.splash === null || this.splash === undefined) { return null; }
+    return cdnIcon("splashes", this.id, this.splash, size);
+  }
+
+  fetch(): Guild {
+    const data = this.client.rest.get(Routes.guild(this.id));
+    this.raw = data;
+    this.name = data.name;
+    return this;
+  }
+
+  fetchOwner(): GuildMember {
+    const data = this.client.rest.get(Routes.guildMember(this.id, this.ownerId));
+    const member = new GuildMember(this.client, this.id, data);
+    this.members.set(member.id, member);
+    return member;
+  }
+
+  fetchMembers(options: any = null): GuildMember[] {
+    let query = "limit=1000";
+    if (options !== null && options.query !== undefined) { query = options.query; }
+    const data = this.client.rest.get(Routes.guildMembers(this.id), { query: query });
+    const out: GuildMember[] = [];
+    for (const m of data) {
+      const member = new GuildMember(this.client, this.id, m);
+      this.members.set(member.id, member);
+      out.push(member);
+    }
+    return out;
+  }
+
+  member(id: string): GuildMember | undefined { return this.members.get(id); }
+
+  edit(options: any, reason: string = ""): Guild {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.icon !== undefined) { body.icon = options.icon; }
+    if (options.description !== undefined) { body.description = options.description; }
+    if (options.afkChannel !== undefined) { body.afk_channel_id = options.afkChannel; }
+    if (options.afkTimeout !== undefined) { body.afk_timeout = options.afkTimeout; }
+    if (options.systemChannel !== undefined) { body.system_channel_id = options.systemChannel; }
+    if (options.verificationLevel !== undefined) { body.verification_level = options.verificationLevel; }
+    if (options.explicitContentFilter !== undefined) { body.explicit_content_filter = options.explicitContentFilter; }
+    if (options.defaultMessageNotifications !== undefined) { body.default_message_notifications = options.defaultMessageNotifications; }
+    if (options.widgetEnabled !== undefined) { body.widget_enabled = options.widgetEnabled; }
+    const data = this.client.rest.patch(Routes.guild(this.id), { body: body, reason: reason });
+    this.raw = data;
+    if (data.name !== undefined) { this.name = data.name; }
+    return this;
+  }
+
+  setName(name: string): Guild { return this.edit({ name: name }); }
+  setVerificationLevel(level: number): Guild { return this.edit({ verificationLevel: level }); }
+
+  leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
+  delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
+  ban(user: any, options: any = null): any {
+    const id = typeof user === "string" ? user : user.id;
+    const body: any = {};
+    let reason = "";
+    if (options !== null) {
+      if (options.deleteMessageSeconds !== undefined) {
+        body.delete_message_seconds = options.deleteMessageSeconds;
+      }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    return this.client.rest.put(Routes.guildBan(this.id, id), { body: body, reason: reason });
+  }
+  unban(user: any, reason: string = ""): any {
+    const id = typeof user === "string" ? user : user.id;
+    return this.client.rest.delete(Routes.guildBan(this.id, id), { reason: reason });
+  }
+  kick(user: any, reason: string = ""): any {
+    const id = typeof user === "string" ? user : user.id;
+    return this.client.rest.delete(Routes.guildMember(this.id, id), { reason: reason });
+  }
+  fetchBans(): any { return this.client.rest.get(Routes.guildBans(this.id)); }
+  fetchInvites(): any { return this.client.rest.get(Routes.guildInvites(this.id)); }
+  fetchWebhooks(): any { return this.client.rest.get(Routes.guildWebhooks(this.id)); }
+  fetchAuditLogs(options: any = null): any {
+    return this.client.rest.get(Routes.guildAuditLogs(this.id));
+  }
+  fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
+  fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
+  fetchWidget(): any { return this.client.rest.get(Routes.guildWidgetJSON(this.id)); }
+  fetchWelcomeScreen(): any { return this.client.rest.get(Routes.guildWelcomeScreen(this.id)); }
+  fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
+  fetchTemplates(): any { return this.client.rest.get(Routes.guildTemplates(this.id)); }
+  fetchScheduledEvents(): any {
+    return this.client.rest.get(Routes.guildScheduledEvents(this.id));
+  }
+  fetchAutoModerationRules(): any {
+    return this.client.rest.get(Routes.guildAutoModerationRules(this.id));
+  }
+
+  createChannel(name: string, type: number = ChannelType.GuildText,
+                 options: any = null): any {
+    const body: any = { name: name, type: type };
+    if (options !== null) {
+      if (options.topic !== undefined) { body.topic = options.topic; }
+      if (options.parent !== undefined) { body.parent_id = options.parent; }
+      if (options.nsfw !== undefined) { body.nsfw = options.nsfw; }
+      if (options.position !== undefined) { body.position = options.position; }
+      if (options.rateLimitPerUser !== undefined) { body.rate_limit_per_user = options.rateLimitPerUser; }
+      if (options.permissionOverwrites !== undefined) { body.permission_overwrites = options.permissionOverwrites; }
+    }
+    const data = this.client.rest.post(Routes.guildChannels(this.id), { body: body });
+    return this.client._addChannel(data);
+  }
+
+  createRole(options: any = null): Role {
+    const body: any = { name: "new role" };
+    if (options !== null) {
+      if (options.name !== undefined) { body.name = options.name; }
+      if (options.color !== undefined) { body.color = options.color; }
+      if (options.permissions !== undefined) { body.permissions = String(PermissionsBitField.resolve(options.permissions)); }
+      if (options.hoist !== undefined) { body.hoist = options.hoist; }
+      if (options.mentionable !== undefined) { body.mentionable = options.mentionable; }
+    }
+    const data = this.client.rest.post(Routes.guildRoles(this.id), { body: body });
+    const role = new Role(this.client, this.id, data);
+    this.roles.set(role.id, role);
+    return role;
+  }
+
+  addMember(userId: string, accessToken: string, options: any = null): any {
+    const body: any = { access_token: accessToken };
+    if (options !== null) {
+      if (options.nick !== undefined) { body.nick = options.nick; }
+      if (options.roles !== undefined) { body.roles = options.roles; }
+    }
+    return this.client.rest.put(Routes.guildMember(this.id, userId), { body: body });
+  }
+
+  setOwner(userId: string): Guild {
+    this.edit({ owner_id: userId });
+    return this;
+  }
+
+  toString(): string { return this.name; }
+  toJSON(): any { return this.raw; }
+}
+
+// ---- Invite / Webhook / Presence -------------------------------------------
+
+export class Invite {
+  client: any;
+  code: string;
+  guild: any;
+  channel: any;
+  inviter: User | null;
+  uses: number;
+  maxUses: number;
+  maxAge: number;
+  temporary: boolean;
+  createdTimestamp: number;
+  expiresTimestamp: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.code = data.code;
+    this.guild = optional(data, "guild", null);
+    this.channel = optional(data, "channel", null);
+    this.inviter = hasKey(data, "inviter") ? new User(client, data.inviter) : null;
+    this.uses = optional(data, "uses", 0);
+    this.maxUses = optional(data, "max_uses", 0);
+    this.maxAge = optional(data, "max_age", 0);
+    this.temporary = optional(data, "temporary", false) === true;
+    this.createdTimestamp = hasKey(data, "created_at")
+      ? parseTimestamp(data.created_at) : SnowflakeUtil.timestamp(data.channel.id);
+    this.expiresTimestamp = this.maxAge === 0
+      ? 0 : this.createdTimestamp + this.maxAge * 1000;
+  }
+
+  get url(): string { return "https://discord.gg/" + this.code; }
+  get expiresAt(): number | null {
+    return this.expiresTimestamp === 0 ? null : this.expiresTimestamp;
+  }
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.invite(this.code), { reason: reason });
+  }
+}
+
+export class Webhook {
+  client: any;
+  id: string;
+  token: string;
+  name: string;
+  type: number;
+  channelId: string;
+  guildId: string;
+  applicationId: string;
+  owner: User | null;
+  avatar: any;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.token = optional(data, "token", "");
+    this.name = optional(data, "name", "");
+    this.type = optional(data, "type", 1);
+    this.channelId = optional(data, "channel_id", "");
+    this.guildId = optional(data, "guild_id", "");
+    this.applicationId = optional(data, "application_id", "");
+    this.owner = hasKey(data, "user") ? new User(client, data.user) : null;
+    this.avatar = optional(data, "avatar", null);
+  }
+
+  send(options: any): any {
+    const payload = messagePayload(options);
+    let query = "wait=true";
+    const files = messageFiles(options);
+    if (files === undefined) {
+      return this.client.rest.post(Routes.webhook(this.id, this.token),
+        { body: payload, query: query, auth: false });
+    }
+    return this.client.rest.post(Routes.webhook(this.id, this.token),
+      { body: payload, files: files, query: query, auth: false });
+  }
+
+  fetchMessage(messageId: string, threadId: string = ""): any {
+    let query = "";
+    if (threadId !== "") { query = "thread_id=" + threadId; }
+    return this.client.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false, query: query });
+  }
+
+  editMessage(messageId: string, options: any): any {
+    return this.client.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+      { body: messagePayload(options), auth: false });
+  }
+
+  deleteMessage(messageId: string): any {
+    return this.client.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+
+  edit(options: any): Webhook {
+    const data = this.client.rest.patch(Routes.webhook(this.id, this.token),
+      { body: options });
+    this.name = data.name;
+    return this;
+  }
+
+  delete(reason: string = ""): any {
+    return this.client.rest.delete(Routes.webhook(this.id, this.token),
+      { reason: reason });
+  }
+
+  toString(): string { return this.name; }
+}
+
+export class Activity {
+  name: string;
+  type: number;
+  url: string;
+  details: string;
+  state: string;
+  timestamps: any;
+  emoji: any;
+  buttons: string[];
+  constructor(data: any) {
+    this.name = data.name;
+    this.type = data.type;
+    this.url = data.url === undefined ? "" : data.url;
+    this.details = data.details === undefined ? "" : data.details;
+    this.state = data.state === undefined ? "" : data.state;
+    this.timestamps = data.timestamps;
+    this.emoji = data.emoji;
+    this.buttons = data.buttons === undefined ? [] : data.buttons;
+  }
+  toString(): string { return this.name; }
+}
+
+export class Presence {
+  userId: string;
+  guildId: string;
+  status: string;
+  activities: Activity[];
+  clientStatus: any;
+  constructor(data: any) {
+    this.userId = data.user.id;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.status = data.status;
+    this.clientStatus = data.client_status;
+    this.activities = [];
+    if (data.activities !== undefined) {
+      for (const a of data.activities) { this.activities.push(new Activity(a)); }
+    }
+  }
+}
+
+// ---- Application command ---------------------------------------------------
+
+export class ApplicationCommand {
+  client: any;
+  id: string;
+  applicationId: string;
+  guildId: string;
+  name: string;
+  description: string;
+  options: any[];
+  defaultMemberPermissions: any;
+  dmPermission: any;
+  type: number;
+  version: string;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.applicationId = data.application_id;
+    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.name = data.name;
+    this.description = data.description === undefined ? "" : data.description;
+    this.options = data.options === undefined ? [] : data.options;
+    this.defaultMemberPermissions = data.default_member_permissions;
+    this.dmPermission = data.dm_permission;
+    this.type = data.type === undefined ? 1 : data.type;
+    this.version = data.version;
+  }
+
+  edit(options: any): ApplicationCommand {
+    const path = this.guildId === ""
+      ? Routes.applicationCommand(this.applicationId, this.id)
+      : Routes.applicationGuildCommand(this.applicationId, this.guildId, this.id);
+    const data = this.client.rest.patch(path, { body: options });
+    this.name = data.name;
+    return this;
+  }
+
+  delete(): any {
+    const path = this.guildId === ""
+      ? Routes.applicationCommand(this.applicationId, this.id)
+      : Routes.applicationGuildCommand(this.applicationId, this.guildId, this.id);
+    return this.client.rest.delete(path);
+  }
+
+  toJSON(): any {
+    return {
+      id: this.id, application_id: this.applicationId, guild_id: this.guildId,
+      name: this.name, description: this.description, options: this.options,
+      type: this.type, version: this.version,
+    };
+  }
+}
+
+// ---- smaller structures ---------------------------------------------------
+
+export class Poll {
+  question: string;
+  answers: any[];
+  expiryTimestamp: number;
+  allowMultiselect: boolean;
+  layoutType: number;
+  results: any;
+
+  constructor(data: any) {
+    this.question = data.question?.text ?? "";
+    this.answers = data.answers ?? [];
+    this.expiryTimestamp = data.expiry ?? 0;
+    this.allowMultiselect = data.allow_multiselect ?? false;
+    this.layoutType = data.layout_type ?? 0;
+    this.results = data.results ?? null;
+  }
+
+  get expired(): boolean {
+    return this.expiryTimestamp !== 0 && Date.now() >= this.expiryTimestamp;
+  }
+
+  get answerCounts(): any[] {
+    if (this.results === null) { return []; }
+    return this.results.answer_counts ?? [];
+  }
+}
+
+export class GuildScheduledEvent {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  channelId: string;
+  creatorId: string;
+  name: string;
+  description: string;
+  scheduledStartTimestamp: number;
+  scheduledEndTimestamp: number;
+  privacyLevel: number;
+  status: number;
+  entityType: number;
+  userCount: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.channelId = data.channel_id ?? "";
+    this.creatorId = data.creator_id ?? "";
+    this.name = data.name;
+    this.description = data.description ?? "";
+    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time);
+    this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time ?? null);
+    this.privacyLevel = data.privacy_level;
+    this.status = data.status;
+    this.entityType = data.entity_type;
+    this.userCount = data.user_count ?? 0;
+  }
+
+  get url(): string {
+    return "https://discord.com/events/" + this.guildId + "/" + this.id;
+  }
+
+  fetch(): GuildScheduledEvent {
+    const data = this.client.rest.get(
+      Routes.guildScheduledEvent(this.guildId, this.id));
+    this.raw = data;
+    this.name = data.name;
+    this.status = data.status;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(
+      Routes.guildScheduledEvent(this.guildId, this.id));
+  }
+
+  fetchSubscribers(): any {
+    return this.client.rest.get(
+      Routes.guildScheduledEventUsers(this.guildId, this.id));
+  }
+}
+
+export class StageInstance {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  channelId: string;
+  topic: string;
+  privacyLevel: number;
+  discoverableDisabled: boolean;
+  creatorId: string;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.channelId = data.channel_id;
+    this.topic = data.topic;
+    this.privacyLevel = data.privacy_level;
+    this.discoverableDisabled = data.send_start_notification === true;
+    this.creatorId = data.created_by ?? "";
+  }
+
+  edit(options: any): StageInstance {
+    const data = this.client.rest.patch(Routes.stageInstance(this.channelId),
+      { body: options });
+    this.raw = data;
+    this.topic = data.topic;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(Routes.stageInstance(this.channelId));
+  }
+}
+
+export class ThreadMember {
+  id: string;
+  userId: string;
+  joinTimestamp: number;
+  flags: number;
+  member: any;
+
+  constructor(data: any) {
+    this.id = data.id ?? "";
+    this.userId = data.user_id ?? "";
+    this.joinTimestamp = parseTimestamp(data.join_timestamp ?? null);
+    this.flags = data.flags ?? 0;
+    this.member = data.member ?? null;
+  }
+}
+
+export class AutoModerationRule {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  name: string;
+  creatorId: string;
+  eventType: number;
+  triggerType: number;
+  triggerMetadata: any;
+  actions: any[];
+  enabled: boolean;
+  exemptRoles: string[];
+  exemptChannels: string[];
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.name = data.name;
+    this.creatorId = data.creator_id;
+    this.eventType = data.event_type;
+    this.triggerType = data.trigger_type;
+    this.triggerMetadata = data.trigger_metadata;
+    this.actions = data.actions;
+    this.enabled = data.enabled;
+    this.exemptRoles = data.exempt_roles ?? [];
+    this.exemptChannels = data.exempt_channels ?? [];
+  }
+
+  fetch(): AutoModerationRule {
+    const data = this.client.rest.get(
+      Routes.guildAutoModerationRule(this.guildId, this.id));
+    this.raw = data;
+    this.name = data.name;
+    return this;
+  }
+
+  edit(options: any): AutoModerationRule {
+    const data = this.client.rest.patch(
+      Routes.guildAutoModerationRule(this.guildId, this.id), { body: options });
+    this.raw = data;
+    this.name = data.name;
+    this.enabled = data.enabled;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(
+      Routes.guildAutoModerationRule(this.guildId, this.id));
+  }
+}
+
+export class AuditLogEntry {
+  id: string;
+  action: number;
+  userId: string;
+  targetId: string;
+  reason: string;
+  changes: any[];
+  options: any;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.action = data.action_type ?? data.action;
+    this.userId = data.user_id ?? "";
+    this.targetId = data.target_id ?? "";
+    this.reason = data.reason ?? "";
+    this.changes = data.changes ?? [];
+    this.options = data.options ?? null;
+  }
+}
+
+export class WelcomeScreen {
+  description: string;
+  welcomeChannels: any[];
+
+  constructor(data: any) {
+    this.description = data?.description ?? "";
+    this.welcomeChannels = data?.welcome_channels ?? [];
+  }
+}
+
+export class Widget {
+  enabled: boolean;
+  channelId: string;
+
+  constructor(data: any) {
+    this.enabled = data?.enabled ?? false;
+    this.channelId = data?.channel_id ?? "";
+  }
+}
+
+export class Template {
+  code: string;
+  name: string;
+  description: string;
+  usageCount: number;
+  creatorId: string;
+  createdAt: number;
+  serializedSourceGuild: any;
+
+  constructor(data: any) {
+    this.code = data.code;
+    this.name = data.name;
+    this.description = data.description ?? "";
+    this.usageCount = data.usage_count ?? 0;
+    this.creatorId = data.creator_id;
+    this.createdAt = parseTimestamp(data.created_at);
+    this.serializedSourceGuild = data.serialized_source_guild;
+  }
+
+  get url(): string { return "https://discord.new/" + this.code; }
+}
+
+// A webhook with just an id and a token - no client or gateway needed.
+export class WebhookClient {
+  id: string;
+  token: string;
+  rest: REST = new REST();
+
+  constructor(id: string, token: string) {
+    this.id = id;
+    this.token = token;
+  }
+
+  send(options: any): any {
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    if (files === undefined) {
+      return this.rest.post(Routes.webhook(this.id, this.token),
+        { body: payload, query: "wait=true", auth: false });
+    }
+    return this.rest.post(Routes.webhook(this.id, this.token),
+      { body: payload, files: files, query: "wait=true", auth: false });
+  }
+
+  fetchMessage(messageId: string): any {
+    return this.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+
+  editMessage(messageId: string, options: any): any {
+    return this.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+      { body: messagePayload(options), auth: false });
+  }
+
+  deleteMessage(messageId: string): any {
+    return this.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
+      { auth: false });
+  }
+}

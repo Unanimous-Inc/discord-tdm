@@ -1,0 +1,553 @@
+// interactions.tdm - slash commands, buttons, selects, modals and autocomplete.
+
+import { User, GuildMember, messageFiles } from "./structures.tdm";
+import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
+import { hasKey, optional } from "./core.tdm";
+import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
+
+export fn interactionPayload(options: any): any {
+  if (typeof options === "string") { return { content: options }; }
+  if (options instanceof Embed) { return { embeds: [options.toJSON()] }; }
+  if (options instanceof Row) { return { components: [options.toJSON()] }; }
+  if (options instanceof Button || options instanceof Menu) {
+    return { components: [new Row().add(options).toJSON()] };
+  }
+  if (options instanceof Builder) { return { components: [options.toJSON()] }; }
+  const data: any = {};
+  if (hasKey(options, "content")) { data.content = options.content; }
+  if (hasKey(options, "embeds")) {
+    const embeds: any[] = [];
+    for (const e of options.embeds) { embeds.push(e instanceof Builder ? e.toJSON() : e); }
+    data.embeds = embeds;
+  }
+  if (hasKey(options, "components")) {
+    const rows: any[] = [];
+    for (const c of options.components) { rows.push(c instanceof Builder ? c.toJSON() : c); }
+    data.components = rows;
+  }
+  if (hasKey(options, "tts")) { data.tts = options.tts; }
+  if (hasKey(options, "allowedMentions")) { data.allowed_mentions = options.allowedMentions; }
+  if (hasKey(options, "poll")) {
+    data.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
+  }
+  if (optional(options, "ephemeral", false) === true) {
+    data.flags = optional(options, "flags", 0) + 64;
+  } else if (hasKey(options, "flags")) {
+    data.flags = options.flags;
+  }
+  return data;
+}
+
+export class Interaction {
+  client: any;
+  raw: any;
+  id: string;
+  applicationId: string;
+  token: string;
+  type: number;
+  channelId: string;
+  guildId: string;
+  user: User;
+  member: GuildMember | null;
+  replied: boolean = false;
+  deferred: boolean = false;
+  ephemeral: boolean = false;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.applicationId = data.application_id;
+    this.token = data.token;
+    this.type = data.type;
+    this.channelId = optional(data, "channel_id", "");
+    this.guildId = optional(data, "guild_id", "");
+    this.member = !hasKey(data, "member") || this.guildId === ""
+      ? null : new GuildMember(client, this.guildId, data.member);
+    this.user = hasKey(data, "user")
+      ? new User(client, data.user)
+      : this.member.user;
+  }
+
+  get createdTimestamp(): number { return Math.floor(Number(this.id) / 4194304) + 1420070400000; }
+  get channel(): any { return this.client.channels.get(this.channelId); }
+  get guild(): any {
+    return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
+  }
+  inGuild(): boolean { return this.guildId !== ""; }
+  inCachedGuild(): boolean { return this.guild !== undefined; }
+  inRawGuild(): boolean { return this.guildId !== "" && this.guild === undefined; }
+
+  isChatInputCommand(): boolean {
+    return this.type === InteractionType.ApplicationCommand &&
+      this.raw.data !== undefined &&
+      (this.raw.data.type === undefined || this.raw.data.type === 1);
+  }
+  isContextMenuCommand(): boolean {
+    return this.type === InteractionType.ApplicationCommand &&
+      this.raw.data !== undefined && this.raw.data.type !== undefined &&
+      this.raw.data.type !== 1;
+  }
+  isCommand(): boolean { return this.type === InteractionType.ApplicationCommand; }
+  isAutocomplete(): boolean {
+    return this.type === InteractionType.ApplicationCommandAutocomplete;
+  }
+  isButton(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.Button;
+  }
+  isStringSelectMenu(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.StringSelect;
+  }
+  isUserSelectMenu(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.UserSelect;
+  }
+  isRoleSelectMenu(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.RoleSelect;
+  }
+  isMentionableSelectMenu(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.MentionableSelect;
+  }
+  isChannelSelectMenu(): boolean {
+    return this.type === InteractionType.MessageComponent &&
+      this.raw.data.component_type === ComponentType.ChannelSelect;
+  }
+  isAnySelectMenu(): boolean {
+    return this.isStringSelectMenu() || this.isUserSelectMenu() ||
+      this.isRoleSelectMenu() || this.isMentionableSelectMenu() ||
+      this.isChannelSelectMenu();
+  }
+  isModalSubmit(): boolean { return this.type === InteractionType.ModalSubmit; }
+  isRepliable(): boolean {
+    return this.type !== InteractionType.ApplicationCommandAutocomplete;
+  }
+
+  // ---- responding ---------------------------------------------------------
+
+  reply(options: any): any {
+    if (this.replied || this.deferred) {
+      throw "interaction already acknowledged; use editReply or followUp";
+    }
+    const data = interactionPayload(options);
+    const files = messageFiles(options);
+    this.replied = true;
+    this.ephemeral = data.flags !== undefined && Math.floor(data.flags / 64) % 2 === 1;
+    return this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.ChannelMessageWithSource, data: data }, files);
+  }
+
+  deferReply(options: any = null): any {
+    if (this.replied || this.deferred) {
+      throw "interaction already acknowledged";
+    }
+    const data: any = {};
+    if (options !== null && optional(options, "ephemeral", false) === true) {
+      data.flags = 64;
+      this.ephemeral = true;
+    }
+    this.deferred = true;
+    return this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.DeferredChannelMessageWithSource, data: data });
+  }
+
+  editReply(options: any): any {
+    return this.client.editInteractionResponse(this.applicationId, this.token,
+      interactionPayload(options));
+  }
+
+  followUp(options: any): any {
+    return this.client.createFollowup(this.applicationId, this.token,
+      interactionPayload(options));
+  }
+
+  deleteReply(): any {
+    return this.client.deleteInteractionResponse(this.applicationId, this.token);
+  }
+
+  fetchReply(): any {
+    return this.client.rest.get(
+      "/webhooks/" + this.applicationId + "/" + this.token + "/messages/@original");
+  }
+
+  // For message components: replace the message the component is on.
+  update(options: any): any {
+    if (this.replied || this.deferred) {
+      throw "interaction already acknowledged";
+    }
+    this.replied = true;
+    return this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.UpdateMessage, data: interactionPayload(options) });
+  }
+
+  deferUpdate(): any {
+    this.deferred = true;
+    return this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.DeferredUpdateMessage });
+  }
+
+  showModal(modal: any): any {
+    const data = modal instanceof Builder ? modal.toJSON() : modal;
+    this.replied = true;
+    return this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.Modal, data: data });
+  }
+
+  // ---- the short words ----------------------------------------------------
+
+  get from(): User { return this.user; }
+  get where(): any { return this.channel; }
+  get server(): any { return this.guild; }
+
+  // say("hi") or say("hi", whisper) for an ephemeral reply.
+  say(options: any, quiet: boolean = false): any {
+    if (!quiet) { return this.reply(options); }
+    if (typeof options === "string") {
+      return this.reply({ content: options, ephemeral: true });
+    }
+    options.ephemeral = true;
+    return this.reply(options);
+  }
+
+  whisper(options: any): any { return this.say(options, true); }
+
+  // Acknowledge now ("thinking..."), edit later with edit().
+  think(quiet: boolean = false): any {
+    return quiet ? this.deferReply({ ephemeral: true }) : this.deferReply();
+  }
+
+  edit(options: any): any { return this.editReply(options); }
+
+  follow(options: any, quiet: boolean = false): any {
+    if (!quiet) { return this.followUp(options); }
+    if (typeof options === "string") {
+      return this.followUp({ content: options, ephemeral: true });
+    }
+    options.ephemeral = true;
+    return this.followUp(options);
+  }
+
+  drop(): any { return this.deleteReply(); }
+
+  // Replace the message a component is attached to.
+  swap(options: any): any { return this.update(options); }
+
+  form(modal: any): any { return this.showModal(modal); }
+}
+
+// ---- option resolution -----------------------------------------------------
+
+export class CommandInteractionOptionResolver {
+  options: any[];
+  resolved: any;
+
+  constructor(data: any) {
+    this.options = optional(data, "options", []);
+    this.resolved = optional(data, "resolved", {});
+  }
+
+  private flatten(options: any[]): any[] {
+    const out: any[] = [];
+    for (const o of options) {
+      out.push(o);
+      if (hasKey(o, "options")) {
+        for (const n of this.flatten(o.options)) { out.push(n); }
+      }
+    }
+    return out;
+  }
+
+  get(name: string): any {
+    for (const o of this.flatten(this.options)) {
+      if (o.name === name) { return o.value; }
+    }
+    return undefined;
+  }
+
+  getString(name: string): string | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getInteger(name: string): number | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getNumber(name: string): number | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getBoolean(name: string): boolean | null {
+    const v = this.get(name);
+    return v === undefined ? null : v;
+  }
+  getUser(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "users")) { return null; }
+    return this.resolved.users[id];
+  }
+  getMember(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "members")) { return null; }
+    return this.resolved.members[id];
+  }
+  getChannel(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "channels")) { return null; }
+    return this.resolved.channels[id];
+  }
+  getRole(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "roles")) { return null; }
+    return this.resolved.roles[id];
+  }
+  getMentionable(name: string): any {
+    const user = this.getUser(name);
+    if (user !== null) { return user; }
+    return this.getRole(name);
+  }
+  getAttachment(name: string): any {
+    const id = this.get(name);
+    if (id === undefined || !hasKey(this.resolved, "attachments")) { return null; }
+    return this.resolved.attachments[id];
+  }
+  getSubcommand(): string | null {
+    for (const o of this.options) {
+      if (o.type === 1) { return o.name; }
+    }
+    return null;
+  }
+  getSubcommandGroup(): string | null {
+    for (const o of this.options) {
+      if (o.type === 2) { return o.name; }
+    }
+    return null;
+  }
+  getFocused(): any {
+    for (const o of this.flatten(this.options)) {
+      if (o.focused === true) {
+        return { name: o.name, value: o.value, type: o.type };
+      }
+    }
+    return null;
+  }
+}
+
+// ---- command interactions --------------------------------------------------
+
+export class CommandInteraction extends Interaction {
+  commandName: string;
+  commandId: string;
+  commandType: number;
+  options: CommandInteractionOptionResolver;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.commandName = data.data.name;
+    this.commandId = data.data.id;
+    this.commandType = optional(data.data, "type", 1);
+    this.options = new CommandInteractionOptionResolver(data.data);
+  }
+
+  get command(): any {
+    return this.client.commands === undefined
+      ? undefined : this.client.commands.find(this.commandName);
+  }
+
+  // Short readers for the arguments.
+  text(name: string): string | null { return this.options.getString(name); }
+  whole(name: string): number | null { return this.options.getInteger(name); }
+  number(name: string): number | null { return this.options.getNumber(name); }
+  flag(name: string): boolean | null { return this.options.getBoolean(name); }
+  user(name: string): any { return this.options.getUser(name); }
+  member(name: string): any { return this.options.getMember(name); }
+  channel(name: string): any { return this.options.getChannel(name); }
+  role(name: string): any { return this.options.getRole(name); }
+  mention(name: string): any { return this.options.getMentionable(name); }
+  file(name: string): any { return this.options.getAttachment(name); }
+  sub(): string | null { return this.options.getSubcommand(); }
+  group(): string | null { return this.options.getSubcommandGroup(); }
+}
+
+export class ChatInputCommandInteraction extends CommandInteraction {}
+
+export class ContextMenuCommandInteraction extends CommandInteraction {
+  targetId: string;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.targetId = optional(data.data, "target_id", "");
+  }
+
+  get targetUser(): any {
+    const resolved = this.options.resolved.users;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+
+  get targetMember(): any {
+    const resolved = this.options.resolved.members;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+
+  get targetMessage(): any {
+    const resolved = this.options.resolved.messages;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+}
+
+export class AutocompleteInteraction extends Interaction {
+  commandName: string;
+  options: CommandInteractionOptionResolver;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.commandName = data.data.name;
+    this.options = new CommandInteractionOptionResolver(data.data);
+  }
+
+  getFocused(): any { return this.options.getFocused(); }
+
+  respond(choices: any[]): any {
+    const out: any[] = [];
+    for (const c of choices) {
+      if (typeof c === "string") { out.push({ name: c, value: c }); } else { out.push(c); }
+    }
+    this.replied = true;
+    return this.client.createInteractionResponse(this.id, this.token, {
+      type: InteractionResponseType.ApplicationCommandAutocompleteResult,
+      data: { choices: out },
+    });
+  }
+
+  get focused(): any { return this.getFocused(); }
+
+  pick(choices: any[]): any { return this.respond(choices); }
+}
+
+// ---- component interactions ------------------------------------------------
+
+export class MessageComponentInteraction extends Interaction {
+  customId: string;
+  message: any;
+  componentType: number;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.customId = data.data.custom_id;
+    this.message = optional(data, "message", null);
+    this.componentType = optional(data.data, "component_type", 0);
+  }
+
+  get component(): any {
+    if (this.message === null || this.message === undefined) { return null; }
+    for (const row of this.message.components) {
+      for (const c of row.components) {
+        if (c.custom_id === this.customId) { return c; }
+      }
+    }
+    return null;
+  }
+}
+
+export class ButtonInteraction extends MessageComponentInteraction {}
+
+export class StringSelectMenuInteraction extends MessageComponentInteraction {
+  values: string[];
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.values = optional(data.data, "values", []);
+  }
+}
+
+export class UserSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class RoleSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class MentionableSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class ChannelSelectMenuInteraction extends StringSelectMenuInteraction {}
+
+export class ModalSubmitInteraction extends Interaction {
+  customId: string;
+  message: any;
+  components: any[];
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.customId = data.data.custom_id;
+    this.message = optional(data, "message", null);
+    this.components = optional(data.data, "components", []);
+  }
+
+  get fields(): ModalSubmitFields { return new ModalSubmitFields(this.components); }
+
+  value(id: string): string { return this.fields.getTextInputValue(id); }
+  values(id: string): string[] { return this.fields.getStringSelectValues(id); }
+  field(id: string): any { return this.fields.getField(id); }
+}
+
+export class ModalSubmitFields {
+  rows: any[];
+
+  constructor(rows: any[]) { this.rows = rows; }
+
+  private find(customId: string): any {
+    for (const row of this.rows) {
+      for (const c of row.components) {
+        if (c.custom_id === customId) { return c; }
+      }
+    }
+    return null;
+  }
+
+  getTextInputValue(customId: string): string {
+    const c = this.find(customId);
+    if (c === null || !hasKey(c, "value")) { return ""; }
+    return c.value;
+  }
+
+  getStringSelectValues(customId: string): string[] {
+    const c = this.find(customId);
+    if (c === null || !hasKey(c, "values")) { return []; }
+    return c.values;
+  }
+
+  getField(customId: string): any { return this.find(customId); }
+}
+
+// Builds the right instance for an INTERACTION_CREATE payload.
+export fn resolveInteraction(client: any, data: any): Interaction {
+  if (data.type === InteractionType.ApplicationCommandAutocomplete) {
+    return new AutocompleteInteraction(client, data);
+  }
+  if (data.type === InteractionType.ApplicationCommand) {
+    if (hasKey(data.data, "type") && data.data.type !== 1) {
+      return new ContextMenuCommandInteraction(client, data);
+    }
+    return new ChatInputCommandInteraction(client, data);
+  }
+  if (data.type === InteractionType.ModalSubmit) {
+    return new ModalSubmitInteraction(client, data);
+  }
+  if (data.type === InteractionType.MessageComponent) {
+    if (data.data.component_type === ComponentType.Button) {
+      return new ButtonInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.StringSelect) {
+      return new StringSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.UserSelect) {
+      return new UserSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.RoleSelect) {
+      return new RoleSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.MentionableSelect) {
+      return new MentionableSelectMenuInteraction(client, data);
+    }
+    if (data.data.component_type === ComponentType.ChannelSelect) {
+      return new ChannelSelectMenuInteraction(client, data);
+    }
+  }
+  return new Interaction(client, data);
+}

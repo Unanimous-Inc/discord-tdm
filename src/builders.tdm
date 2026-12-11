@@ -1,0 +1,579 @@
+// builders.tdm - the declarative vocabulary: slash commands, embeds, buttons,
+// menus and forms.
+//
+//   slash("echo", "Says it back")
+//     .text("text", "What to say", required)
+//     .handles((ctx) => ctx.say(ctx.text("text")));
+
+import { ButtonStyle, TextInputStyle, ApplicationCommandType,
+         ApplicationCommandOptionType, ComponentType } from "./constants.tdm";
+import { resolveColor, hasKey } from "./core.tdm";
+
+// ---- the little words -----------------------------------------------------
+
+export const required = true;
+export const skippable = false;
+export const whisper = true;
+export const aloud = false;
+
+export const primary = ButtonStyle.Primary;
+export const secondary = ButtonStyle.Secondary;
+export const success = ButtonStyle.Success;
+export const danger = ButtonStyle.Danger;
+export const link = ButtonStyle.Link;
+
+// Every builder answers toJSON(); instanceof Builder tells a builder from a
+// plain object without reading a key that may not exist.
+export class Builder {
+  toJSON(): any { return {}; }
+}
+
+// What a command file exports: something the bot can register and run.
+export interface CommandDefinition {
+  handler: (ctx: any) => void;
+  toJSON(): any;
+}
+
+// ---- arguments of a slash command ------------------------------------------
+
+export class Arg extends Builder {
+  data: any = {};
+
+  constructor(kind: number) {
+    super();
+    this.data.type = kind;
+  }
+
+  named(name: string): Arg { this.data.name = name; return this; }
+  about(text: string): Arg { this.data.description = text; return this; }
+  needed(need: boolean = true): Arg { this.data.required = need; return this; }
+  auto(on: boolean = true): Arg { this.data.autocomplete = on; return this; }
+
+  choices(...choices: any[]): Arg {
+    const out: any[] = [];
+    for (const c of choices) {
+      if (typeof c === "string") { out.push({ name: c, value: c }); }
+      else { out.push(c); }
+    }
+    this.data.choices = out;
+    return this;
+  }
+
+  range(min: number, max: number): Arg {
+    this.data.min_value = min;
+    this.data.max_value = max;
+    return this;
+  }
+
+  lengths(min: number, max: number): Arg {
+    this.data.min_length = min;
+    this.data.max_length = max;
+    return this;
+  }
+
+  channels(...types: number[]): Arg {
+    this.data.channel_types = types;
+    return this;
+  }
+
+  toJSON(): any { return this.data; }
+}
+
+// ---- slash commands --------------------------------------------------------
+
+export class SlashCommand extends Builder implements CommandDefinition {
+  data: any = { options: [] };
+  last: Arg | null = null;
+  open: Arg | null = null;
+  handler: (ctx: any) => void = (ctx) => {};
+
+  constructor(name: string = "", about: string = "") {
+    super();
+    if (name !== "") { this.data.name = name; }
+    if (about !== "") { this.data.description = about; }
+  }
+
+  named(name: string): SlashCommand { this.data.name = name; return this; }
+  about(text: string): SlashCommand { this.data.description = text; return this; }
+  only(bits: any): SlashCommand {
+    this.data.default_member_permissions = String(bits);
+    return this;
+  }
+  dm(enabled: boolean): SlashCommand { this.data.dm_permission = enabled; return this; }
+  nsfw(on: boolean = true): SlashCommand { this.data.nsfw = on; return this; }
+  // Where the command shows up (guild, bot DM, private channel).
+  contexts(...types: number[]): SlashCommand { this.data.contexts = types; return this; }
+  // Guild install, user install, or both.
+  installs(...types: number[]): SlashCommand {
+    this.data.integration_types = types;
+    return this;
+  }
+
+  private arg(name: string, about: string, needed: boolean,
+              kind: number): SlashCommand {
+    const a = new Arg(kind).named(name).about(about).needed(needed);
+    this.push(a);
+    this.last = a;
+    return this;
+  }
+
+  // Adds to the open subcommand/group, or to the command itself.
+  private push(a: Arg): void {
+    if (this.open !== null) {
+      if (!hasKey(this.open.data, "options")) { this.open.data.options = []; }
+      this.open.data.options.push(a.toJSON());
+    } else {
+      this.data.options.push(a.toJSON());
+    }
+  }
+
+  // A subcommand. The callback gets the same builder, scoped to it:
+  //   .sub("ban", "Ban a member", (s) => {
+  //     s.user("target", "Who", required);
+  //     s.text("reason", "Why");
+  //   })
+  sub(name: string, about: string,
+      build: (s: SlashCommand) => void = (s) => {}): SlashCommand {
+    const a = new Arg(1).named(name).about(about);
+    this.push(a);
+    const previous = this.open;
+    this.open = a;
+    build(this);
+    this.open = previous;
+    return this;
+  }
+
+  // A group of subcommands: .group("config", "Settings", (g) => {
+  //   g.sub("get", "Read a setting", (s) => s.text("key", "Which"));
+  // })
+  group(name: string, about: string,
+        build: (g: SlashCommand) => void = (g) => {}): SlashCommand {
+    const a = new Arg(2).named(name).about(about);
+    this.push(a);
+    const previous = this.open;
+    this.open = a;
+    build(this);
+    this.open = previous;
+    return this;
+  }
+
+  text(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.String);
+  }
+  whole(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Integer);
+  }
+  number(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Number);
+  }
+  flag(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Boolean);
+  }
+  user(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.User);
+  }
+  channel(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Channel);
+  }
+  role(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Role);
+  }
+  mention(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Mentionable);
+  }
+  file(name: string, about: string, needed: boolean = false): SlashCommand {
+    return this.arg(name, about, needed, ApplicationCommandOptionType.Attachment);
+  }
+
+  // These shape the most recently declared argument.
+  choices(...choices: any[]): SlashCommand {
+    if (this.last !== null) { this.last.choices(...choices); }
+    return this;
+  }
+  auto(on: boolean = true): SlashCommand {
+    if (this.last !== null) { this.last.auto(on); }
+    return this;
+  }
+  range(min: number, max: number): SlashCommand {
+    if (this.last !== null) { this.last.range(min, max); }
+    return this;
+  }
+  lengths(min: number, max: number): SlashCommand {
+    if (this.last !== null) { this.last.lengths(min, max); }
+    return this;
+  }
+  channels(...types: number[]): SlashCommand {
+    if (this.last !== null) { this.last.channels(...types); }
+    return this;
+  }
+
+  handles(handler: (ctx: any) => void): SlashCommand {
+    this.handler = handler;
+    return this;
+  }
+
+  toJSON(): any {
+    const out: any = { name: this.data.name, description: this.data.description };
+    if (this.data.options.length > 0) { out.options = this.data.options; }
+    if (hasKey(this.data, "default_member_permissions")) {
+      out.default_member_permissions = this.data.default_member_permissions;
+    }
+    if (hasKey(this.data, "dm_permission")) { out.dm_permission = this.data.dm_permission; }
+    if (hasKey(this.data, "nsfw")) { out.nsfw = this.data.nsfw; }
+    if (hasKey(this.data, "contexts")) { out.contexts = this.data.contexts; }
+    if (hasKey(this.data, "integration_types")) {
+      out.integration_types = this.data.integration_types;
+    }
+    return out;
+  }
+}
+
+// A right-click command on a user or a message.
+export class ContextCommand extends Builder implements CommandDefinition {
+  data: any = {};
+  handler: (ctx: any) => void = (ctx) => {};
+
+  named(name: string): ContextCommand { this.data.name = name; return this; }
+  ofKind(type: number): ContextCommand { this.data.type = type; return this; }
+  only(bits: any): ContextCommand {
+    this.data.default_member_permissions = String(bits);
+    return this;
+  }
+  dm(enabled: boolean): ContextCommand { this.data.dm_permission = enabled; return this; }
+  handles(handler: (ctx: any) => void): ContextCommand {
+    this.handler = handler;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- embeds ---------------------------------------------------------------
+
+export class Embed extends Builder {
+  data: any = {};
+
+  constructor(data: any = null) { super(); if (data !== null) { this.data = data; } }
+
+  title(text: string): Embed { this.data.title = text; return this; }
+  about(text: string): Embed { this.data.description = text; return this; }
+  color(color: any): Embed { this.data.color = resolveColor(color); return this; }
+  url(url: string): Embed { this.data.url = url; return this; }
+  image(url: string): Embed { this.data.image = { url: url }; return this; }
+  thumb(url: string): Embed { this.data.thumbnail = { url: url }; return this; }
+  when(timestamp: number = Date.now()): Embed {
+    this.data.timestamp = timestamp;
+    return this;
+  }
+  footer(text: string, iconURL: string = ""): Embed {
+    this.data.footer = { text: text };
+    if (iconURL !== "") { this.data.footer.icon_url = iconURL; }
+    return this;
+  }
+  author(name: string, iconURL: string = "", url: string = ""): Embed {
+    this.data.author = { name: name };
+    if (iconURL !== "") { this.data.author.icon_url = iconURL; }
+    if (url !== "") { this.data.author.url = url; }
+    return this;
+  }
+  field(name: string, value: string, inline: boolean = false): Embed {
+    if (!hasKey(this.data, "fields")) { this.data.fields = []; }
+    this.data.fields.push({ name: name, value: value, inline: inline });
+    return this;
+  }
+  fields(...fields: any[]): Embed {
+    for (const f of fields) {
+      if (f.length !== undefined && f.length === 3) {
+        this.field(f[0], f[1], f[2]);
+      } else {
+        this.field(f.name, f.value, f.inline === true);
+      }
+    }
+    return this;
+  }
+
+  toJSON(): any { return this.data; }
+
+  static from(other: any): Embed {
+    return new Embed(other instanceof Embed ? other.data : other);
+  }
+}
+
+// ---- components -----------------------------------------------------------
+
+export class Row extends Builder {
+  components: any[] = [];
+
+  add(...components: any[]): Row {
+    for (const c of components) {
+      this.components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    return this;
+  }
+
+  toJSON(): any {
+    return { type: ComponentType.ActionRow, components: this.components };
+  }
+}
+
+export class Button extends Builder {
+  data: any = { type: ComponentType.Button };
+
+  named(id: string): Button { this.data.custom_id = id; return this; }
+  label(text: string): Button { this.data.label = text; return this; }
+  style(style: number): Button { this.data.style = style; return this; }
+  emoji(emoji: any): Button {
+    this.data.emoji = typeof emoji === "string" ? { name: emoji } : emoji;
+    return this;
+  }
+  off(disabled: boolean = true): Button { this.data.disabled = disabled; return this; }
+  to(url: string): Button {
+    this.data.url = url;
+    this.data.style = ButtonStyle.Link;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// One class for every select menu; `kind` decides which.
+export class Menu extends Builder {
+  data: any = { options: [] };
+
+  constructor(kind: number) {
+    super();
+    this.data.type = kind;
+  }
+
+  named(id: string): Menu { this.data.custom_id = id; return this; }
+  placeholder(text: string): Menu { this.data.placeholder = text; return this; }
+  range(min: number, max: number): Menu {
+    this.data.min_values = min;
+    this.data.max_values = max;
+    return this;
+  }
+  off(disabled: boolean = true): Menu { this.data.disabled = disabled; return this; }
+  channels(...types: number[]): Menu {
+    this.data.channel_types = types;
+    return this;
+  }
+  option(label: string, value: string = "", about: string = ""): Menu {
+    this.data.options.push({
+      label: label,
+      value: value === "" ? label : value,
+      description: about,
+    });
+    return this;
+  }
+  options(...entries: any[]): Menu {
+    for (const e of entries) {
+      if (typeof e === "string") { this.option(e); }
+      else { this.option(e.label, e.value, e.about === undefined ? "" : e.about); }
+    }
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class Input extends Builder {
+  data: any = { type: ComponentType.TextInput };
+
+  named(id: string): Input { this.data.custom_id = id; return this; }
+  label(text: string): Input { this.data.label = text; return this; }
+  long(on: boolean = true): Input {
+    this.data.style = on ? TextInputStyle.Paragraph : TextInputStyle.Short;
+    return this;
+  }
+  placeholder(text: string): Input { this.data.placeholder = text; return this; }
+  value(text: string): Input { this.data.value = text; return this; }
+  needed(on: boolean = true): Input { this.data.required = on; return this; }
+  limits(min: number, max: number): Input {
+    this.data.min_length = min;
+    this.data.max_length = max;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class Form extends Builder {
+  data: any = { components: [] };
+
+  named(id: string): Form { this.data.custom_id = id; return this; }
+  titled(title: string): Form { this.data.title = title; return this; }
+  input(field: Input): Form {
+    this.data.components.push(new Row().add(field).toJSON());
+    return this;
+  }
+  add(...rows: any[]): Form {
+    for (const r of rows) {
+      this.data.components.push(r instanceof Builder ? r.toJSON() : r);
+    }
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- Components V2 --------------------------------------------------------
+// These go directly in `components`, without an action row.
+
+export class TextDisplay extends Builder {
+  data: any = { type: ComponentType.TextDisplay };
+  text(content: string): TextDisplay { this.data.content = content; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Thumbnail extends Builder {
+  data: any = { type: ComponentType.Thumbnail };
+  url(url: string): Thumbnail { this.data.media = { url: url }; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Section extends Builder {
+  data: any = { type: ComponentType.Section, components: [] };
+  text(...contents: string[]): Section {
+    for (const c of contents) {
+      this.data.components.push({ type: ComponentType.TextDisplay, content: c });
+    }
+    return this;
+  }
+  accessory(component: any): Section {
+    this.data.accessory = component instanceof Builder
+      ? component.toJSON() : component;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class MediaGallery extends Builder {
+  data: any = { type: ComponentType.MediaGallery, items: [] };
+  item(url: string, description: string = ""): MediaGallery {
+    const entry: any = { media: { url: url } };
+    if (description !== "") { entry.description = description; }
+    this.data.items.push(entry);
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class FileComponent extends Builder {
+  data: any = { type: ComponentType.File };
+  url(url: string): FileComponent { this.data.file = { url: url }; return this; }
+  toJSON(): any { return this.data; }
+}
+
+export class Separator extends Builder {
+  data: any = { type: ComponentType.Separator };
+  spaced(divider: boolean = true, spacing: number = 1): Separator {
+    this.data.divider = divider;
+    this.data.spacing = spacing;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+export class Container extends Builder {
+  data: any = { type: ComponentType.Container, components: [] };
+  add(...components: any[]): Container {
+    for (const c of components) {
+      this.data.components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    return this;
+  }
+  color(color: any): Container {
+    this.data.accent_color = resolveColor(color);
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// ---- polls ----------------------------------------------------------------
+
+export class PollBuilder extends Builder {
+  data: any = { answers: [] };
+
+  constructor(question: string = "") {
+    super();
+    if (question !== "") { this.data.question = { text: question }; }
+  }
+
+  asking(question: string): PollBuilder { this.data.question = { text: question }; return this; }
+
+  answer(text: string, emoji: string = ""): PollBuilder {
+    const media: any = { text: text };
+    if (emoji !== "") { media.emoji = { name: emoji }; }
+    this.data.answers.push({ poll_media: media });
+    return this;
+  }
+
+  // Duration in hours (Discord allows 1 to 768).
+  lasting(hours: number): PollBuilder { this.data.duration = hours; return this; }
+  multi(on: boolean = true): PollBuilder { this.data.allow_multiselect = on; return this; }
+  layout(type: number): PollBuilder { this.data.layout_type = type; return this; }
+
+  toJSON(): any { return this.data; }
+}
+
+// ---- the factories --------------------------------------------------------
+
+export fn slash(name: string, about: string): SlashCommand {
+  return new SlashCommand().named(name).about(about);
+}
+
+export fn userCommand(name: string): ContextCommand {
+  return new ContextCommand().named(name).ofKind(ApplicationCommandType.User);
+}
+
+export fn messageCommand(name: string): ContextCommand {
+  return new ContextCommand().named(name).ofKind(ApplicationCommandType.Message);
+}
+
+export fn embed(): Embed { return new Embed(); }
+
+export fn row(...components: any[]): Row {
+  return new Row().add(...components);
+}
+
+export fn button(id: string, label: string, style: number = primary): Button {
+  return new Button().named(id).label(label).style(style);
+}
+
+export fn menu(id: string): Menu {
+  return new Menu(ComponentType.StringSelect).named(id);
+}
+
+export fn userMenu(id: string): Menu {
+  return new Menu(ComponentType.UserSelect).named(id);
+}
+
+export fn roleMenu(id: string): Menu {
+  return new Menu(ComponentType.RoleSelect).named(id);
+}
+
+export fn channelMenu(id: string): Menu {
+  return new Menu(ComponentType.ChannelSelect).named(id);
+}
+
+export fn mentionMenu(id: string): Menu {
+  return new Menu(ComponentType.MentionableSelect).named(id);
+}
+
+export fn form(id: string, title: string): Form {
+  return new Form().named(id).titled(title);
+}
+
+export fn input(id: string, label: string): Input {
+  return new Input().named(id).label(label);
+}
+
+export fn display(content: string): TextDisplay {
+  return new TextDisplay().text(content);
+}
+export fn thumb(url: string): Thumbnail { return new Thumbnail().url(url); }
+export fn section(...contents: string[]): Section {
+  return new Section().text(...contents);
+}
+export fn gallery(): MediaGallery { return new MediaGallery(); }
+export fn file(url: string): FileComponent { return new FileComponent().url(url); }
+export fn separator(): Separator { return new Separator().spaced(); }
+export fn container(...components: any[]): Container {
+  return new Container().add(...components);
+}
+export fn poll(question: string): PollBuilder { return new PollBuilder(question); }

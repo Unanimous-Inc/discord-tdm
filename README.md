@@ -1,0 +1,261 @@
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
+# discord.tdm
+
+A Discord library for bots written in [Tandem](../tandem), modeled on
+discord.js but with its own vocabulary. Voice is out of scope.
+
+## Requirements
+
+- The Tandem compiler: `../tandem/bin/tandem` (build it with `make` there).
+- Nothing else. Networking, WebSockets, TLS and the filesystem are in the
+  Tandem runtime.
+
+## Quick start
+
+```tandem
+import { Bot, GatewayIntentBits, slash, required } from "./src/index.tdm";
+
+const bot = new Bot()
+  .intends(GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages)
+  .whenReady(() => println("online as", bot.user.username))
+  .hears("!ping", (message: any) => message.reply("pong"));
+
+bot.slash(
+  slash("echo", "Says it back")
+    .text("text", "What to say", required)
+    .handles((ctx: any) => ctx.say(ctx.text("text"))),
+);
+
+await bot.hook("YOUR_BOT_TOKEN");   // or set DISCORD_TOKEN and call hook()
+```
+
+Commands are registered automatically on READY. Set `bot.devGuildId` first to
+register in one guild while developing (updates appear instantly).
+
+## Run
+
+```sh
+../tandem/bin/tandem run src/main.tdm
+../tandem/bin/tandem run tests/smoke.tdm   # offline test, no token needed
+```
+
+## The syntax
+
+The library reads like a sentence. Small exported words fill in the blanks:
+
+| word | meaning |
+| --- | --- |
+| `required` / `skippable` | whether an argument must be given |
+| `whisper` / `aloud` | ephemeral reply or not |
+| `primary` `secondary` `success` `danger` `link` | button styles |
+
+### Commands
+
+```tandem
+slash("userinfo", "About a user")
+  .user("who", "The user", required)
+  .flag("private", "Only you see it")
+  .choices("json", "text")        // shapes the last argument
+  .range(1, 10)                   // min/max of the last argument
+  .lengths(1, 200)
+  .auto()                        // autocomplete on the last argument
+  .only(PermissionFlagsBits.ManageGuild)
+  .dm(false)
+  .handles((ctx: any) => {
+    const who = ctx.user("who");
+    ctx.say(who.username, whisper);
+  });
+```
+
+Argument kinds: `.text`, `.whole` (integer), `.number`, `.flag` (boolean),
+`.user`, `.channel`, `.role`, `.mention`, `.file`.
+
+Subcommands and groups take a callback scoped to them:
+
+```tandem
+slash("admin", "Admin tools")
+  .sub("ban", "Ban a member", (s) => {
+    s.user("target", "Who", required);
+    s.text("reason", "Why");
+  })
+  .group("config", "Settings", (g) => {
+    g.sub("get", "Read a setting", (s) => s.text("key", "Which"));
+  });
+```
+
+Read them with `ctx.sub()` and `ctx.group()`; arguments nest automatically.
+
+Components V2 and polls go straight into a message:
+
+```tandem
+channel.send(container(display("Status"), separator(),
+  section("All good").accessory(thumb(iconURL))));
+
+channel.send({ poll: poll("Best?").answer("A").answer("B").lasting(24) });
+```
+
+A standalone webhook needs only an id and a token:
+
+```tandem
+const hook = new Discord.WebhookClient(id, token);
+hook.send("hi");
+```
+
+### Commands in other files
+
+A command file is an ordinary module exporting a command named after the
+file:
+
+```tandem
+// commands/ping.tdm
+import { slash, CommandInteraction } from "../index.tdm";
+export const ping = slash("ping", "Replies with pong")
+  .handles((ctx: CommandInteraction) => ctx.say("pong"));
+```
+
+Tandem has no dynamic `import()`, so the folder is indexed at build time:
+
+```sh
+tools/commands-index.sh commands commands/all.tdm ../index.tdm
+```
+
+That writes `commands/all.tdm`, and the bot mounts it:
+
+```tandem
+import { all } from "./commands/all.tdm";
+bot.mountAll(all);            // or: bot.mount(new Discord.Commands().addAll(all));
+```
+
+The registry itself is the library feature: `Commands.add(...)`,
+`Commands.addAll(list)`, `Commands.merge(...bags)`, and `Bot.mount(...)` /
+`Bot.mountAll(list)`. A working example lives in
+`tests/fixtures/commands/`.
+
+### Sharding
+
+In-process: one gateway connection per shard, sharing the caches.
+
+```tandem
+const bot: Discord = new Discord.Bot()
+  .intends(Guilds, GuildMessages)
+  .split(auto)                        // or .split(4)
+  .whenShardReady((shard: Shard) => println("shard", shard.id, "ready"))
+  .whenShardDown((shard: Shard, code: number) => println("shard", shard.id, "down"))
+  .ready(() => println("all shards ready as", bot.user.info.username));
+
+await bot.hook(Token);
+
+bot.shards.count;                     // running shards
+bot.shards.get(2);                    // a Shard
+bot.shards.every((s: Shard) => s.ready);
+bot.shardOf(guildId);                 // which shard owns a guild
+bot.shards.restart(2);                // reconnect one
+bot.shards.stop();                   // all
+```
+
+`split(auto)` asks `/gateway/bot` for the recommended count and
+`max_concurrency`; startup spaces IDENTIFY calls 5 seconds per bucket.
+`ready` fires once when every shard is ready; `shardReady` fires per shard.
+
+### Inside a handler
+
+```tandem
+ctx.say("hello");            // reply
+ctx.say("hello", whisper);   // ephemeral
+ctx.whisper("psst");         // ephemeral
+ctx.think();                // defer, then ctx.edit("done") later
+ctx.edit("done");
+ctx.follow("one more");
+ctx.drop();                 // delete the reply
+ctx.swap({ content: "new" }); // component interactions: replace the message
+ctx.form(modal);            // open a modal
+```
+
+Readers: `ctx.text(name)`, `ctx.whole(name)`, `ctx.number(name)`,
+`ctx.flag(name)`, `ctx.user(name)`, `ctx.member(name)`, `ctx.channel(name)`,
+`ctx.role(name)`, `ctx.mention(name)`, `ctx.file(name)`, `ctx.sub()`,
+`ctx.group()`. Autocomplete: `ctx.focused` and `ctx.pick([...])`. Modal
+submit: `ctx.value(id)`, `ctx.values(id)`, `ctx.field(id)`. Everywhere:
+`ctx.from` (user), `ctx.where` (channel), `ctx.server` (guild).
+
+### Embeds and components
+
+```tandem
+const card = embed()
+  .title("Status").about("All systems go").color("Blurple")
+  .field("uptime", "42s", true)
+  .footer("discord.tdm", iconURL)
+  .when();
+
+const controls = row(
+  button("ok", "OK", success),
+  button("docs", "Docs", link).to("https://example.com"),
+  menu("pick").placeholder("Choose").option("One", "1", "The first"),
+);
+
+channel.send(card);            // a builder is a valid send argument
+channel.send(row(button("hi", "Hi")));
+channel.send({ content: "hi", embeds: [card], components: [controls] });
+```
+
+Forms:
+
+```tandem
+const modal = form("rename", "Rename")
+  .input(input("name", "New name").placeholder("...").limits(1, 32));
+
+bot.whenForm("rename", (ctx: any) => ctx.reply("hello " + ctx.value("name")));
+```
+
+### Events
+
+```tandem
+bot.when("messageCreate", (message: Message) => { ... });
+bot.whenReady(() => ...);
+bot.whenMessage((message: Message) => ...);
+bot.whenInteraction((interaction: Interaction) => ...);
+bot.whenJoin((member: GuildMember) => ...);
+bot.whenLeave((member: GuildMember) => ...);
+bot.hears("!ping", (message: Message) => ...);
+bot.hearsWith("!say", (message: Message, rest: string) => ...);
+bot.whenButton("id", (interaction: ButtonInteraction) => ...);
+bot.whenMenu("id", (interaction: StringSelectMenuInteraction) => ...);
+bot.whenComponent("id", (interaction: any) => ...);
+bot.whenComponentStarts("ticket:", (interaction: any) => ...);
+bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
+bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
+```
+
+## Layout
+
+| file | contents |
+| --- | --- |
+| `src/constants.tdm` | Events, intents, partials, channel/message/interaction/component/permission/color enums, statuses |
+| `src/core.tdm` | Collection, BitField, Emitter, SnowflakeUtil, errors, formatters, safe object access, timestamp parsing |
+| `src/permissions.tdm` | PermissionsBitField, PermissionOverwrites, channel permission math |
+| `src/rest.tdm` | Routes and the REST client |
+| `src/gateway.tdm` | WebSocket gateway: identify/resume, heartbeat, zombie detection, reconnect, sharding fields |
+| `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand |
+| `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
+| `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
+| `src/index.tdm` | Public re-exports |
+
+## Known gaps
+
+- Voice is excluded.
+- Sharding is in-process (`Shards` runs N gateway connections in one event
+  loop). Cross-process sharding is now possible with the `os` module but is
+  not implemented.
+- Collectors (`awaitMessageComponent`, reaction/message collectors).
+- discord.js Manager classes are replaced by direct methods on structures.
+- Long-tail structures still missing: monetization/SKUs, entitlements,
+  rich presence assets, welcome-screen editing.
+- Localizations are not on `SlashCommand` yet.
+- REST does not queue and retry on 429; it throws `RateLimitError` with
+  `retryAfter`, because a synchronous function cannot wait for `delay`.
+
+## Compiler limits worked around
+
+- No bitwise operators yet: masks use arithmetic helpers in `core.tdm`.

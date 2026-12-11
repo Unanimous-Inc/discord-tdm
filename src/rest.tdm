@@ -1,0 +1,256 @@
+// rest.tdm - the Discord REST client and its route table.
+
+import { DiscordAPIError, HTTPError, RateLimitError, optional, hasKey } from "./core.tdm";
+
+export const Routes = {
+  application: (id: string): string => "/applications/" + id,
+  applicationCommands: (id: string): string =>
+    "/applications/" + id + "/commands",
+  applicationCommand: (id: string, commandId: string): string =>
+    "/applications/" + id + "/commands/" + commandId,
+  applicationGuildCommands: (id: string, guildId: string): string =>
+    "/applications/" + id + "/guilds/" + guildId + "/commands",
+  applicationGuildCommand: (id: string, guildId: string, commandId: string): string =>
+    "/applications/" + id + "/guilds/" + guildId + "/commands/" + commandId,
+  applicationRoleConnectionMetadata: (id: string): string =>
+    "/applications/" + id + "/role-connections/metadata",
+
+  channel: (id: string): string => "/channels/" + id,
+  channels: (): string => "/channels",
+  channelMessages: (id: string): string => "/channels/" + id + "/messages",
+  channelMessage: (id: string, messageId: string): string =>
+    "/channels/" + id + "/messages/" + messageId,
+  channelMessageCrosspost: (id: string, messageId: string): string =>
+    "/channels/" + id + "/messages/" + messageId + "/crosspost",
+  channelMessageReactions: (id: string, messageId: string,
+                            emoji: string): string =>
+    "/channels/" + id + "/messages/" + messageId + "/reactions/" + emoji,
+  channelMessageReaction: (id: string, messageId: string, emoji: string,
+                           userId: string): string =>
+    "/channels/" + id + "/messages/" + messageId + "/reactions/" + emoji + "/" + userId,
+  channelPins: (id: string): string => "/channels/" + id + "/pins",
+  channelPin: (id: string, messageId: string): string =>
+    "/channels/" + id + "/pins/" + messageId,
+  channelTyping: (id: string): string => "/channels/" + id + "/typing",
+  channelThreads: (id: string): string => "/channels/" + id + "/threads",
+  channelThreadMembers: (id: string): string =>
+    "/channels/" + id + "/thread-members",
+  channelThreadMember: (id: string, userId: string): string =>
+    "/channels/" + id + "/thread-members/" + userId,
+  channelWebhooks: (id: string): string => "/channels/" + id + "/webhooks",
+  channelInvites: (id: string): string => "/channels/" + id + "/invites",
+  channelFollowers: (id: string): string => "/channels/" + id + "/followers",
+
+  guild: (id: string): string => "/guilds/" + id,
+  guildChannels: (id: string): string => "/guilds/" + id + "/channels",
+  guildMembers: (id: string): string => "/guilds/" + id + "/members",
+  guildMember: (id: string, userId: string): string =>
+    "/guilds/" + id + "/members/" + userId,
+  guildMemberRole: (id: string, userId: string, roleId: string): string =>
+    "/guilds/" + id + "/members/" + userId + "/roles/" + roleId,
+  guildRoles: (id: string): string => "/guilds/" + id + "/roles",
+  guildRole: (id: string, roleId: string): string =>
+    "/guilds/" + id + "/roles/" + roleId,
+  guildBans: (id: string): string => "/guilds/" + id + "/bans",
+  guildBan: (id: string, userId: string): string =>
+    "/guilds/" + id + "/bans/" + userId,
+  guildEmojis: (id: string): string => "/guilds/" + id + "/emojis",
+  guildEmoji: (id: string, emojiId: string): string =>
+    "/guilds/" + id + "/emojis/" + emojiId,
+  guildStickers: (id: string): string => "/guilds/" + id + "/stickers",
+  guildSticker: (id: string, stickerId: string): string =>
+    "/guilds/" + id + "/stickers/" + stickerId,
+  guildInvites: (id: string): string => "/guilds/" + id + "/invites",
+  guildWebhooks: (id: string): string => "/guilds/" + id + "/webhooks",
+  guildScheduledEvents: (id: string): string =>
+    "/guilds/" + id + "/scheduled-events",
+  guildScheduledEvent: (id: string, eventId: string): string =>
+    "/guilds/" + id + "/scheduled-events/" + eventId,
+  guildScheduledEventUsers: (id: string, eventId: string): string =>
+    "/guilds/" + id + "/scheduled-events/" + eventId + "/users",
+  guildAutoModerationRules: (id: string): string =>
+    "/guilds/" + id + "/auto-moderation/rules",
+  guildAutoModerationRule: (id: string, ruleId: string): string =>
+    "/guilds/" + id + "/auto-moderation/rules/" + ruleId,
+  guildAuditLogs: (id: string): string => "/guilds/" + id + "/audit-logs",
+  guildWidget: (id: string): string => "/guilds/" + id + "/widget",
+  guildWidgetJSON: (id: string): string => "/guilds/" + id + "/widget.json",
+  guildVanityURL: (id: string): string => "/guilds/" + id + "/vanity-url",
+  guildWelcomeScreen: (id: string): string =>
+    "/guilds/" + id + "/welcome-screen",
+  guildOnboarding: (id: string): string => "/guilds/" + id + "/onboarding",
+  guildPreview: (id: string): string => "/guilds/" + id + "/preview",
+  guildIntegrations: (id: string): string => "/guilds/" + id + "/integrations",
+  guildTemplates: (id: string): string => "/guilds/" + id + "/templates",
+  guildPrune: (id: string): string => "/guilds/" + id + "/prune",
+
+  invite: (code: string): string => "/invites/" + code,
+
+  template: (code: string): string => "/guilds/templates/" + code,
+
+  user: (id: string): string => "/users/" + id,
+  userChannel: (id: string): string => "/users/" + id + "/channels",
+  userConnections: (): string => "/users/@me/connections",
+  userGuilds: (): string => "/users/@me/guilds",
+  userDM: (): string => "/users/@me/channels",
+
+  usersMe: (): string => "/users/@me",
+  applicationsMe: (): string => "/applications/@me",
+  oauth2ApplicationMe: (): string => "/oauth2/applications/@me",
+
+  webhook: (id: string, token: string = ""): string =>
+    token === "" ? "/webhooks/" + id : "/webhooks/" + id + "/" + token,
+  webhookMessage: (id: string, token: string, messageId: string): string =>
+    "/webhooks/" + id + "/" + token + "/messages/" + messageId,
+  webhookOriginal: (id: string, token: string): string =>
+    "/webhooks/" + id + "/" + token + "/messages/@original",
+
+  interaction: (id: string, token: string): string =>
+    "/interactions/" + id + "/" + token,
+  interactionCallback: (id: string, token: string): string =>
+    "/interactions/" + id + "/" + token + "/callback",
+
+  sticker: (id: string): string => "/stickers/" + id,
+  stickerPack: (id: string): string => "/sticker-packs/" + id,
+
+  stageInstance: (channelId: string): string =>
+    "/stage-instances/" + channelId,
+
+  gateway: (): string => "/gateway",
+  gatewayBot: (): string => "/gateway/bot",
+};
+
+let boundaryCounter = 0;
+
+// Builds a multipart/form-data body from JSON payload + files.
+// files: [{ name: "a.png", data: "bytes", description: "..." }]
+fn multipartBody(payload: any, files: any[]): any {
+  boundaryCounter++;
+  const boundary = "----TandemFormBoundary" + boundaryCounter + Date.now();
+  let body = "";
+  body += "--" + boundary + "\r\n";
+  body += 'Content-Disposition: form-data; name="payload_json"\r\n';
+  body += "Content-Type: application/json\r\n\r\n";
+  body += JSON.stringify(payload) + "\r\n";
+  let i = 0;
+  for (const file of files) {
+    const name: string = file.name === undefined ? "file" + i : file.name;
+    const description: string = file.description === undefined
+      ? name : file.description;
+    body += "--" + boundary + "\r\n";
+    body += 'Content-Disposition: form-data; name="files[' + i + ']"; filename="' +
+      name + '"\r\n';
+    body += "Content-Type: application/octet-stream\r\n";
+    if (description !== "") {
+      body += 'Content-Description: ' + description + "\r\n";
+    }
+    body += "\r\n";
+    body += file.data;
+    body += "\r\n";
+    i++;
+  }
+  body += "--" + boundary + "--\r\n";
+  return { body: body, contentType: "multipart/form-data; boundary=" + boundary };
+}
+
+export class REST {
+  token: string = "";
+  version: string = "10";
+  base: string = "https://discord.com/api";
+  userAgent: string = "DiscordBot (discord.tdm, 1.0.0)";
+  lastStatus: number = 0;
+  lastHeaders: any = null;
+
+  constructor(token: string = "") { this.token = token; }
+
+  setToken(token: string): REST {
+    this.token = token;
+    return this;
+  }
+
+  // options:
+  //   body: any            JSON body (or payload for multipart)
+  //   query: string        already-encoded query string, without "?"
+  //   auth: boolean        send the bot token (default true)
+  //   headers: string[][]  extra headers as [name, value] pairs
+  //   files: any[]         [{ name, data, description }] -> multipart
+  //   reason: string       audit log reason
+  request(method: string, path: string, options: any = null): any {
+    let url = this.base + "/v" + this.version + path;
+    const headers: Record<string, string> = {};
+    let body: string | null = null;
+    let auth = true;
+
+    headers["user-agent"] = this.userAgent;
+
+    if (options !== null) {
+      auth = optional(options, "auth", true);
+      const query = optional(options, "query", "");
+      if (query !== "") { url = url + "?" + query; }
+      if (hasKey(options, "reason")) {
+        headers["x-audit-log-reason"] = http.urlEncode(String(options.reason));
+      }
+      if (hasKey(options, "headers")) {
+        for (const pair of options.headers) { headers[pair[0]] = pair[1]; }
+      }
+      const files = optional(options, "files", null);
+      if (hasKey(options, "body") && files !== null && files.length > 0) {
+        const form = multipartBody(options.body, files);
+        body = form.body;
+        headers["content-type"] = form.contentType;
+      } else if (hasKey(options, "body")) {
+        body = JSON.stringify(options.body);
+        headers["content-type"] = "application/json";
+      }
+    }
+
+    if (auth && this.token !== "") {
+      headers["authorization"] = "Bot " + this.token;
+    }
+
+    const res = http.request(method, url, headers, body);
+    this.lastStatus = res.status;
+    this.lastHeaders = res.headers;
+
+    if (res.status === 429) {
+      const limited: any = JSON.parse(res.body);
+      const retry: number = optional(limited, "retry_after", 1) * 1000;
+      throw new RateLimitError(retry, optional(limited, "global", false) === true,
+        method, path, optional(res.headers, "x-ratelimit-bucket", ""));
+    }
+
+    let data: any = null;
+    if (res.body.length > 0) {
+      try {
+        data = JSON.parse(res.body);
+      } catch (e) {
+        throw new HTTPError(res.status, method, path, res.body);
+      }
+    }
+
+    if (res.status >= 400) {
+      throw new DiscordAPIError(data, res.status, method, path);
+    }
+    return data;
+  }
+
+  get(path: string, options: any = null): any {
+    return this.request("GET", path, options);
+  }
+
+  post(path: string, options: any = null): any {
+    return this.request("POST", path, options);
+  }
+
+  put(path: string, options: any = null): any {
+    return this.request("PUT", path, options);
+  }
+
+  patch(path: string, options: any = null): any {
+    return this.request("PATCH", path, options);
+  }
+
+  delete(path: string, options: any = null): any {
+    return this.request("DELETE", path, options);
+  }
+}

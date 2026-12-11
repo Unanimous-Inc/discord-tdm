@@ -1,0 +1,512 @@
+// core.tdm - the small building blocks: bits, collections, events,
+// snowflakes, errors and text formatting.
+
+import { Colors } from "./constants.tdm";
+
+// ---- bit helpers ----------------------------------------------------------
+// Tandem has no bitwise operators, so masks are done arithmetically. Every
+// Discord bit lives below 2^52, which a double represents exactly.
+
+export fn bitHas(field: number, bits: number): boolean {
+  let bit = 1;
+  while (bit <= bits) {
+    if (Math.floor(bits / bit) % 2 === 1) {
+      if (Math.floor(field / bit) % 2 !== 1) { return false; }
+    }
+    bit = bit * 2;
+  }
+  return bits !== 0;
+}
+
+export fn bitOr(a: number, b: number): number {
+  let out = 0;
+  let bit = 1;
+  while (bit <= a || bit <= b) {
+    if (Math.floor(a / bit) % 2 === 1 || Math.floor(b / bit) % 2 === 1) {
+      out += bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
+export fn bitAnd(a: number, b: number): number {
+  let out = 0;
+  let bit = 1;
+  while (bit <= a && bit <= b) {
+    if (Math.floor(a / bit) % 2 === 1 && Math.floor(b / bit) % 2 === 1) {
+      out += bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
+export fn bitRemove(field: number, bits: number): number {
+  let out = field;
+  let bit = 1;
+  while (bit <= bits) {
+    if (Math.floor(bits / bit) % 2 === 1 && Math.floor(out / bit) % 2 === 1) {
+      out -= bit;
+    }
+    bit = bit * 2;
+  }
+  return out;
+}
+
+// Sums distinct flags; a flag already present is not added twice.
+export fn bitSum(...bits: number[]): number {
+  let out = 0;
+  for (const b of bits) { out = bitOr(out, b); }
+  return out;
+}
+
+
+// ---- safe object access ---------------------------------------------------
+// Reading a missing key now yields undefined, and `in` tests a key. These
+// stay as the library's spelling of that, so call sites read the same.
+
+export fn hasKey(obj: any, key: string): boolean {
+  if (obj === null || obj === undefined) { return false; }
+  return key in obj;
+}
+
+export fn optional(obj: any, key: string, fallback: any = null): any {
+  if (obj === null || obj === undefined) { return fallback; }
+  return obj?.[key] ?? fallback;
+}
+
+// ---- Collection -----------------------------------------------------------
+// An insertion-ordered map of string keys.
+
+export class Collection {
+  items: any = {};
+  order: string[] = [];
+
+  get size(): number { return this.order.length; }
+
+  set(key: string, value: any): any {
+    if (!this.has(key)) { this.order.push(key); }
+    this.items[key] = value;
+    return value;
+  }
+
+  get(key: string): any {
+    if (!this.has(key)) { return undefined; }
+    return this.items[key];
+  }
+
+  has(key: string): boolean { return this.order.indexOf(key) >= 0; }
+
+  delete(key: string): boolean {
+    if (!this.has(key)) { return false; }
+    this.items[key] = undefined;
+    const next: string[] = [];
+    for (const k of this.order) { if (k !== key) { next.push(k); } }
+    this.order = next;
+    return true;
+  }
+
+  clear(): void { this.items = {}; this.order = []; }
+
+  keys(): string[] { return this.order.slice(); }
+
+  values(): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push(this.items[k]); }
+    return out;
+  }
+
+  entries(): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push({ key: k, value: this.items[k] }); }
+    return out;
+  }
+
+  forEach(cb: (value: any, key: string) => void): void {
+    for (const k of this.order) { cb(this.items[k], k); }
+  }
+
+  map(cb: (value: any, key: string) => any): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push(cb(this.items[k], k)); }
+    return out;
+  }
+
+  filter(cb: (value: any, key: string) => boolean): Collection {
+    const out = new Collection();
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { out.set(k, this.items[k]); }
+    }
+    return out;
+  }
+
+  find(cb: (value: any, key: string) => boolean): any {
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { return this.items[k]; }
+    }
+    return undefined;
+  }
+
+  findKey(cb: (value: any, key: string) => boolean): string | undefined {
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { return k; }
+    }
+    return undefined;
+  }
+
+  some(cb: (value: any, key: string) => boolean): boolean {
+    return this.find(cb) !== undefined;
+  }
+
+  every(cb: (value: any, key: string) => boolean): boolean {
+    for (const k of this.order) { if (!cb(this.items[k], k)) { return false; } }
+    return true;
+  }
+
+  reduce(cb: (acc: any, value: any, key: string) => any, initial: any): any {
+    let acc = initial;
+    for (const k of this.order) { acc = cb(acc, this.items[k], k); }
+    return acc;
+  }
+
+  first(amount: number = 1): any {
+    if (amount === 1) { return this.values()[0]; }
+    return this.values().slice(0, amount);
+  }
+
+  last(amount: number = 1): any {
+    const values = this.values();
+    if (amount === 1) { return values[values.length - 1]; }
+    return values.slice(values.length - amount);
+  }
+
+  at(index: number): any {
+    const values = this.values();
+    const i = index < 0 ? values.length + index : index;
+    return values[i];
+  }
+
+  random(): any {
+    const values = this.values();
+    if (values.length === 0) { return undefined; }
+    return values[Math.floor(Math.random() * values.length)];
+  }
+
+  sort(compare: (a: any, b: any) => number): Collection {
+    const out = new Collection();
+    for (const v of this.values().sort(compare)) { out.set(String(out.size), v); }
+    return out;
+  }
+
+  toJSON(): any {
+    const out: any = {};
+    for (const k of this.order) { out[k] = this.items[k]; }
+    return out;
+  }
+}
+// A thin object over a numeric mask, like discord.js's BitField but with
+// numbers instead of bigints.
+
+export class BitField {
+  bitfield: number = 0;
+
+  constructor(bits: number = 0) { this.bitfield = bits; }
+
+  any(bits: number): boolean { return bitAnd(this.bitfield, bits) !== 0; }
+
+  has(bits: number): boolean { return bitHas(this.bitfield, bits); }
+
+  add(...bits: number[]): BitField {
+    for (const b of bits) { this.bitfield = bitOr(this.bitfield, b); }
+    return this;
+  }
+
+  remove(...bits: number[]): BitField {
+    for (const b of bits) { this.bitfield = bitRemove(this.bitfield, b); }
+    return this;
+  }
+
+  equals(bits: number): boolean { return this.bitfield === bits; }
+
+  toArray(): number[] {
+    const out: number[] = [];
+    let bit = 1;
+    while (bit <= this.bitfield) {
+      if (Math.floor(this.bitfield / bit) % 2 === 1) { out.push(bit); }
+      bit = bit * 2;
+    }
+    return out;
+  }
+
+  valueOf(): number { return this.bitfield; }
+
+  toJSON(): number { return this.bitfield; }
+
+  serialize(): any {
+    const out: any = {};
+    for (const b of this.toArray()) { out[b] = true; }
+    return out;
+  }
+}
+
+// ---- Emitter --------------------------------------------------------------
+
+export class Emitter {
+  handlers: any = {};
+  eventNames: string[] = [];
+
+  on(event: string, handler: fn): Emitter {
+    if (this.eventNames.indexOf(event) < 0) {
+      this.eventNames.push(event);
+      this.handlers[event] = [];
+    }
+    this.handlers[event].push(handler);
+    return this;
+  }
+
+  once(event: string, handler: fn): Emitter {
+    const wrapper = (...args: any[]): void => {
+      this.off(event, wrapper);
+      handler(...args);
+    };
+    return this.on(event, wrapper);
+  }
+
+  off(event: string, handler: fn): Emitter {
+    if (this.eventNames.indexOf(event) < 0) { return this; }
+    const list: any[] = this.handlers[event];
+    const next: any[] = [];
+    for (const h of list) { if (h !== handler) { next.push(h); } }
+    this.handlers[event] = next;
+    return this;
+  }
+
+  removeAllListeners(event: string = ""): Emitter {
+    if (event === "") { this.handlers = {}; this.eventNames = []; }
+    else { this.handlers[event] = []; }
+    return this;
+  }
+
+  listenerCount(event: string): number {
+    if (this.eventNames.indexOf(event) < 0) { return 0; }
+    return this.handlers[event].length;
+  }
+
+  emit(event: string, ...args: any[]): boolean {
+    if (this.eventNames.indexOf(event) < 0) { return false; }
+    const list: any[] = this.handlers[event];
+    if (list.length === 0) { return false; }
+    for (const h of list) { h(...args); }
+    return true;
+  }
+
+  emitRaw(event: string, data: any): boolean { return this.emit(event, data); }
+}
+
+// ---- snowflakes -----------------------------------------------------------
+
+const DISCORD_EPOCH = 1420070400000;
+
+export const SnowflakeUtil = {
+  generate: (timestamp: number = Date.now()): string => {
+    const time = Math.floor(timestamp) - DISCORD_EPOCH;
+    return String(time * 4194304 + Math.floor(Math.random() * 4194304));
+  },
+  timestamp: (id: string): number =>
+    Math.floor(Number(id) / 4194304) + DISCORD_EPOCH,
+  decompose: (id: string): any => {
+    const n = Number(id);
+    return {
+      timestamp: Math.floor(n / 4194304) + DISCORD_EPOCH,
+      workerId: Math.floor(n / 4194304) % 32,
+      processId: Math.floor(n / 131072) % 32,
+      increment: n % 4096,
+    };
+  },
+};
+
+// ---- errors ---------------------------------------------------------------
+
+export class DiscordAPIError {
+  code: number = 0;
+  status: number = 0;
+  method: string = "";
+  path: string = "";
+  message: string = "";
+  data: any = null;
+
+  constructor(data: any, status: number, method: string, path: string) {
+    this.data = data;
+    this.status = status;
+    this.method = method;
+    this.path = path;
+    if (data !== null) {
+      this.code = optional(data, "code", 0);
+      this.message = optional(data, "message", "");
+    }
+  }
+
+  toString(): string {
+    return "DiscordAPIError[" + this.code + "]: " + this.message +
+      " (" + this.method + " " + this.path + ", " + this.status + ")";
+  }
+}
+
+export class HTTPError {
+  status: number = 0;
+  method: string = "";
+  path: string = "";
+  body: string = "";
+
+  constructor(status: number, method: string, path: string, body: string) {
+    this.status = status;
+    this.method = method;
+    this.path = path;
+    this.body = body;
+  }
+
+  toString(): string {
+    return "HTTPError[" + this.status + "]: " + this.method + " " + this.path;
+  }
+}
+
+export class RateLimitError {
+  retryAfter: number = 0;
+  global: boolean = false;
+  method: string = "";
+  path: string = "";
+  bucket: string = "";
+
+  constructor(retryAfter: number, global: boolean, method: string, path: string,
+             bucket: string = "") {
+    this.retryAfter = retryAfter;
+    this.global = global;
+    this.method = method;
+    this.path = path;
+    this.bucket = bucket;
+  }
+
+  toString(): string {
+    return "RateLimitError: retry after " + this.retryAfter + "ms (" +
+      this.method + " " + this.path + ")";
+  }
+}
+
+// Parses an ISO-8601 timestamp ("2023-01-01T12:34:56.789000+00:00") to epoch
+// milliseconds. Tandem's Date host object only provides Date.now(), so this
+// is done by hand (days-from-civil algorithm).
+export fn parseTimestamp(text: any): number {
+  if (text === null || text === undefined) { return 0; }
+  const s: string = String(text);
+  if (s.length < 19) { return 0; }
+  const year = Number(s.slice(0, 4));
+  const month = Number(s.slice(5, 7));
+  const day = Number(s.slice(8, 10));
+  const hour = Number(s.slice(11, 13));
+  const minute = Number(s.slice(14, 16));
+  const second = Number(s.slice(17, 19));
+  let millis = 0;
+  let rest = s.slice(19);
+  if (rest.startsWith(".")) {
+    const frac = rest.slice(1, 4);
+    millis = Number(frac.padEnd(3, "0"));
+    rest = rest.slice(1 + frac.length);
+  }
+  let y = year;
+  if (month <= 2) { y--; }
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = month > 2 ? month - 3 : month + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  const days = era * 146097 + doe - 719468;
+  let offsetMinutes = 0;
+  if (rest.startsWith("+")) {
+    offsetMinutes = Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6));
+  } else if (rest.startsWith("-")) {
+    offsetMinutes = -(Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6)));
+  }
+  return ((days * 24 + hour) * 60 + minute - offsetMinutes) * 60000 +
+    second * 1000 + millis;
+}
+
+// ---- text formatting ------------------------------------------------------
+
+export const Formatters = {
+  userMention: (id: string): string => "<@" + id + ">",
+  memberMention: (id: string): string => "<@!" + id + ">",
+  channelMention: (id: string): string => "<#" + id + ">",
+  roleMention: (id: string): string => "<@&" + id + ">",
+  slashCommandMention: (commandId: string, name: string): string =>
+    "</" + name + ":" + commandId + ">",
+  time: (timestamp: number, style: string = "f"): string =>
+    "<t:" + Math.floor(timestamp / 1000) + ":" + style + ">",
+  bold: (text: string): string => "**" + text + "**",
+  italic: (text: string): string => "*" + text + "*",
+  underline: (text: string): string => "__" + text + "__",
+  strikethrough: (text: string): string => "~~" + text + "~~",
+  spoiler: (text: string): string => "||" + text + "||",
+  inlineCode: (text: string): string => "`" + text + "`",
+  codeBlock: (language: string, code: string): string =>
+    "```" + language + "\n" + code + "\n```",
+  quote: (text: string): string => "> " + text,
+  blockQuote: (text: string): string => ">>> " + text,
+  heading: (text: string, level: number = 1): string =>
+    "#".repeat(level) + " " + text,
+  subtext: (text: string): string => "-# " + text,
+  hyperlink: (url: string, text: string): string => "[" + text + "](" + url + ")",
+};
+
+export fn escapeMarkdown(text: string): string {
+  let out = text;
+  for (const ch of ["\\", "*", "_", "~", "`", ">", "|"]) {
+    out = out.replaceAll(ch, "\\" + ch);
+  }
+  return out;
+}
+
+export fn escapeCodeBlock(text: string): string {
+  return text.replaceAll("```", "\\`\\`\\`");
+}
+
+export fn escapeInlineCode(text: string): string {
+  return text.replaceAll("`", "\\`");
+}
+
+// Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
+export fn resolveColor(color: any): number {
+  if (String(color) === "Random") { return Math.floor(Math.random() * 16777215); }
+  if (String(color) === "Default") { return 0; }
+  const named: any = Colors;
+  if (hasKey(named, String(color))) { return named[String(color)]; }
+  let text: string = String(color);
+  if (text.startsWith("#")) { text = text.slice(1); }
+  const digits = "0123456789abcdef";
+  let out = 0;
+  for (const ch of text.toLowerCase()) {
+    const v = digits.indexOf(ch);
+    if (v >= 0) { out = out * 16 + v; }
+  }
+  return out;
+}
+
+// Splits "name:id" / "<:name:id>" style emoji into its parts.
+export fn parseEmoji(text: string): any {
+  let t = text;
+  if (t.startsWith("<")) { t = t.slice(1, t.length - 1); }
+  let animated = false;
+  if (t.startsWith("a:")) { animated = true; t = t.slice(2); }
+  else if (t.startsWith(":")) { t = t.slice(1); }
+  const parts = t.split(":");
+  if (parts.length !== 2) { return null; }
+  const id = parts[1];
+  if (id.length < 17 || id.length > 19) { return null; }
+  return {
+    animated: animated,
+    name: parts[0],
+    id: id,
+    toString: (): string =>
+      (animated ? "<a:" : "<:") + parts[0] + ":" + id + ">",
+  };
+}
