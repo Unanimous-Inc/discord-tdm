@@ -66,3 +66,145 @@ export fn bitSum(...bits: number[]): number {
 // Reading a missing key now yields undefined, and `in` tests a key. These
 // stay as the library's spelling of that, so call sites read the same.
 
+export fn hasKey(obj: any, key: string): boolean {
+  if (obj === null || obj === undefined) { return false; }
+  return key in obj;
+}
+
+export fn optional(obj: any, key: string, fallback: any = null): any {
+  if (obj === null || obj === undefined) { return fallback; }
+  return obj?.[key] ?? fallback;
+}
+
+// ---- Collection -----------------------------------------------------------
+// An insertion-ordered map of string keys.
+
+export class Collection {
+  items: any = {};
+  order: string[] = [];
+
+  get size(): number { return this.order.length; }
+
+  set(key: string, value: any): any {
+    if (!this.has(key)) { this.order.push(key); }
+    this.items[key] = value;
+    return value;
+  }
+
+  get(key: string): any {
+    if (!this.has(key)) { return undefined; }
+    return this.items[key];
+  }
+
+  has(key: string): boolean { return this.order.indexOf(key) >= 0; }
+
+  delete(key: string): boolean {
+    if (!this.has(key)) { return false; }
+    this.items[key] = undefined;
+    const next: string[] = [];
+    for (const k of this.order) { if (k !== key) { next.push(k); } }
+    this.order = next;
+    return true;
+  }
+
+  clear(): void { this.items = {}; this.order = []; }
+
+  keys(): string[] { return this.order.slice(); }
+
+  values(): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push(this.items[k]); }
+    return out;
+  }
+
+  entries(): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push({ key: k, value: this.items[k] }); }
+    return out;
+  }
+
+  forEach(cb: (value: any, key: string) => void): void {
+    for (const k of this.order) { cb(this.items[k], k); }
+  }
+
+  map(cb: (value: any, key: string) => any): any[] {
+    const out: any[] = [];
+    for (const k of this.order) { out.push(cb(this.items[k], k)); }
+    return out;
+  }
+
+  filter(cb: (value: any, key: string) => boolean): Collection {
+    const out = new Collection();
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { out.set(k, this.items[k]); }
+    }
+    return out;
+  }
+
+  find(cb: (value: any, key: string) => boolean): any {
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { return this.items[k]; }
+    }
+    return undefined;
+  }
+
+  findKey(cb: (value: any, key: string) => boolean): string | undefined {
+    for (const k of this.order) {
+      if (cb(this.items[k], k)) { return k; }
+    }
+    return undefined;
+  }
+
+  some(cb: (value: any, key: string) => boolean): boolean {
+    return this.find(cb) !== undefined;
+  }
+
+  every(cb: (value: any, key: string) => boolean): boolean {
+    for (const k of this.order) { if (!cb(this.items[k], k)) { return false; } }
+    return true;
+  }
+
+  reduce(cb: (acc: any, value: any, key: string) => any, initial: any): any {
+    let acc = initial;
+    for (const k of this.order) { acc = cb(acc, this.items[k], k); }
+    return acc;
+  }
+
+  first(amount: number = 1): any {
+    if (amount === 1) { return this.values()[0]; }
+    return this.values().slice(0, amount);
+  }
+
+  last(amount: number = 1): any {
+    const values = this.values();
+    if (amount === 1) { return values[values.length - 1]; }
+    return values.slice(values.length - amount);
+  }
+
+  at(index: number): any {
+    const values = this.values();
+    const i = index < 0 ? values.length + index : index;
+    return values[i];
+  }
+
+  random(): any {
+    const values = this.values();
+    if (values.length === 0) { return undefined; }
+    return values[Math.floor(Math.random() * values.length)];
+  }
+
+  sort(compare: (a: any, b: any) => number): Collection {
+    const out = new Collection();
+    for (const v of this.values().sort(compare)) { out.set(String(out.size), v); }
+    return out;
+  }
+
+  toJSON(): any {
+    const out: any = {};
+    for (const k of this.order) { out[k] = this.items[k]; }
+    return out;
+  }
+}
+// A thin object over a numeric mask, like discord.js's BitField but with
+// numbers instead of bigints.
+
