@@ -728,3 +728,49 @@ export class CategoryChannel extends Channel {
   children: Collection = new Collection();
 }
 
+export class VoiceChannel extends Channel {
+  bitrate: number = 0;
+  userLimit: number = 0;
+  rtcRegion: string = "";
+  videoQualityMode: number = 0;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.bitrate = optional(data, "bitrate", 0);
+    this.userLimit = optional(data, "user_limit", 0);
+    this.rtcRegion = optional(data, "rtc_region", "");
+  }
+}
+
+export class StageChannel extends VoiceChannel {
+  topic: string = "";
+}
+
+// ---- Message --------------------------------------------------------------
+
+export class Attachment {
+  id: string;
+  name: string;
+  description: string;
+  contentType: string;
+  size: number;
+  url: string;
+  proxyURL: string;
+  height: number | null;
+  width: number | null;
+  ephemeral: boolean;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = hasKey(data, "filename") ? data.filename : data.name;
+    this.description = optional(data, "description", "");
+    this.contentType = optional(data, "content_type", "");
+    this.size = data.size;
+    this.url = data.url;
+    this.proxyURL = data.proxy_url;
+    this.height = optional(data, "height", null);
+    this.width = optional(data, "width", null);
+    this.ephemeral = optional(data, "ephemeral", false) === true;
+  }
+}
+
