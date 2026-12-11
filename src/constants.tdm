@@ -280,3 +280,18 @@ export const ComponentType = {
   Container: 17,
 };
 
+export const ButtonStyle = {
+  Primary: 1,
+  Secondary: 2,
+  Success: 3,
+  Danger: 4,
+  Link: 5,
+  Premium: 6,
+};
+
+export const TextInputStyle = {
+  Short: 1,
+  Paragraph: 2,
+};
+
+// ---- permissions ----------------------------------------------------------
