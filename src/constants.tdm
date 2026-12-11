@@ -459,3 +459,14 @@ export const NSFWLevel = {
 
 export const PremiumTier = { None: 0, Tier1: 1, Tier2: 2, Tier3: 3 };
 
+export const GuildDefaultMessageNotifications = { AllMessages: 0, OnlyMentions: 1 };
+
+export const SystemChannelFlags = {
+  SuppressJoinNotifications: 1,
+  SuppressPremiumSubscriptions: 2,
+  SuppressGuildReminderNotifications: 4,
+  SuppressJoinNotificationReplies: 8,
+  SuppressRoleSubscriptionPurchaseNotifications: 16,
+  SuppressRoleSubscriptionPurchaseNotificationReplies: 32,
+};
+
