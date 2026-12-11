@@ -1,0 +1,29 @@
+// Spawns the worker binary given as the first argument as two shard processes
+// and checks that both exited cleanly. Run:
+//   tandem build tests/fixtures/shard-worker.tdm -o /tmp/shard-worker
+//   tandem build tests/fixtures/shard-manager.tdm -o /tmp/shard-manager
+//   /tmp/shard-manager /tmp/shard-worker
+import { Discord } from "../../src/index.tdm";
+
+const script: string = os.argv[1];
+const fake: any = { token: "" };
+
+const manager = new Discord.ShardingManager(fake, 2, script);
+manager.autoRestart = false;
+manager.respawnDelay = 50;
+
+await manager.spawn();
+println("spawned");
+
+println("count", manager.shards.length);
+for (const shard of manager.shards) {
+  println("shard", shard.id, "status", shard.status, "exit", shard.exitCode,
+          "pid", shard.pid);
+}
+assert(manager.shards.length === 2, "length");
+assert(manager.ids.join(",") === "0,1", "ids " + manager.ids.join(","));
+for (const shard of manager.shards) {
+  assert(shard.exitCode === 0, "exit " + shard.exitCode);
+  assert(shard.status === "exited", "status " + shard.status);
+}
+println("shards ok");
