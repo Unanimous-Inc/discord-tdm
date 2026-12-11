@@ -525,3 +525,9 @@ export fn messageCommand(name: string): ContextCommand {
   return new ContextCommand().named(name).ofKind(ApplicationCommandType.Message);
 }
 
+export fn embed(): Embed { return new Embed(); }
+
+export fn row(...components: any[]): Row {
+  return new Row().add(...components);
+}
+
