@@ -470,3 +470,12 @@ export const SystemChannelFlags = {
   SuppressRoleSubscriptionPurchaseNotificationReplies: 32,
 };
 
+export const GuildScheduledEventPrivacyLevel = { GuildOnly: 2 };
+
+export const GuildScheduledEventStatus = {
+  Scheduled: 1,
+  Active: 2,
+  Completed: 3,
+  Canceled: 4,
+};
+
