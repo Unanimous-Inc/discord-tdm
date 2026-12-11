@@ -107,3 +107,6 @@ export const GuildIntegrations = 16;
 export const GuildWebhooks = 32;
 export const GuildInvites = 64;
 export const GuildVoiceStates = 128;
+export const GuildPresences = 256;
+export const GuildMessages = 512;
+export const GuildMessageReactions = 1024;
