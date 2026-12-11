@@ -208,3 +208,123 @@ export class Collection {
 // A thin object over a numeric mask, like discord.js's BitField but with
 // numbers instead of bigints.
 
+export class BitField {
+  bitfield: number = 0;
+
+  constructor(bits: number = 0) { this.bitfield = bits; }
+
+  any(bits: number): boolean { return bitAnd(this.bitfield, bits) !== 0; }
+
+  has(bits: number): boolean { return bitHas(this.bitfield, bits); }
+
+  add(...bits: number[]): BitField {
+    for (const b of bits) { this.bitfield = bitOr(this.bitfield, b); }
+    return this;
+  }
+
+  remove(...bits: number[]): BitField {
+    for (const b of bits) { this.bitfield = bitRemove(this.bitfield, b); }
+    return this;
+  }
+
+  equals(bits: number): boolean { return this.bitfield === bits; }
+
+  toArray(): number[] {
+    const out: number[] = [];
+    let bit = 1;
+    while (bit <= this.bitfield) {
+      if (Math.floor(this.bitfield / bit) % 2 === 1) { out.push(bit); }
+      bit = bit * 2;
+    }
+    return out;
+  }
+
+  valueOf(): number { return this.bitfield; }
+
+  toJSON(): number { return this.bitfield; }
+
+  serialize(): any {
+    const out: any = {};
+    for (const b of this.toArray()) { out[b] = true; }
+    return out;
+  }
+}
+
+// ---- Emitter --------------------------------------------------------------
+
+export class Emitter {
+  handlers: any = {};
+  eventNames: string[] = [];
+
+  on(event: string, handler: fn): Emitter {
+    if (this.eventNames.indexOf(event) < 0) {
+      this.eventNames.push(event);
+      this.handlers[event] = [];
+    }
+    this.handlers[event].push(handler);
+    return this;
+  }
+
+  once(event: string, handler: fn): Emitter {
+    const wrapper = (...args: any[]): void => {
+      this.off(event, wrapper);
+      handler(...args);
+    };
+    return this.on(event, wrapper);
+  }
+
+  off(event: string, handler: fn): Emitter {
+    if (this.eventNames.indexOf(event) < 0) { return this; }
+    const list: any[] = this.handlers[event];
+    const next: any[] = [];
+    for (const h of list) { if (h !== handler) { next.push(h); } }
+    this.handlers[event] = next;
+    return this;
+  }
+
+  removeAllListeners(event: string = ""): Emitter {
+    if (event === "") { this.handlers = {}; this.eventNames = []; }
+    else { this.handlers[event] = []; }
+    return this;
+  }
+
+  listenerCount(event: string): number {
+    if (this.eventNames.indexOf(event) < 0) { return 0; }
+    return this.handlers[event].length;
+  }
+
+  emit(event: string, ...args: any[]): boolean {
+    if (this.eventNames.indexOf(event) < 0) { return false; }
+    const list: any[] = this.handlers[event];
+    if (list.length === 0) { return false; }
+    for (const h of list) { h(...args); }
+    return true;
+  }
+
+  emitRaw(event: string, data: any): boolean { return this.emit(event, data); }
+}
+
+// ---- snowflakes -----------------------------------------------------------
+
+const DISCORD_EPOCH = 1420070400000;
+
+export const SnowflakeUtil = {
+  generate: (timestamp: number = Date.now()): string => {
+    const time = Math.floor(timestamp) - DISCORD_EPOCH;
+    return String(time * 4194304 + Math.floor(Math.random() * 4194304));
+  },
+  timestamp: (id: string): number =>
+    Math.floor(Number(id) / 4194304) + DISCORD_EPOCH,
+  decompose: (id: string): any => {
+    const n = Number(id);
+    return {
+      timestamp: Math.floor(n / 4194304) + DISCORD_EPOCH,
+      workerId: Math.floor(n / 4194304) % 32,
+      processId: Math.floor(n / 131072) % 32,
+      increment: n % 4096,
+    };
+  },
+};
+
+// ---- errors ---------------------------------------------------------------
+
