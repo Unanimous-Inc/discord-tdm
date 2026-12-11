@@ -573,3 +573,7 @@ export fn section(...contents: string[]): Section {
 export fn gallery(): MediaGallery { return new MediaGallery(); }
 export fn file(url: string): FileComponent { return new FileComponent().url(url); }
 export fn separator(): Separator { return new Separator().spaced(); }
+export fn container(...components: any[]): Container {
+  return new Container().add(...components);
+}
+export fn poll(question: string): PollBuilder { return new PollBuilder(question); }
