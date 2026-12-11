@@ -1429,3 +1429,87 @@ export class ApplicationCommand {
 
 // ---- smaller structures ---------------------------------------------------
 
+export class Poll {
+  question: string;
+  answers: any[];
+  expiryTimestamp: number;
+  allowMultiselect: boolean;
+  layoutType: number;
+  results: any;
+
+  constructor(data: any) {
+    this.question = data.question?.text ?? "";
+    this.answers = data.answers ?? [];
+    this.expiryTimestamp = data.expiry ?? 0;
+    this.allowMultiselect = data.allow_multiselect ?? false;
+    this.layoutType = data.layout_type ?? 0;
+    this.results = data.results ?? null;
+  }
+
+  get expired(): boolean {
+    return this.expiryTimestamp !== 0 && Date.now() >= this.expiryTimestamp;
+  }
+
+  get answerCounts(): any[] {
+    if (this.results === null) { return []; }
+    return this.results.answer_counts ?? [];
+  }
+}
+
+export class GuildScheduledEvent {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  channelId: string;
+  creatorId: string;
+  name: string;
+  description: string;
+  scheduledStartTimestamp: number;
+  scheduledEndTimestamp: number;
+  privacyLevel: number;
+  status: number;
+  entityType: number;
+  userCount: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.channelId = data.channel_id ?? "";
+    this.creatorId = data.creator_id ?? "";
+    this.name = data.name;
+    this.description = data.description ?? "";
+    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time);
+    this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time ?? null);
+    this.privacyLevel = data.privacy_level;
+    this.status = data.status;
+    this.entityType = data.entity_type;
+    this.userCount = data.user_count ?? 0;
+  }
+
+  get url(): string {
+    return "https://discord.com/events/" + this.guildId + "/" + this.id;
+  }
+
+  fetch(): GuildScheduledEvent {
+    const data = this.client.rest.get(
+      Routes.guildScheduledEvent(this.guildId, this.id));
+    this.raw = data;
+    this.name = data.name;
+    this.status = data.status;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(
+      Routes.guildScheduledEvent(this.guildId, this.id));
+  }
+
+  fetchSubscribers(): any {
+    return this.client.rest.get(
+      Routes.guildScheduledEventUsers(this.guildId, this.id));
+  }
+}
+
