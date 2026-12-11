@@ -1,0 +1,5 @@
+// A fake shard worker: reports the env ShardingManager gave it, then exits.
+const id = os.getenv("SHARD_ID") ?? "?";
+const count = os.getenv("SHARD_COUNT") ?? "?";
+println("worker " + id + " of " + count);
+os.exit(0);
