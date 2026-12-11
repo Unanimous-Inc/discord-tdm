@@ -1,0 +1,85 @@
+// client.tdm - the Client: caches, event dispatch, command registry and the
+// gateway/REST wiring.
+
+import { Collection, Emitter, SnowflakeUtil, optional, hasKey, bitOr } from "./core.tdm";
+import { Events, ChannelType, InteractionType, ComponentType } from "./constants.tdm";
+import { REST, Routes } from "./rest.tdm";
+import { Builder, CommandDefinition } from "./builders.tdm";
+import { Shards, Shard, auto } from "./shards.tdm";
+import { Gateway } from "./gateway.tdm";
+import {
+  User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
+  Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
+  CategoryChannel, VoiceChannel, StageChannel,
+} from "./structures.tdm";
+import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
+
+// SCREAMING_SNAKE gateway event -> camelCase discord.js event.
+export fn camelEvent(raw: string): string {
+  const parts = raw.toLowerCase().split("_");
+  let out = parts[0];
+  for (let i = 1; i < parts.length; i++) {
+    const p = parts[i];
+    out += p.charAt(0).toUpperCase() + p.slice(1);
+  }
+  return out;
+}
+
+// A bag of command definitions, so they can be written apart from the bot:
+//   const commands = new Commands().add(slash(...), slash(...));
+//   bot.mount(commands);
+export class Commands {
+  list: any[] = [];
+
+  add(...builders: any[]): Commands {
+    for (const b of builders) { this.list.push(b); }
+    return this;
+  }
+
+  // Adds a whole list, e.g. one generated from a folder of command files.
+  addAll(builders: CommandDefinition[]): Commands {
+    for (const b of builders) { this.list.push(b); }
+    return this;
+  }
+
+  // Merges other bags into this one.
+  merge(...bags: Commands[]): Commands {
+    for (const bag of bags) {
+      for (const b of bag.list) { this.list.push(b); }
+    }
+    return this;
+  }
+
+  all(): any[] { return this.list; }
+}
+
+export class CommandRegistry {
+  entries: any[] = [];
+
+  add(builder: any, handler: (interaction: any) => void): CommandRegistry {
+    const json = builder instanceof Builder ? builder.toJSON() : builder;
+    this.entries.push({ name: json.name, builder: builder, handler: handler });
+    return this;
+  }
+
+  find(name: string): any {
+    for (const e of this.entries) { if (e.name === name) { return e; } }
+    return undefined;
+  }
+
+  toJSON(): any[] {
+    const out: any[] = [];
+    for (const e of this.entries) {
+      out.push(e.builder instanceof Builder ? e.builder.toJSON() : e.builder);
+    }
+    return out;
+  }
+
+  handle(interaction: any): boolean {
+    const entry = this.find(interaction.commandName);
+    if (entry === undefined) { return false; }
+    entry.handler(interaction);
+    return true;
+  }
+}
+
