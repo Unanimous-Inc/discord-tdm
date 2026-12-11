@@ -479,3 +479,7 @@ export const GuildScheduledEventStatus = {
   Canceled: 4,
 };
 
+export const GuildScheduledEventEntityType = { Stage: 1, Voice: 2, External: 3 };
+
+export const SortOrderType = { LatestActivity: 0, CreationDate: 1 };
+
