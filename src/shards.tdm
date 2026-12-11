@@ -76,3 +76,226 @@ export class Shard {
 
 // ---- OS process sharding ---------------------------------------------------
 
+export class ShardProcess {
+  manager: ShardingManager;
+  id: number;
+  pid: number = 0;
+  status: string = "idle"; // idle | spawning | running | restarting | stopped
+  restarts: number = 0;
+  startedAt: number = 0;
+  exitCode: any = null;
+
+  constructor(manager: ShardingManager, id: number) {
+    this.manager = manager;
+    this.id = id;
+  }
+
+  get uptime(): number {
+    return this.startedAt === 0 ? 0 : Date.now() - this.startedAt;
+  }
+
+  toString(): string { return "ShardProcess(" + this.id + ")"; }
+
+  stop(): void {
+    if (this.pid > 0) { os.kill(this.pid, os.SIGTERM); }
+  }
+
+  // The supervisor sees the exit and starts a new process.
+  restart(): void { this.stop(); }
+}
+
+export class ShardingManager {
+  bot: any;
+  count: number;
+  script: string;
+  shards: ShardProcess[] = [];
+  running: boolean = false;
+  autoRestart: boolean = true;
+  respawnDelay: number = 5000;
+  env: any = null;
+
+  constructor(bot: any, count: number, script: string = "") {
+    this.bot = bot;
+    this.count = count;
+    this.script = script === "" ? os.execPath : script;
+  }
+
+  get ids(): number[] {
+    const out: number[] = [];
+    for (const shard of this.shards) { out.push(shard.id); }
+    return out;
+  }
+
+  toString(): string { return "ShardingManager(" + this.count + " shards)"; }
+
+  get(id: number): ShardProcess | undefined {
+    for (const shard of this.shards) {
+      if (shard.id === id) { return shard; }
+    }
+    return undefined;
+  }
+
+  // Starts a supervisor per shard and stays alive with them.
+  async spawn(): void {
+    this.running = true;
+    const tasks: any[] = [];
+    for (let i = 0; i < this.count; i++) {
+      const shard = new ShardProcess(this, i);
+      this.shards.push(shard);
+      tasks.push(this.supervise(shard));
+    }
+    await Promise.allSettled(tasks);
+  }
+
+  async supervise(shard: ShardProcess): void {
+    while (this.running) {
+      shard.status = "spawning";
+      const env: any = this.env === null ? os.env : this.env;
+      env["SHARD_ID"] = String(shard.id);
+      env["SHARD_COUNT"] = String(this.count);
+      if (this.bot.token !== "") { env["DISCORD_TOKEN"] = this.bot.token; }
+
+      const pid = os.fork();
+      if (pid === 0) {
+        // Child: become a fresh copy of this program, with the shard env set.
+        os.execve(this.script, [this.script], env);
+        os.exit(127);
+      }
+
+      shard.pid = pid;
+      shard.status = "running";
+      shard.startedAt = Date.now();
+
+      let exited = false;
+      while (this.running && !exited) {
+        const info: any = os.waitpid(pid, os.WNOHANG);
+        if (info.changed === true) {
+          exited = true;
+          shard.exitCode = info.status;
+        } else {
+          await delay(250);
+        }
+      }
+
+      shard.pid = 0;
+      if (!this.running) {
+        shard.status = "stopped";
+        return;
+      }
+      if (!this.autoRestart) {
+        shard.status = "exited";
+        return;
+      }
+      shard.status = "restarting";
+      shard.restarts++;
+      await delay(this.respawnDelay);
+    }
+    shard.status = "stopped";
+    shard.pid = 0;
+  }
+
+  stop(): void {
+    this.running = false;
+    for (const shard of this.shards) { shard.stop(); }
+  }
+
+  restart(id: number): void {
+    const shard = this.get(id);
+    if (shard !== undefined) { shard.restart(); }
+  }
+
+  restartAll(): void {
+    for (const shard of this.shards) { shard.restart(); }
+  }
+}
+
+// ---- the collection -------------------------------------------------------
+
+export class Shards {
+  bot: any;
+  list: Shard[] = [];
+  count: number = 0;
+  maxConcurrency: number = 1;
+  manager: ShardingManager | null = null;
+
+  constructor(bot: any) { this.bot = bot; }
+
+  get ids(): number[] {
+    const out: number[] = [];
+    for (const shard of this.list) { out.push(shard.id); }
+    return out;
+  }
+
+  toString(): string { return "Shards(" + this.list.length + ")"; }
+
+  get(id: number): Shard | undefined {
+    for (const shard of this.list) {
+      if (shard.id === id) { return shard; }
+    }
+    return undefined;
+  }
+
+  every(check: (shard: Shard) => boolean): boolean {
+    if (this.list.length === 0) { return false; }
+    for (const shard of this.list) {
+      if (!check(shard)) { return false; }
+    }
+    return true;
+  }
+
+  async spawn(): void {
+    // A worker started by ShardingManager runs exactly one shard.
+    const workerId = os.getenv("SHARD_ID");
+    if (workerId !== undefined) {
+      this.count = Number(os.getenv("SHARD_COUNT") ?? "1");
+      const shard = new Shard(this, Number(workerId));
+      this.list.push(shard);
+      await shard.start();
+      return;
+    }
+
+    let count = this.bot.shardCount;
+    if (count <= 0) {
+      const info: any = this.bot.rest.get(Routes.gatewayBot());
+      count = info.shards;
+      this.maxConcurrency = info.max_concurrency;
+    }
+    if (count < 1) { count = 1; }
+    this.count = count;
+
+    // OS processes by default (one per shard); coroutines on request.
+    if (this.bot.shardProcesses && count > 1) {
+      this.manager = new ShardingManager(this.bot, count);
+      await this.manager.spawn();
+      return;
+    }
+
+    const tasks: any[] = [];
+    for (let i = 0; i < count; i++) {
+      const shard = new Shard(this, i);
+      this.list.push(shard);
+      tasks.push(shard.start());
+      const next = i + 1;
+      if (next < count && next % this.maxConcurrency === 0) {
+        await delay(5000);
+      }
+    }
+    await Promise.allSettled(tasks);
+  }
+
+  stop(): void {
+    if (this.manager !== null) { this.manager.stop(); }
+    for (const shard of this.list) { shard.close(); }
+  }
+
+  restart(id: number): void {
+    if (this.manager !== null) { this.manager.restart(id); return; }
+    const shard = this.get(id);
+    if (shard !== undefined) { shard.reconnect(); }
+  }
+
+  restartAll(): void {
+    if (this.manager !== null) { this.manager.restartAll(); return; }
+    for (const shard of this.list) { shard.reconnect(); }
+  }
+}
