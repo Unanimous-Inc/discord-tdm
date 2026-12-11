@@ -110,3 +110,6 @@ export const GuildVoiceStates = 128;
 export const GuildPresences = 256;
 export const GuildMessages = 512;
 export const GuildMessageReactions = 1024;
+export const GuildMessageTyping = 2048;
+export const DirectMessages = 4096;
+export const DirectMessageReactions = 8192;
