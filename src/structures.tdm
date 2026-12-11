@@ -21,3 +21,55 @@ export fn cdnAvatar(userId: string, hash: any, size: number = 128): string {
   return CDN + "/avatars/" + userId + "/" + hash + "." + ext + "?size=" + size;
 }
 
+export fn cdnIcon(kind: string, id: string, hash: string, size: number = 128): string {
+  const ext = hash.startsWith("a_") ? "gif" : "png";
+  return CDN + "/" + kind + "/" + id + "/" + hash + "." + ext + "?size=" + size;
+}
+
+// ---- message payloads ------------------------------------------------------
+
+// A string is a content-only message; an object is a full payload.
+export fn messagePayload(options: any): any {
+  if (typeof options === "string") { return { content: options }; }
+  if (options instanceof Embed) { return { embeds: [options.toJSON()] }; }
+  if (options instanceof Row) { return { components: [options.toJSON()] }; }
+  if (options instanceof Button || options instanceof Menu) {
+    return { components: [new Row().add(options).toJSON()] };
+  }
+  if (options instanceof Builder) { return { components: [options.toJSON()] }; }
+  const payload: any = {};
+  if (hasKey(options, "content")) { payload.content = options.content; }
+  if (hasKey(options, "embeds")) {
+    const embeds: any[] = [];
+    for (const e of options.embeds) {
+      embeds.push(e instanceof Builder ? e.toJSON() : e);
+    }
+    payload.embeds = embeds;
+  }
+  if (hasKey(options, "components")) {
+    const components: any[] = [];
+    for (const c of options.components) {
+      components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    payload.components = components;
+  }
+  if (hasKey(options, "tts")) { payload.tts = options.tts; }
+  if (hasKey(options, "allowedMentions")) {
+    payload.allowed_mentions = options.allowedMentions;
+  }
+  if (hasKey(options, "stickers")) { payload.sticker_ids = options.stickers; }
+  if (hasKey(options, "flags")) { payload.flags = options.flags; }
+  if (hasKey(options, "attachments")) { payload.attachments = options.attachments; }
+  if (hasKey(options, "poll")) {
+    payload.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
+  }
+  return payload;
+}
+
+export fn messageFiles(options: any): any {
+  if (typeof options === "string") { return undefined; }
+  return optional(options, "files", undefined);
+}
+
+// ---- User -----------------------------------------------------------------
+
