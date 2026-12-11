@@ -552,3 +552,32 @@ export const AuditLogEvent = {
 };
 
 // ---- application commands -------------------------------------------------
+export const OAuth2Scopes = {
+  Bot: "bot",
+  ApplicationsCommands: "applications.commands",
+  Identify: "identify",
+  Email: "email",
+  Connections: "connections",
+  Guilds: "guilds",
+  GuildsJoin: "guilds.join",
+  GuildsMembersRead: "guilds.members.read",
+  GroupDMJoins: "gdm.join",
+  MessagesRead: "messages.read",
+  RPC: "rpc",
+  RPCActivitiesWrite: "rpc.activities.write",
+  RPCNotificationsRead: "rpc.notifications.read",
+  RPCVoiceRead: "rpc.voice.read",
+  RPCVoiceWrite: "rpc.voice.write",
+  WebhookIncoming: "webhook.incoming",
+};
+
+// ---- formatting -----------------------------------------------------------
+export const TimestampStyles = {
+  ShortTime: "t",
+  LongTime: "T",
+  ShortDate: "d",
+  LongDate: "D",
+  ShortDateTime: "f",
+  LongDateTime: "F",
+  RelativeTime: "R",
+};
