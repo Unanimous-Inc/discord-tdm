@@ -531,3 +531,11 @@ export fn row(...components: any[]): Row {
   return new Row().add(...components);
 }
 
+export fn button(id: string, label: string, style: number = primary): Button {
+  return new Button().named(id).label(label).style(style);
+}
+
+export fn menu(id: string): Menu {
+  return new Menu(ComponentType.StringSelect).named(id);
+}
+
