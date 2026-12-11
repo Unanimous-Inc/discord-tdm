@@ -373,3 +373,81 @@ export class CommandInteraction extends Interaction {
 
 export class ChatInputCommandInteraction extends CommandInteraction {}
 
+export class ContextMenuCommandInteraction extends CommandInteraction {
+  targetId: string;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.targetId = optional(data.data, "target_id", "");
+  }
+
+  get targetUser(): any {
+    const resolved = this.options.resolved.users;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+
+  get targetMember(): any {
+    const resolved = this.options.resolved.members;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+
+  get targetMessage(): any {
+    const resolved = this.options.resolved.messages;
+    return resolved === undefined ? null : resolved[this.targetId];
+  }
+}
+
+export class AutocompleteInteraction extends Interaction {
+  commandName: string;
+  options: CommandInteractionOptionResolver;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.commandName = data.data.name;
+    this.options = new CommandInteractionOptionResolver(data.data);
+  }
+
+  getFocused(): any { return this.options.getFocused(); }
+
+  respond(choices: any[]): any {
+    const out: any[] = [];
+    for (const c of choices) {
+      if (typeof c === "string") { out.push({ name: c, value: c }); } else { out.push(c); }
+    }
+    this.replied = true;
+    return this.client.createInteractionResponse(this.id, this.token, {
+      type: InteractionResponseType.ApplicationCommandAutocompleteResult,
+      data: { choices: out },
+    });
+  }
+
+  get focused(): any { return this.getFocused(); }
+
+  pick(choices: any[]): any { return this.respond(choices); }
+}
+
+// ---- component interactions ------------------------------------------------
+
+export class MessageComponentInteraction extends Interaction {
+  customId: string;
+  message: any;
+  componentType: number;
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.customId = data.data.custom_id;
+    this.message = optional(data, "message", null);
+    this.componentType = optional(data.data, "component_type", 0);
+  }
+
+  get component(): any {
+    if (this.message === null || this.message === undefined) { return null; }
+    for (const row of this.message.components) {
+      for (const c of row.components) {
+        if (c.custom_id === this.customId) { return c; }
+      }
+    }
+    return null;
+  }
+}
+
