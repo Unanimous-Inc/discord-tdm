@@ -475,3 +475,38 @@ export fn escapeInlineCode(text: string): string {
 }
 
 // Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
+export fn resolveColor(color: any): number {
+  if (String(color) === "Random") { return Math.floor(Math.random() * 16777215); }
+  if (String(color) === "Default") { return 0; }
+  const named: any = Colors;
+  if (hasKey(named, String(color))) { return named[String(color)]; }
+  let text: string = String(color);
+  if (text.startsWith("#")) { text = text.slice(1); }
+  const digits = "0123456789abcdef";
+  let out = 0;
+  for (const ch of text.toLowerCase()) {
+    const v = digits.indexOf(ch);
+    if (v >= 0) { out = out * 16 + v; }
+  }
+  return out;
+}
+
+// Splits "name:id" / "<:name:id>" style emoji into its parts.
+export fn parseEmoji(text: string): any {
+  let t = text;
+  if (t.startsWith("<")) { t = t.slice(1, t.length - 1); }
+  let animated = false;
+  if (t.startsWith("a:")) { animated = true; t = t.slice(2); }
+  else if (t.startsWith(":")) { t = t.slice(1); }
+  const parts = t.split(":");
+  if (parts.length !== 2) { return null; }
+  const id = parts[1];
+  if (id.length < 17 || id.length > 19) { return null; }
+  return {
+    animated: animated,
+    name: parts[0],
+    id: id,
+    toString: (): string =>
+      (animated ? "<a:" : "<:") + parts[0] + ":" + id + ">",
+  };
+}
