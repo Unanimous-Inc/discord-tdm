@@ -483,3 +483,8 @@ export const GuildScheduledEventEntityType = { Stage: 1, Voice: 2, External: 3 }
 
 export const SortOrderType = { LatestActivity: 0, CreationDate: 1 };
 
+export const ForumLayoutType = { NotSet: 0, ListView: 1, GalleryView: 2 };
+
+// ---- stickers, invites, webhooks ------------------------------------------
+export const StickerType = { Standard: 1, Guild: 2 };
+
