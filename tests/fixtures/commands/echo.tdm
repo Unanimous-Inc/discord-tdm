@@ -1,0 +1,5 @@
+import { slash, required, CommandInteraction } from "../../../src/index.tdm";
+
+export const echo = slash("echo", "Says it back")
+  .text("text", "What to say", required)
+  .handles((ctx: CommandInteraction) => ctx.say(ctx.text("text")));
