@@ -1513,3 +1513,55 @@ export class GuildScheduledEvent {
   }
 }
 
+export class StageInstance {
+  client: any;
+  raw: any;
+  id: string;
+  guildId: string;
+  channelId: string;
+  topic: string;
+  privacyLevel: number;
+  discoverableDisabled: boolean;
+  creatorId: string;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.id = data.id;
+    this.guildId = data.guild_id;
+    this.channelId = data.channel_id;
+    this.topic = data.topic;
+    this.privacyLevel = data.privacy_level;
+    this.discoverableDisabled = data.send_start_notification === true;
+    this.creatorId = data.created_by ?? "";
+  }
+
+  edit(options: any): StageInstance {
+    const data = this.client.rest.patch(Routes.stageInstance(this.channelId),
+      { body: options });
+    this.raw = data;
+    this.topic = data.topic;
+    return this;
+  }
+
+  delete(): any {
+    return this.client.rest.delete(Routes.stageInstance(this.channelId));
+  }
+}
+
+export class ThreadMember {
+  id: string;
+  userId: string;
+  joinTimestamp: number;
+  flags: number;
+  member: any;
+
+  constructor(data: any) {
+    this.id = data.id ?? "";
+    this.userId = data.user_id ?? "";
+    this.joinTimestamp = parseTimestamp(data.join_timestamp ?? null);
+    this.flags = data.flags ?? 0;
+    this.member = data.member ?? null;
+  }
+}
+
