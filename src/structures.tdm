@@ -1,0 +1,23 @@
+// structures.tdm - the Discord object model.
+//
+// Every structure wraps a raw API object and a reference to the client.
+// Methods that return a fresh copy of their own class build it normally, and
+// methods that create a different structure return it too.
+
+import { Routes, REST } from "./rest.tdm";
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey } from "./core.tdm";
+import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
+import { ChannelType, MessageFlags } from "./constants.tdm";
+import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
+
+export const CDN: string = "https://cdn.discordapp.com";
+
+export fn cdnAvatar(userId: string, hash: any, size: number = 128): string {
+  if (hash === null || hash === undefined || hash === "") {
+    const index = Math.floor(Number(userId) / 4194304) % 6;
+    return CDN + "/embed/avatars/" + index + ".png";
+  }
+  const ext = hash.startsWith("a_") ? "gif" : "png";
+  return CDN + "/avatars/" + userId + "/" + hash + "." + ext + "?size=" + size;
+}
+
