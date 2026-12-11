@@ -465,3 +465,24 @@ export class StringSelectMenuInteraction extends MessageComponentInteraction {
 export class UserSelectMenuInteraction extends StringSelectMenuInteraction {}
 export class RoleSelectMenuInteraction extends StringSelectMenuInteraction {}
 export class MentionableSelectMenuInteraction extends StringSelectMenuInteraction {}
+export class ChannelSelectMenuInteraction extends StringSelectMenuInteraction {}
+
+export class ModalSubmitInteraction extends Interaction {
+  customId: string;
+  message: any;
+  components: any[];
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.customId = data.data.custom_id;
+    this.message = optional(data, "message", null);
+    this.components = optional(data.data, "components", []);
+  }
+
+  get fields(): ModalSubmitFields { return new ModalSubmitFields(this.components); }
+
+  value(id: string): string { return this.fields.getTextInputValue(id); }
+  values(id: string): string[] { return this.fields.getStringSelectValues(id); }
+  field(id: string): any { return this.fields.getField(id); }
+}
+
