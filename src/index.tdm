@@ -58,3 +58,15 @@ export {
   resolveInteraction, interactionPayload,
 } from "./interactions.tdm";
 
+export {
+  required, skippable, whisper, aloud, primary, secondary, success, danger,
+  link, Builder, CommandDefinition, Arg, SlashCommand, ContextCommand, Embed,
+  Row, Button, Menu, Input, Form, PollBuilder, TextDisplay, Thumbnail, Section,
+  MediaGallery, FileComponent, Separator, Container,
+  slash, userCommand, messageCommand, embed, row, button, menu,
+  userMenu, roleMenu, channelMenu, mentionMenu, form, input, poll, display,
+  thumb, section, gallery, file, separator, container,
+} from "./builders.tdm";
+
+export { Client, Bot, Discord, Commands, CommandRegistry, camelEvent }
+  from "./client.tdm";
