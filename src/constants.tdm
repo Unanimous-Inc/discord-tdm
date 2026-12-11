@@ -87,3 +87,17 @@ export const GatewayIntentBits = {
   DirectMessagePolls: 33554432,
 };
 
+export const Partials = {
+  User: 1,
+  Channel: 2,
+  GuildMember: 4,
+  Message: 8,
+  Reaction: 16,
+  GuildScheduledEvent: 32,
+};
+
+// Bare intent names, so a bot can read
+//   .intends(Guilds, GuildMessages, MessageContent)
+// instead of spelling out GatewayIntentBits for each one.
+export const Guilds = 1;
+export const GuildMembers = 2;
