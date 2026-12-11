@@ -451,3 +451,15 @@ export class MessageComponentInteraction extends Interaction {
   }
 }
 
+export class ButtonInteraction extends MessageComponentInteraction {}
+
+export class StringSelectMenuInteraction extends MessageComponentInteraction {
+  values: string[];
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.values = optional(data.data, "values", []);
+  }
+}
+
+export class UserSelectMenuInteraction extends StringSelectMenuInteraction {}
