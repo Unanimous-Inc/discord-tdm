@@ -249,3 +249,89 @@ export class ContextCommand extends Builder implements CommandDefinition {
 
 // ---- embeds ---------------------------------------------------------------
 
+export class Embed extends Builder {
+  data: any = {};
+
+  constructor(data: any = null) { super(); if (data !== null) { this.data = data; } }
+
+  title(text: string): Embed { this.data.title = text; return this; }
+  about(text: string): Embed { this.data.description = text; return this; }
+  color(color: any): Embed { this.data.color = resolveColor(color); return this; }
+  url(url: string): Embed { this.data.url = url; return this; }
+  image(url: string): Embed { this.data.image = { url: url }; return this; }
+  thumb(url: string): Embed { this.data.thumbnail = { url: url }; return this; }
+  when(timestamp: number = Date.now()): Embed {
+    this.data.timestamp = timestamp;
+    return this;
+  }
+  footer(text: string, iconURL: string = ""): Embed {
+    this.data.footer = { text: text };
+    if (iconURL !== "") { this.data.footer.icon_url = iconURL; }
+    return this;
+  }
+  author(name: string, iconURL: string = "", url: string = ""): Embed {
+    this.data.author = { name: name };
+    if (iconURL !== "") { this.data.author.icon_url = iconURL; }
+    if (url !== "") { this.data.author.url = url; }
+    return this;
+  }
+  field(name: string, value: string, inline: boolean = false): Embed {
+    if (!hasKey(this.data, "fields")) { this.data.fields = []; }
+    this.data.fields.push({ name: name, value: value, inline: inline });
+    return this;
+  }
+  fields(...fields: any[]): Embed {
+    for (const f of fields) {
+      if (f.length !== undefined && f.length === 3) {
+        this.field(f[0], f[1], f[2]);
+      } else {
+        this.field(f.name, f.value, f.inline === true);
+      }
+    }
+    return this;
+  }
+
+  toJSON(): any { return this.data; }
+
+  static from(other: any): Embed {
+    return new Embed(other instanceof Embed ? other.data : other);
+  }
+}
+
+// ---- components -----------------------------------------------------------
+
+export class Row extends Builder {
+  components: any[] = [];
+
+  add(...components: any[]): Row {
+    for (const c of components) {
+      this.components.push(c instanceof Builder ? c.toJSON() : c);
+    }
+    return this;
+  }
+
+  toJSON(): any {
+    return { type: ComponentType.ActionRow, components: this.components };
+  }
+}
+
+export class Button extends Builder {
+  data: any = { type: ComponentType.Button };
+
+  named(id: string): Button { this.data.custom_id = id; return this; }
+  label(text: string): Button { this.data.label = text; return this; }
+  style(style: number): Button { this.data.style = style; return this; }
+  emoji(emoji: any): Button {
+    this.data.emoji = typeof emoji === "string" ? { name: emoji } : emoji;
+    return this;
+  }
+  off(disabled: boolean = true): Button { this.data.disabled = disabled; return this; }
+  to(url: string): Button {
+    this.data.url = url;
+    this.data.style = ButtonStyle.Link;
+    return this;
+  }
+  toJSON(): any { return this.data; }
+}
+
+// One class for every select menu; `kind` decides which.
