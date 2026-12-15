@@ -11,7 +11,11 @@ mode=${1:-quick}
 
 echo "# load before: $(cut -d' ' -f1-3 /proc/loadavg)"
 echo "# cores: $(nproc)nproc, reps per bench: 5 (min and median reported)"
-flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 900 \"$tandem_bin\" run benchmarks/lib.tdm -- $mode"
+program=benchmarks/lib.tdm
+if [ "$mode" = "collectors" ] || [ "$mode" = "dispatch" ]; then
+  program="benchmarks/$mode.tdm"
+fi
+flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 900 \"$tandem_bin\" run $program$([ "$program" = "benchmarks/lib.tdm" ] && echo " -- $mode")"
 rc=$?
 echo "# load after: $(cut -d' ' -f1-3 /proc/loadavg)"
 exit $rc

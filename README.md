@@ -62,6 +62,21 @@ process down with it cannot hide the others.
 `docs/coverage.md` is the matrix of what the README documents against what is
 implemented and what is tested; `tools/coverage-count.sh` prints its totals.
 
+Benchmarks run under a shared lock and print the load average before and after,
+because a number without it is not a measurement on a machine other work also
+uses:
+
+```sh
+./benchmarks/run.sh              # library costs per operation
+./benchmarks/run.sh full         # adds the 100,000-entry collection
+./benchmarks/run.sh collectors   # waiting collectors and interaction dispatch
+./benchmarks/run.sh dispatch     # the dispatcher on its own
+```
+
+Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
+five rounds is the number to read, and a row that moved by less than the load
+difference between two runs is not a result.
+
 ## The syntax
 
 The library reads like a sentence. Small exported words fill in the blanks:
@@ -311,9 +326,27 @@ the life of the process.
 **What a wait costs.** There is no way in Tandem to settle a promise from
 outside the code that made it, so a wait looks for its click every `interval`
 milliseconds instead of being woken by the gateway: one timer per waiting
-collector, and up to `interval` (5 ms by default) of latency on the click. A
-bot with a few confirmations open will never notice; a bot holding thousands
-of waits at once should raise `interval`.
+collector, and up to `interval` (5 ms by default) of latency on the click.
+Measured on a 4-core box at load 7.6 (`./benchmarks/run.sh collectors`, min of
+5 rounds):
+
+| waiting collectors | click latency at `interval: 5` | at `interval: 25` |
+| --- | --- | --- |
+| 10 | 4.1 ms | 24.1 ms |
+| 100 | 3.2 ms | 24.1 ms |
+| 1000 | 4.1 ms | 24.1 ms |
+
+So the latency is the interval and nothing else — the number of waits does not
+change it. What the count does change is how much of the event loop the timers
+take: with 1,000 waits pending, a reference coroutine doing `await delay(1)`
+got through 112–152 of its usual ~175 turns in a 200 ms window at `interval: 5`,
+and all ~175 at `interval: 25`. A few confirmations at once cost nothing; a bot
+that keeps hundreds of pagers open should pass `interval: 25`, which returns
+the event loop to itself for 20 ms of click latency.
+
+Dispatch itself does not pay for waiting collectors: with 1,000 registered, one
+INTERACTION_CREATE frame still costs 5.0 µs (it cost 199.7 µs before the
+per-message index — every frame scanned every collector).
 
 ## An example bot
 

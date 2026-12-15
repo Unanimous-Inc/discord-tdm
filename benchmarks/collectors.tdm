@@ -1,0 +1,185 @@
+// collectors.tdm - what a waiting collector costs, and what an interaction
+// frame costs end to end.
+//
+//   ../tandem/bin/tandem run benchmarks/collectors.tdm
+//
+// Three things, each printed as `bench,<name>,...`:
+//
+//   interaction-dispatch        one INTERACTION_CREATE through _dispatch to a
+//                               whenComponent handler, per frame
+//   collector-scan-<n>          the same frame with n collectors registered but
+//                               none of them matching: the fan-out cost
+//   collector-wake-<n>-<ms>     a click that DOES match, timed from the dispatch
+//                               until the wait hands it back, with n waits
+//                               pending at poll interval <ms>
+//
+// A click that matches ends a wait, so the wake number includes one poll
+// interval: it is the floor a bot feels on every confirmation.
+import { Client } from "../src/client.tdm";
+import { Message } from "../src/structures.tdm";
+import { FakeRest } from "../tests/support/fakes.tdm";
+
+const reps: number = 5;
+
+fn bot(): any {
+  const client: any = new Client(0);
+  client.rest.withTransport(new FakeRest());
+  return client;
+}
+
+fn message(client: any): any {
+  return new Message(client, {
+    id: "1300000000000000001",
+    channel_id: "1400000000000000001",
+    guild_id: "1500000000000000001",
+    content: "pick one",
+    author: { id: "1600000000000000001", username: "bot" },
+  });
+}
+
+fn click(customId: string, userId: string): any {
+  return {
+    id: "18000000000000000" + customId,
+    application_id: "1900000000000000001",
+    token: "t",
+    type: 3,
+    channel_id: "1400000000000000001",
+    guild_id: "1500000000000000001",
+    data: { custom_id: customId, component_type: 2 },
+    message: { id: "1300000000000000001" },
+    user: { id: userId, username: "u" },
+  };
+}
+
+fn line(name: string, iters: number, samples: number[]): void {
+  samples.sort((a: any, b: any) => Number(a) - Number(b));
+  const best: number = samples[0];
+  const mid: number = samples[Math.floor(samples.length / 2)];
+  const us: number = best * 1000 / iters;
+  process.stdout.write("bench," + name + ",iters=" + String(iters) +
+    ",min_us=" + us.toFixed(3) +
+    ",median_us=" + (mid * 1000 / iters).toFixed(3) +
+    ",ops_per_sec=" + String(Math.floor(1000000 / us)) + "\n");
+}
+
+// ---- one interaction frame, through the dispatcher -------------------------
+
+fn dispatchCost(): void {
+  const client = bot();
+  let handled: number = 0;
+  client.whenComponent("go", (interaction: any) => { handled++; });
+  const frame: any = click("go", "1700000000000000001");
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client._dispatch("INTERACTION_CREATE", frame); }
+    samples.push(Date.now() - started);
+  }
+  line("interaction-dispatch", iters, samples);
+  if (handled !== iters * reps) {
+    process.stdout.write("# handler fired " + String(handled) + " times, expected " +
+      String(iters * reps) + "\n");
+  }
+}
+
+// ---- the fan-out: n collectors registered, a frame none of them wants ------
+
+fn scanCost(n: number): void {
+  const client = bot();
+  const msg = message(client);
+  for (let i = 0; i < n; i++) {
+    client.componentCollector({ messageId: "9999999999999", userId: "nobody" + String(i) });
+  }
+  const frame: any = click("go", "1700000000000000001");
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client._dispatch("INTERACTION_CREATE", frame); }
+    samples.push(Date.now() - started);
+  }
+  line("collector-scan-" + String(n), iters, samples);
+}
+
+
+async fn wakeCost(n: number, interval: number, rounds: number): any {
+  const samples: number[] = [];
+  for (let r = 0; r < rounds; r++) {
+    const client = bot();
+    const msg = message(client);
+    const pending: any[] = [];
+    for (let i = 0; i < n - 1; i++) {
+      const other = msg.componentCollector({
+        interval: interval, userId: "someone-" + String(i),
+      });
+      pending.push(other.next(120));
+    }
+    const mine = msg.componentCollector({
+      interval: interval, userId: "1700000000000000001",
+    });
+    const tasks: any[] = [
+      mine.next(120),
+      (async () => {
+        await delay(1);
+        const started: number = Date.now();
+        client._dispatch("INTERACTION_CREATE", click("go", "1700000000000000001"));
+        return started;
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    const got: any = both[0];
+    if (got !== null) { samples.push((Date.now() - both[1]) * 1000); }
+    await Promise.all(pending);
+    client._dropCollector(mine);
+  }
+  samples.sort((a: any, b: any) => Number(a) - Number(b));
+  const best: number = samples.length === 0 ? 0 : samples[0];
+  process.stdout.write("bench,collector-wake-" + String(n) + "-" + String(interval) +
+    ",rounds=" + String(rounds) + ",best_us=" + best.toFixed(1) +
+    ",median_us=" + (samples.length === 0 ? 0 :
+      samples[Math.floor(samples.length / 2)]).toFixed(1) + "\n");
+}
+
+// ---- timer pressure: how much other work a bot's timers still get done -----
+//
+// n waits are in flight for ~200 ms; meanwhile a reference coroutine counts how
+// many `await delay(1)` turns it gets through. Fewer turns means the waits are
+// crowding the event loop. n = 0 is the baseline for the same box, same load.
+
+async fn timerPressure(n: number, interval: number): any {
+  const client = bot();
+  const msg = message(client);
+  const pending: any[] = [];
+  for (let i = 0; i < n; i++) {
+    const c = msg.componentCollector({ interval: interval, userId: "quiet-" + String(i) });
+    pending.push(c.next(200));
+  }
+  let ticks: number = 0;
+  const started: number = Date.now();
+  while (Date.now() - started < 200) {
+    await delay(1);
+    ticks++;
+  }
+  await Promise.all(pending);
+  process.stdout.write("bench,timer-pressure-" + String(n) + "-" + String(interval) +
+    ",window_ms=200,delay1_ticks=" + String(ticks) + "\n");
+}
+
+process.stdout.write("# load before: " + fs.readFile("/proc/loadavg").trim() + "\n");
+dispatchCost();
+scanCost(10);
+scanCost(100);
+scanCost(1000);
+await wakeCost(10, 5, 20);
+await wakeCost(100, 5, 20);
+await wakeCost(1000, 5, 10);
+await wakeCost(10, 25, 20);
+await wakeCost(100, 25, 20);
+await wakeCost(1000, 25, 10);
+await timerPressure(0, 5);
+await timerPressure(10, 5);
+await timerPressure(100, 5);
+await timerPressure(1000, 5);
+await timerPressure(1000, 25);
+process.stdout.write("# load after: " + fs.readFile("/proc/loadavg").trim() + "\n");

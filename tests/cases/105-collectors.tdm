@@ -126,10 +126,7 @@ export async fn run(): void {
 
   await area("queue", async () => {
     const client = wired();
-    const collector = new ComponentCollector(client, {
-      messageId: "1300000000000000001",
-    });
-    client.componentCollectors.push(collector);
+    const collector = client.componentCollector({ messageId: "1300000000000000001" });
 
     client._dispatch("INTERACTION_CREATE", click("arti", "one"));
     client._dispatch("INTERACTION_CREATE", click("arti", "two"));
@@ -181,6 +178,40 @@ export async fn run(): void {
     const got: any = await collector.next(2000);
     check(got !== null, "and it receives the next click on that message");
     client._dropCollector(collector);
+  });
+
+  await area("index", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    // A wait on one message must not be scanned for another message's clicks,
+    // and stopping must leave nothing behind in the index.
+    const mine = msg.componentCollector({ timeout: 2000 });
+    const other = client.componentCollector({ messageId: "9999999999999", timeout: 2000 });
+    eq(client.collectorsByMessage["1300000000000000001"].length, 1,
+      "a collector is filed under its message");
+    eq(client.collectorsByMessage["9999999999999"].length, 1,
+      "another message has its own bucket");
+
+    // A collector that names no message is the only one dispatch still scans.
+    const anywhere = client.componentCollector({ userId: "1700000000000000001", timeout: 2000 });
+    eq(client.collectorsAnyMessage.length, 1, "no message means the scan list");
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    eq(mine.queue.length, 1, "the click reaches the collector on that message");
+    eq(other.queue.length, 0, "and not the one on another message");
+
+    other.stop();
+    eq(client.collectorsByMessage["9999999999999"], undefined,
+      "a stopped collector leaves an empty bucket behind as undefined");
+    eq(client.collectorsByMessage["1300000000000000001"].length, 1,
+      "and the other bucket is untouched");
+    anywhere.stop();
+    eq(client.collectorsAnyMessage.length, 0, "and stopping takes it out of the scan list");
+    mine.stop();
+    eq(client.collectorsByMessage["1300000000000000001"], undefined,
+      "the last collector in a bucket clears it");
+    eq(client.componentCollectors.length, 0, "nothing is left registered");
   });
 
   await area("timeout-null", async () => {
