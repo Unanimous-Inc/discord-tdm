@@ -17,7 +17,7 @@
 // with the rest of the crew; tests/run.sh gives one process per case file
 // without asking this program to fork.
 
-import { finish, passed, failed } from "./support/harness.tdm";
+import { finish, passed, failed, fail, failures } from "./support/harness.tdm";
 import * as core from "./cases/010-core.tdm";
 import * as permissions from "./cases/020-permissions.tdm";
 import * as builders from "./cases/030-builders.tdm";
@@ -28,6 +28,7 @@ import * as rest from "./cases/070-rest.tdm";
 import * as namespace from "./cases/080-namespace.tdm";
 import * as transport from "./cases/090-transport.tdm";
 import * as gateway from "./cases/095-gateway.tdm";
+import * as example from "./cases/100-example.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -40,6 +41,7 @@ const names: string[] = [
   "tests/cases/080-namespace.tdm",
   "tests/cases/090-transport.tdm",
   "tests/cases/095-gateway.tdm",
+  "tests/cases/100-example.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -53,6 +55,7 @@ const runners: (() => any)[] = [
   namespace.run,
   transport.run,
   gateway.run,
+  example.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
@@ -71,9 +74,9 @@ for (let i = 0; i < names.length; i++) {
   try {
     await runners[i]();
   } catch (e) {
-    // An uncatchable runtime error would have taken the process with it; this
-    // catches the ordinary throws an area can still let through.
-    println("  FAIL " + names[i] + " threw " + String(e));
+    // A runtime type error is not catchable in Tandem, so it stops the file
+    // halfway; count it, and the exit code tells the runner.
+    fail(names[i] + " threw " + String(e));
   }
   println("  file pass=" + String(passed - before) +
     " fail=" + String(failed - beforeFail));
@@ -82,6 +85,11 @@ for (let i = 0; i < names.length; i++) {
 if (chosen === 0) {
   println("no case file named " + only);
   process.exit(2);
+}
+
+if (failed > 0) {
+  println("");
+  for (const line of failures) { println("  FAIL " + line); }
 }
 
 finish();

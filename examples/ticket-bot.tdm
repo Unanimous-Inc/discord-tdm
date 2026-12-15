@@ -1,0 +1,118 @@
+// ticket-bot.tdm - a complete, small bot: subcommands, a button, a select
+// menu, a modal, a poll and two shards. It is also the acceptance test for
+// the library: tests/cases/100-example.tdm drives every handler in it through
+// the fake transports, so the example cannot rot.
+//
+//   DISCORD_TOKEN=... ../tandem/bin/tandem run examples/ticket-bot.tdm
+//
+// Without a token it builds the bot and exits, which is what the test does.
+
+import {
+  Discord, Guilds, GuildMessages, MessageContent, required, whisper, danger,
+  success, secondary, slash, button, row, menu, form, input, poll, display,
+  separator, container, CommandInteraction, ButtonInteraction,
+  StringSelectMenuInteraction, ModalSubmitInteraction,
+} from "../src/index.tdm";
+
+const priorities = ["low", "normal", "high"];
+
+fn notice(text: string): any {
+  return container(
+    display("**Support**"),
+    separator(),
+    display(text),
+  );
+}
+
+// Builds the bot without connecting, so a test can replace its transports.
+export fn build(): Discord {
+  const bot: Discord = new Discord.Bot()
+    .intends(Guilds, GuildMessages, MessageContent)
+    .split(2)
+    .coroutines()
+    .whenReady(() => println("online as", bot.user.info.username))
+    .whenShardReady((shard: any) => println("shard", shard.id, "is ready"))
+    .hearsWith("!say", (message: any, rest: string) => message.reply(rest));
+
+  bot.slash(
+    slash("ticket", "Support tickets")
+      .sub("open", "Open a ticket", (s) => {
+        s.text("subject", "What is wrong", required);
+        s.choices("bug", "billing", "other");
+      })
+      .sub("close", "Close a ticket", (s) => {
+        s.whole("number", "Which ticket");
+      })
+      .handles((ctx: CommandInteraction) => {
+        if (ctx.sub() === "open") {
+          const subject = ctx.text("subject");
+          ctx.reply({
+            components: [
+              row(
+                button("ticket:close", "Close", danger),
+                button("ticket:watching", "Watch", secondary),
+              ),
+            ],
+            content: "Ticket opened: " + String(subject),
+          });
+          return;
+        }
+        ctx.form(form("ticket:reason", "Why are you closing this?")
+          .input(input("reason", "Reason").limits(3, 200)));
+      }),
+  );
+
+  bot.slash(
+    slash("priority", "Choose a priority")
+      .handles((ctx: CommandInteraction) => {
+        ctx.reply({
+          content: "How urgent is it?",
+          components: [row(menu("ticket:priority")
+            .placeholder("Pick one")
+            .option(priorities[0])
+            .option(priorities[1])
+            .option(priorities[2]))],
+        });
+      }),
+  );
+
+  bot.slash(
+    slash("poll", "Ask the server")
+      .text("question", "What to ask", required)
+      .handles((ctx: CommandInteraction) => {
+        ctx.reply({ poll: poll(String(ctx.text("question")))
+          .answer("Yes").answer("No").lasting(24) });
+      }),
+  );
+
+  bot.slash(
+    slash("whisper", "Only you can see this")
+      .handles((ctx: CommandInteraction) => ctx.say("just for you", whisper)),
+  );
+
+  // A button opens the modal, a prefix handler covers ticket:watching, and a
+  // select menu answers with an update to the message it sits on.
+  bot.whenButton("ticket:close", (ctx: ButtonInteraction) => {
+    ctx.form(form("ticket:reason", "Why are you closing this?")
+      .input(input("reason", "Reason").limits(3, 200)));
+  });
+  bot.whenComponentStarts("ticket:", (ctx: any) => {
+    ctx.update({ content: "You are watching this ticket", components: [] });
+  });
+  bot.whenMenu("ticket:priority", (ctx: StringSelectMenuInteraction) => {
+    ctx.update({ content: "Priority set to " + ctx.values[0], components: [] });
+  });
+  bot.whenForm("ticket:reason", (ctx: ModalSubmitInteraction) => {
+    ctx.reply({ content: "Closed: " + ctx.value("reason") });
+  });
+
+  return bot;
+}
+
+const token: string = os.getenv("DISCORD_TOKEN") ?? "";
+if (token !== "") {
+  const bot: Discord = build();
+  os.onSignal(os.SIGINT, () => bot.stop());
+  os.onSignal(os.SIGTERM, () => bot.stop());
+  await bot.hook(token);
+}
