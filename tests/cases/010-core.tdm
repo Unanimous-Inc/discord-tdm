@@ -233,6 +233,71 @@ export async fn run(): void {
     eq(optional({ a: null }, "a", 9), 9, "optional treats null as absent");
   });
 
+  await area("collection-delete", () => {
+    const c = new Collection();
+    for (let i = 0; i < 100; i++) { c.set("k" + String(i), i); }
+    eq(c.size, 100, "a hundred entries");
+    eq(c.delete("k50"), true, "delete answers true for a key it had");
+    eq(c.delete("k50"), false, "and false the second time");
+    eq(c.size, 99, "size counts what is left");
+    eq(c.has("k50"), false, "the key is gone");
+    eq(c.keys().length, 99, "keys() has no hole in it");
+    eq(c.keys().indexOf("k50"), -1, "and does not name the deleted key");
+    eq(c.first(), 0, "first is still the first entry");
+    eq(c.last(), 99, "last is still the last entry");
+    eq(c.find((v: any) => Number(v) === 50), undefined, "find does not see it");
+    eq(c.filter((v: any) => Number(v) >= 99).size, 1,
+      "filter over a collection with deleted keys");
+    let seen: number = 0;
+    c.forEach(() => { seen++; });
+    eq(seen, 99, "forEach visits only live entries");
+    eq(c.toJSON()["k50"], undefined, "toJSON has no deleted key");
+    eq(Object.keys(c.toJSON()).length, 99, "and no hole either");
+
+    // Setting a deleted key again puts it back at the end, as a fresh insert.
+    c.set("k50", 50);
+    eq(c.size, 100, "the key is back");
+    eq(c.last(), 50, "at the end of the order, not in its old slot");
+
+    // Enough deletes to force a compaction, then the collection still behaves.
+    for (let i = 0; i < 80; i++) {
+      if (i === 50) { continue; }
+      c.delete("k" + String(i));
+    }
+    eq(c.size, 21, "size after a compaction");
+    eq(c.keys().length, 21, "keys after a compaction");
+    eq(c.first(), 80, "the surviving entries keep their order");
+    eq(c.get("k50"), 50, "a re-inserted key survives the compaction");
+    eq(c.at(0), 80, "at(0) after a compaction");
+    eq(c.last(), 50, "the re-inserted key is still last");
+    eq(c.random() !== undefined, true, "random still returns something");
+  });
+
+  await area("collection-empty-key", () => {
+    // "" is an ordinary key: size, has, keys and toJSON all have to agree
+    // about it. It used to be the tombstone marker, which made an entry that
+    // existed and could not be seen.
+    const c = new Collection();
+    c.set("", "empty");
+    eq(c.size, 1, "size counts the empty key");
+    eq(c.has(""), true, "has finds it");
+    eq(c.get(""), "empty", "get reads it");
+    eq(c.keys(), [""], "keys names it");
+    eq(c.values(), ["empty"], "values has its value");
+    eq(c.toJSON(), { "": "empty" }, "toJSON carries it");
+    eq(c.first(), "empty", "first is it");
+    let seen: number = 0;
+    c.forEach(() => { seen++; });
+    eq(seen, 1, "forEach visits it");
+
+    c.set("a", 1);
+    eq(c.size, 2, "the empty key sits beside another");
+    eq(c.keys(), ["", "a"], "in insertion order");
+    eq(c.delete(""), true, "the empty key can be deleted");
+    eq(c.size, 1, "and size follows");
+    eq(c.keys(), ["a"], "keys follows");
+  });
+
   await area("collection-keys", () => {
     // "__proto__" is a normal own key in Tandem, so a plain object can back a
     // collection without a prefix. If the runtime ever adopts JavaScript's

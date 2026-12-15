@@ -210,6 +210,24 @@ export fn main(): void {
     });
   }
 
+  // Deleting: a member leaving a guild, a message being purged, a TTL sweep.
+  // Removing one key used to rebuild the whole order array, so a delete from a
+  // 10,000-entry cache cost a 10,000-element scan.
+  {
+    const ids: string[] = [];
+    for (let i = 0; i < 10000; i++) { ids.push("id" + String(i)); }
+    const bag = new Collection();
+    for (const id of ids) { bag.set(id, id); }
+    let removed = 0;
+    measure("collection-delete-10000", 200, () => {
+      for (let i = 0; i < 200; i++) {
+        if (bag.delete("id" + String(i))) { removed++; }
+        bag.set("id" + String(i), i);
+      }
+    });
+    process.stdout.write("deletes_removed," + String(removed) + "\n");
+  }
+
   const perms = new PermissionsBitField(
     PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages);
   let allowed = 0;
