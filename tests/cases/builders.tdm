@@ -1,0 +1,243 @@
+// builders: the declarative vocabulary - slash commands, embeds, components,
+// forms and polls.
+
+import {
+  slash, embed, row, button, menu, userMenu, roleMenu, channelMenu, mentionMenu,
+  form, input, poll, display, section, container, separator, thumb, gallery,
+  file, primary, secondary, success, danger, link, required, skippable,
+  whisper, aloud, Builder, Embed, Row, Button, Menu, Arg,
+} from "../../src/builders.tdm";
+import { ApplicationCommandOptionType, ComponentType, ButtonStyle, TextInputStyle }
+  from "../../src/constants.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("builders");
+
+same("required is true", required, true);
+same("skippable is false", skippable, false);
+same("whisper is true", whisper, true);
+same("aloud is false", aloud, false);
+same("success is a button style", success, ButtonStyle.Success);
+same("link is a button style", link, ButtonStyle.Link);
+
+// ---- argument kinds
+const kinds = slash("kinds", "Every argument kind")
+  .text("t", "text", required)
+  .whole("w", "integer")
+  .number("n", "float")
+  .flag("f", "boolean")
+  .user("u", "user")
+  .channel("c", "channel")
+  .role("r", "role")
+  .mention("m", "mentionable")
+  .file("a", "attachment");
+const kindJson = kinds.toJSON();
+same("every kind is one option", kindJson.options.length, 9);
+same("string is 3", kindJson.options[0].type, ApplicationCommandOptionType.String);
+same("integer is 4", kindJson.options[1].type, ApplicationCommandOptionType.Integer);
+same("number is 10", kindJson.options[2].type, ApplicationCommandOptionType.Number);
+same("boolean is 5", kindJson.options[3].type, ApplicationCommandOptionType.Boolean);
+same("user is 6", kindJson.options[4].type, ApplicationCommandOptionType.User);
+same("channel is 7", kindJson.options[5].type, ApplicationCommandOptionType.Channel);
+same("role is 8", kindJson.options[6].type, ApplicationCommandOptionType.Role);
+same("mentionable is 9", kindJson.options[7].type, ApplicationCommandOptionType.Mentionable);
+same("attachment is 11", kindJson.options[8].type, ApplicationCommandOptionType.Attachment);
+same("required marks the argument", kindJson.options[0].required, true);
+same("optional arguments are not required", kindJson.options[1].required, false);
+same("a name and a description travel", kindJson.options[0].name + "/" + kindJson.options[0].description,
+  "t/text");
+
+// ---- shapes of the last argument
+const shaped = slash("shaped", "Shaped arguments")
+  .text("what", "Which", required)
+  .choices("json", "text")
+  .whole("count", "How many")
+  .range(1, 10)
+  .text("note", "A note")
+  .lengths(1, 200)
+  .text("tag", "A tag")
+  .auto()
+  .channel("where", "Where")
+  .channels(0, 5);
+const shapedJson = shaped.toJSON();
+same("choices land on the shaped argument", shapedJson.options[0].choices.length, 2);
+same("a choice has a name", shapedJson.options[0].choices[0].name, "json");
+same("a string choice uses itself as the value", shapedJson.options[0].choices[0].value, "json");
+same("range sets min_value", shapedJson.options[1].min_value, 1);
+same("range sets max_value", shapedJson.options[1].max_value, 10);
+same("lengths sets min_length", shapedJson.options[2].min_length, 1);
+same("lengths sets max_length", shapedJson.options[2].max_length, 200);
+same("auto sets autocomplete", shapedJson.options[3].autocomplete, true);
+same("channels sets channel_types", shapedJson.options[4].channel_types.join(","), "0,5");
+
+const valued = slash("valued", "Choice values").text("mode", "Pick").choices(
+  { name: "Fast", value: "fast" }, { name: "Slow", value: "slow" });
+same("an object choice keeps its value", valued.toJSON().options[0].choices[1].value, "slow");
+
+// ---- command-level flags
+const flagged = slash("flagged", "Flags")
+  .only(32)
+  .dm(false)
+  .nsfw()
+  .contexts(0, 1)
+  .installs(0)
+  .handles((ctx: any) => {});
+const flagJson = flagged.toJSON();
+same("only sets default_member_permissions", flagJson.default_member_permissions, "32");
+same("dm(false) sets dm_permission", flagJson.dm_permission, false);
+same("nsfw sets nsfw", flagJson.nsfw, true);
+same("contexts travel", flagJson.contexts.join(","), "0,1");
+same("installs travel as integration_types", flagJson.integration_types.join(","), "0");
+check("a bare command has no options key", !("options" in slash("x", "y").toJSON()));
+check("a bare command has no permissions key",
+  !("default_member_permissions" in slash("x", "y").toJSON()));
+
+// ---- subcommands and groups
+const nested = slash("admin", "Admin tools").sub("ban", "Ban a member", (s) => {
+  s.user("target", "Who", required);
+  s.text("reason", "Why");
+}).group("config", "Settings", (g) => {
+  g.sub("get", "Read a setting", (s) => s.text("key", "Which"));
+});
+const nestedJson = nested.toJSON();
+same("two top-level options", nestedJson.options.length, 2);
+same("a subcommand is type 1", nestedJson.options[0].type, ApplicationCommandOptionType.Subcommand);
+same("subcommand arguments nest", nestedJson.options[0].options.length, 2);
+same("a nested user argument keeps its type", nestedJson.options[0].options[0].type, 6);
+same("a group is type 2", nestedJson.options[1].type, ApplicationCommandOptionType.SubcommandGroup);
+same("a group holds subcommands", nestedJson.options[1].options[0].type, 1);
+same("a group's subcommand holds arguments", nestedJson.options[1].options[0].options[0].name, "key");
+
+// An argument after a subcommand belongs to the command, not the subcommand.
+const after = slash("mix", "Mixed").sub("one", "First", (s) => s.text("a", "A"))
+  .text("top", "Top level");
+same("an argument after .sub goes to the command", after.toJSON().options[1].name, "top");
+
+// ---- handler
+let heard = "";
+const handled = slash("hi", "Hi").handles((ctx: any) => { heard = ctx; });
+same("handles stores the handler as `handler`", handled.handler("x"), undefined);
+same("the handler receives the context", heard, "x");
+
+// ---- embeds
+const card = embed()
+  .title("Status").about("All systems go").color("Blurple")
+  .url("https://example.com").image("https://example.com/a.png")
+  .thumb("https://example.com/t.png")
+  .author("arti", "https://example.com/i.png", "https://example.com")
+  .footer("discord.tdm", "https://example.com/f.png")
+  .field("uptime", "42s", true)
+  .when(1577836800000);
+const cardJson = card.toJSON();
+same("embed title", cardJson.title, "Status");
+same("embed description", cardJson.description, "All systems go");
+same("embed colour resolves a name", cardJson.color, 0x5865F2);
+same("embed url", cardJson.url, "https://example.com");
+same("embed image", cardJson.image.url, "https://example.com/a.png");
+same("embed thumbnail", cardJson.thumbnail.url, "https://example.com/t.png");
+same("embed author", cardJson.author.name, "arti");
+same("embed author icon", cardJson.author.icon_url, "https://example.com/i.png");
+same("embed footer", cardJson.footer.text, "discord.tdm");
+same("embed footer icon", cardJson.footer.icon_url, "https://example.com/f.png");
+same("embed timestamp", cardJson.timestamp, 1577836800000);
+same("embed field name", cardJson.fields[0].name, "uptime");
+same("embed field inline", cardJson.fields[0].inline, true);
+same("two-argument field is not inline", embed().field("a", "b").toJSON().fields[0].inline, false);
+
+const many = embed().fields(["a", "b"], ["c", "d", true], { name: "e", value: "f", inline: true });
+same("fields() takes tuples and objects", many.toJSON().fields.length, 3);
+same("fields() keeps the inline flag", many.toJSON().fields[1].inline, true);
+same("fields() keeps an object's inline flag", many.toJSON().fields[2].inline, true);
+same("Embed.from wraps a plain object", Embed.from({ title: "t" }).toJSON().title, "t");
+const copied = embed().title("a");
+same("Embed.from copies an embed", Embed.from(copied).toJSON().title, "a");
+
+// ---- components
+const rj = row(button("x", "X", 1)).toJSON();
+same("a row is type 1", rj.type, ComponentType.ActionRow);
+same("a row holds its components", rj.components.length, 1);
+same("a button carries its custom id", rj.components[0].custom_id, "x");
+same("a button carries its label", rj.components[0].label, "X");
+same("a button carries its style", rj.components[0].style, 1);
+
+const linkButton = button("docs", "Docs", link).to("https://example.com");
+same("to() sets the url", linkButton.toJSON().url, "https://example.com");
+same("to() forces the link style", linkButton.toJSON().style, ButtonStyle.Link);
+same("a button can be disabled", button("a", "A").off().toJSON().disabled, true);
+same("an emoji string is a named emoji", button("a", "A").emoji("*").toJSON().emoji.name, "*");
+same("an emoji object is kept", button("a", "A").emoji({ id: "1", name: "x" }).toJSON().emoji.id, "1");
+
+const menuJson = menu("pick").placeholder("Choose").option("One", "1", "The first")
+  .option("Two").range(1, 2).off(true).toJSON();
+same("a string select is type 3", menuJson.type, ComponentType.StringSelect);
+same("a select carries a placeholder", menuJson.placeholder, "Choose");
+same("a select carries options", menuJson.options.length, 2);
+same("an option keeps its value", menuJson.options[0].value, "1");
+same("an option keeps its description", menuJson.options[0].description, "The first");
+same("an option without a value uses its label", menuJson.options[1].value, "Two");
+same("range sets min_values", menuJson.min_values, 1);
+same("range sets max_values", menuJson.max_values, 2);
+same("a select can be disabled", menuJson.disabled, true);
+same("userMenu is type 5", userMenu("u").toJSON().type, ComponentType.UserSelect);
+same("roleMenu is type 6", roleMenu("r").toJSON().type, ComponentType.RoleSelect);
+same("mentionMenu is type 7", mentionMenu("m").toJSON().type, ComponentType.MentionableSelect);
+const whereMenu = channelMenu("w").channels(0, 2);
+same("channelMenu is type 8", whereMenu.toJSON().type, ComponentType.ChannelSelect);
+same("a channel menu carries channel_types", whereMenu.toJSON().channel_types.join(","), "0,2");
+
+// ---- forms
+const modal = form("rename", "Rename")
+  .input(input("name", "New name").placeholder("...").limits(1, 32).needed());
+const modalJson = modal.toJSON();
+same("a form carries its custom id", modalJson.custom_id, "rename");
+same("a form carries its title", modalJson.title, "Rename");
+same("a form wraps an input in a row", modalJson.components[0].type, ComponentType.ActionRow);
+same("a text input is type 4", modalJson.components[0].components[0].type, ComponentType.TextInput);
+same("an input keeps its placeholder", modalJson.components[0].components[0].placeholder, "...");
+same("an input keeps its limits", modalJson.components[0].components[0].max_length, 32);
+same("an input can be required", modalJson.components[0].components[0].required, true);
+same("long() selects the paragraph style", input("a", "A").long().toJSON().style,
+  TextInputStyle.Paragraph);
+same("short is the default style", input("a", "A").toJSON().style, undefined);
+same("an input can carry a value", input("a", "A").value("v").toJSON().value, "v");
+
+// ---- Components V2
+const view = container(display("Status"), separator(), section("All good").accessory(thumb("https://x/i.png")),
+  gallery().item("https://x/a.png", "A"), file("https://x/f.txt")).color("Green");
+const viewJson = view.toJSON();
+same("a container is type 17", viewJson.type, ComponentType.Container);
+same("a container holds its children", viewJson.components.length, 5);
+same("a text display is type 10", viewJson.components[0].type, ComponentType.TextDisplay);
+same("a text display carries content", viewJson.components[0].content, "Status");
+same("a separator is type 14", viewJson.components[1].type, ComponentType.Separator);
+same("separator() draws a divider", viewJson.components[1].divider, true);
+same("a section is type 9", viewJson.components[2].type, ComponentType.Section);
+same("a section's text is a text display", viewJson.components[2].components[0].type, 10);
+same("a section accessory is kept", viewJson.components[2].accessory.type, ComponentType.Thumbnail);
+same("a gallery is type 12", viewJson.components[3].type, ComponentType.MediaGallery);
+same("a gallery item carries its media", viewJson.components[3].items[0].media.url, "https://x/a.png");
+same("a gallery item can be described", viewJson.components[3].items[0].description, "A");
+same("a file component is type 13", viewJson.components[4].type, ComponentType.File);
+same("a container can be coloured", viewJson.accent_color, 0x57F287);
+same("section('a') builds text", section("a", "b").toJSON().components.length, 2);
+same("separator spacing can be set", separator().spaced(false, 2).toJSON().spacing, 2);
+
+// ---- polls
+const pollJson = poll("Best?").answer("A").answer("B", "🍎").lasting(24).multi().toJSON();
+same("a poll carries its question", pollJson.question.text, "Best?");
+same("a poll carries its answers", pollJson.answers.length, 2);
+same("an answer carries its text", pollJson.answers[0].poll_media.text, "A");
+same("an answer can carry an emoji", pollJson.answers[1].poll_media.emoji.name, "🍎");
+same("a poll carries its duration", pollJson.duration, 24);
+same("a poll can be multiselect", pollJson.allow_multiselect, true);
+
+// ---- instanceof, which every payload builder leans on
+check("a slash command is a Builder", slash("a", "b") instanceof Builder);
+check("an embed is a Builder", embed() instanceof Builder);
+check("a row is a Builder", row() instanceof Builder);
+check("a button is a Builder", button("a", "A") instanceof Builder);
+check("a menu is a Builder", menu("m") instanceof Builder);
+check("an argument is a Builder", new Arg(3) instanceof Builder);
+check("a plain object is not a Builder", !({} instanceof Builder));
+
+finish();

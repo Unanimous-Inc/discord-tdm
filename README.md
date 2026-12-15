@@ -38,6 +38,8 @@ register in one guild while developing (updates appear instantly).
 ```sh
 ../tandem/bin/tandem run src/main.tdm
 ../tandem/bin/tandem run tests/smoke.tdm   # offline test, no token needed
+tests/run.sh                               # the same checks, one process per area
+tests/run.sh collection                    # just the areas whose name matches
 ```
 
 ## The syntax
@@ -114,7 +116,8 @@ export const ping = slash("ping", "Replies with pong")
   .handles((ctx: CommandInteraction) => ctx.say("pong"));
 ```
 
-Tandem has no dynamic `import()`, so the folder is indexed at build time:
+The folder is indexed at build time, so the compiler sees every command file
+as a static import:
 
 ```sh
 tools/commands-index.sh commands commands/all.tdm ../index.tdm
@@ -134,7 +137,8 @@ The registry itself is the library feature: `Commands.add(...)`,
 
 ### Sharding
 
-In-process: one gateway connection per shard, sharing the caches.
+One gateway connection per shard. The default is one OS process per shard;
+`bot.coroutines()` keeps them in one event loop, sharing the caches.
 
 ```tandem
 const bot: Discord = new Discord.Bot()
@@ -242,12 +246,22 @@ bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
 | `src/index.tdm` | Public re-exports |
 
+## Tests
+
+`tests/cases/` holds one offline file per area - collection, bits, builders,
+structures, interactions, REST routes, sharding, client routing - each a
+Tandem program that prints its own pass/fail counts and sets a failing exit
+status. `tests/run.sh` builds and runs each one in its own process (rebuilding
+only what changed), `tests/smoke.tdm` runs all of them in one process, and
+[`docs/coverage.md`](docs/coverage.md) records what is documented,
+implemented and tested. No test needs a token or a network.
+
 ## Known gaps
 
 - Voice is excluded.
-- Sharding is in-process (`Shards` runs N gateway connections in one event
-  loop). Cross-process sharding is now possible with the `os` module but is
-  not implemented.
+- Sharding runs one OS process per shard by default (`bot.processes()`, with
+  `.split(n)` or `.split(auto)`); `bot.coroutines()` runs them as coroutines in
+  one event loop instead. Cross-machine sharding is not implemented.
 - Collectors (`awaitMessageComponent`, reaction/message collectors).
 - discord.js Manager classes are replaced by direct methods on structures.
 - Long-tail structures still missing: monetization/SKUs, entitlements,
@@ -258,4 +272,5 @@ bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 
 ## Compiler limits worked around
 
-- No bitwise operators yet: masks use arithmetic helpers in `core.tdm`.
+- Bitwise operators are 32-bit, and Discord's permission bits run to 2^50, so
+  masks use the arithmetic helpers in `core.tdm`.

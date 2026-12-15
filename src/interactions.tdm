@@ -47,7 +47,7 @@ export class Interaction {
   type: number;
   channelId: string;
   guildId: string;
-  user: User;
+  user: User | null;
   member: GuildMember | null;
   replied: boolean = false;
   deferred: boolean = false;
@@ -64,9 +64,10 @@ export class Interaction {
     this.guildId = optional(data, "guild_id", "");
     this.member = !hasKey(data, "member") || this.guildId === ""
       ? null : new GuildMember(client, this.guildId, data.member);
+    // PING and other non-user interactions carry neither a user nor a member.
     this.user = hasKey(data, "user")
       ? new User(client, data.user)
-      : this.member.user;
+      : (this.member === null ? null : this.member.user);
   }
 
   get createdTimestamp(): number { return Math.floor(Number(this.id) / 4194304) + 1420070400000; }
@@ -198,7 +199,7 @@ export class Interaction {
 
   // ---- the short words ----------------------------------------------------
 
-  get from(): User { return this.user; }
+  get from(): any { return this.user; }
   get where(): any { return this.channel; }
   get server(): any { return this.guild; }
 
@@ -316,6 +317,9 @@ export class CommandInteractionOptionResolver {
   getSubcommand(): string | null {
     for (const o of this.options) {
       if (o.type === 1) { return o.name; }
+      if (o.type === 2 && hasKey(o, "options")) {
+        for (const inner of o.options) { if (inner.type === 1) { return inner.name; } }
+      }
     }
     return null;
   }

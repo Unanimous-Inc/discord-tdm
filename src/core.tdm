@@ -184,6 +184,7 @@ export class Collection {
   at(index: number): any {
     const values = this.values();
     const i = index < 0 ? values.length + index : index;
+    if (i < 0 || i >= values.length) { return undefined; }
     return values[i];
   }
 
@@ -476,6 +477,7 @@ export fn escapeInlineCode(text: string): string {
 
 // Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
 export fn resolveColor(color: any): number {
+  if (typeof color === "number") { return color; }
   if (String(color) === "Random") { return Math.floor(Math.random() * 16777215); }
   if (String(color) === "Default") { return 0; }
   const named: any = Colors;
@@ -502,11 +504,7 @@ export fn parseEmoji(text: string): any {
   if (parts.length !== 2) { return null; }
   const id = parts[1];
   if (id.length < 17 || id.length > 19) { return null; }
-  return {
-    animated: animated,
-    name: parts[0],
-    id: id,
-    toString: (): string =>
-      (animated ? "<a:" : "<:") + parts[0] + ":" + id + ">",
-  };
+  // The parts, not an Emoji: core.tdm cannot see structures.tdm. Wrap it in
+  // `new Emoji(parsed)` when a string form is wanted.
+  return { animated: animated, name: parts[0], id: id };
 }

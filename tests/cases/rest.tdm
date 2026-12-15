@@ -1,0 +1,118 @@
+// rest: the route table and the client's own setup.
+//
+// The request itself (method, path, body, auth header) is pinned through the
+// fake transport in tests/cases/transport.tdm; this file covers the routes and
+// the client object they are built on.
+
+import { Routes, REST } from "../../src/rest.tdm";
+import { DiscordAPIError, HTTPError, RateLimitError } from "../../src/core.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("rest");
+
+same("application", Routes.application("1"), "/applications/1");
+same("applicationCommands", Routes.applicationCommands("1"), "/applications/1/commands");
+same("applicationCommand", Routes.applicationCommand("1", "2"), "/applications/1/commands/2");
+same("applicationGuildCommands", Routes.applicationGuildCommands("1", "2"),
+  "/applications/1/guilds/2/commands");
+same("applicationGuildCommand", Routes.applicationGuildCommand("1", "2", "3"),
+  "/applications/1/guilds/2/commands/3");
+same("channel", Routes.channel("1"), "/channels/1");
+same("channelMessages", Routes.channelMessages("1"), "/channels/1/messages");
+same("channelMessage", Routes.channelMessage("1", "2"), "/channels/1/messages/2");
+same("channelMessageCrosspost", Routes.channelMessageCrosspost("1", "2"),
+  "/channels/1/messages/2/crosspost");
+same("reactions", Routes.channelMessageReactions("1", "2", "x"), "/channels/1/messages/2/reactions/x");
+same("a reaction by user", Routes.channelMessageReaction("1", "2", "x", "3"),
+  "/channels/1/messages/2/reactions/x/3");
+same("pins", Routes.channelPins("1"), "/channels/1/pins");
+same("pin", Routes.channelPin("1", "2"), "/channels/1/pins/2");
+same("typing", Routes.channelTyping("1"), "/channels/1/typing");
+same("threads", Routes.channelThreads("1"), "/channels/1/threads");
+same("thread members", Routes.channelThreadMembers("1"), "/channels/1/thread-members");
+same("thread member", Routes.channelThreadMember("1", "2"), "/channels/1/thread-members/2");
+same("channel webhooks", Routes.channelWebhooks("1"), "/channels/1/webhooks");
+same("channel invites", Routes.channelInvites("1"), "/channels/1/invites");
+same("guild", Routes.guild("1"), "/guilds/1");
+same("guild channels", Routes.guildChannels("1"), "/guilds/1/channels");
+same("guild members", Routes.guildMembers("1"), "/guilds/1/members");
+same("guild member", Routes.guildMember("1", "2"), "/guilds/1/members/2");
+same("guild member role", Routes.guildMemberRole("1", "2", "3"), "/guilds/1/members/2/roles/3");
+same("guild roles", Routes.guildRoles("1"), "/guilds/1/roles");
+same("guild role", Routes.guildRole("1", "2"), "/guilds/1/roles/2");
+same("guild bans", Routes.guildBans("1"), "/guilds/1/bans");
+same("guild ban", Routes.guildBan("1", "2"), "/guilds/1/bans/2");
+same("guild emojis", Routes.guildEmojis("1"), "/guilds/1/emojis");
+same("guild stickers", Routes.guildStickers("1"), "/guilds/1/stickers");
+same("guild invites", Routes.guildInvites("1"), "/guilds/1/invites");
+same("guild webhooks", Routes.guildWebhooks("1"), "/guilds/1/webhooks");
+same("scheduled events", Routes.guildScheduledEvents("1"), "/guilds/1/scheduled-events");
+same("scheduled event", Routes.guildScheduledEvent("1", "2"), "/guilds/1/scheduled-events/2");
+same("scheduled event users", Routes.guildScheduledEventUsers("1", "2"),
+  "/guilds/1/scheduled-events/2/users");
+same("auto moderation rules", Routes.guildAutoModerationRules("1"),
+  "/guilds/1/auto-moderation/rules");
+same("auto moderation rule", Routes.guildAutoModerationRule("1", "2"),
+  "/guilds/1/auto-moderation/rules/2");
+same("audit logs", Routes.guildAuditLogs("1"), "/guilds/1/audit-logs");
+same("vanity", Routes.guildVanityURL("1"), "/guilds/1/vanity-url");
+same("welcome screen", Routes.guildWelcomeScreen("1"), "/guilds/1/welcome-screen");
+same("onboarding", Routes.guildOnboarding("1"), "/guilds/1/onboarding");
+same("preview", Routes.guildPreview("1"), "/guilds/1/preview");
+same("templates", Routes.guildTemplates("1"), "/guilds/1/templates");
+same("prune", Routes.guildPrune("1"), "/guilds/1/prune");
+same("invite", Routes.invite("abc"), "/invites/abc");
+same("template", Routes.template("abc"), "/guilds/templates/abc");
+same("user", Routes.user("1"), "/users/1");
+same("user channels", Routes.userChannel("1"), "/users/1/channels");
+same("user connections", Routes.userConnections(), "/users/@me/connections");
+same("user guilds", Routes.userGuilds(), "/users/@me/guilds");
+same("user dm", Routes.userDM(), "/users/@me/channels");
+same("users me", Routes.usersMe(), "/users/@me");
+same("applications me", Routes.applicationsMe(), "/applications/@me");
+same("a webhook without a token", Routes.webhook("1"), "/webhooks/1");
+same("a webhook with a token", Routes.webhook("1", "t"), "/webhooks/1/t");
+same("a webhook message", Routes.webhookMessage("1", "t", "2"), "/webhooks/1/t/messages/2");
+same("the original webhook message", Routes.webhookOriginal("1", "t"),
+  "/webhooks/1/t/messages/@original");
+same("an interaction", Routes.interaction("1", "t"), "/interactions/1/t");
+same("an interaction callback", Routes.interactionCallback("1", "t"), "/interactions/1/t/callback");
+same("sticker", Routes.sticker("1"), "/stickers/1");
+same("sticker pack", Routes.stickerPack("1"), "/sticker-packs/1");
+same("stage instance", Routes.stageInstance("1"), "/stage-instances/1");
+same("gateway", Routes.gateway(), "/gateway");
+same("gateway bot", Routes.gatewayBot(), "/gateway/bot");
+
+// ---- the client object
+const rest = new REST();
+same("the api version is 10", rest.version, "10");
+same("the api base", rest.base, "https://discord.com/api");
+check("the user agent names the library", rest.userAgent.indexOf("discord.tdm") > 0);
+same("a fresh client has no token", rest.token, "");
+same("setToken returns the client", rest.setToken("abc"), rest);
+same("setToken stores the token", rest.token, "abc");
+same("the constructor takes a token", new REST("xyz").token, "xyz");
+
+// ---- the errors
+const apiError = new DiscordAPIError({ code: 50035, message: "Invalid Form Body" },
+  400, "POST", "/channels/1/messages");
+same("DiscordAPIError code", apiError.code, 50035);
+same("DiscordAPIError message", apiError.message, "Invalid Form Body");
+same("DiscordAPIError status", apiError.status, 400);
+same("DiscordAPIError method", apiError.method, "POST");
+same("DiscordAPIError path", apiError.path, "/channels/1/messages");
+same("DiscordAPIError text", String(apiError),
+  "DiscordAPIError[50035]: Invalid Form Body (POST /channels/1/messages, 400)");
+const bareError = new DiscordAPIError(null, 502, "GET", "/gateway");
+same("a bodyless API error still reads", bareError.code, 0);
+same("a bodyless API error names the status", String(bareError),
+  "DiscordAPIError[0]:  (GET /gateway, 502)");
+same("HTTPError text", String(new HTTPError(502, "GET", "/x", "<html>")),
+  "HTTPError[502]: GET /x");
+same("RateLimitError text", String(new RateLimitError(1500, false, "POST", "/x", "bucket")),
+  "RateLimitError: retry after 1500ms (POST /x)");
+same("RateLimitError keeps its fields",
+  [new RateLimitError(1500, true, "POST", "/x", "b").global,
+   new RateLimitError(1500, false, "POST", "/x", "bucket").bucket].join("/"), "true/bucket");
+
+finish();

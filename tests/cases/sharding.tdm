@@ -1,0 +1,74 @@
+// shards: the shard collection and the process supervisor, without a socket.
+//
+// Starting a shard connects to the gateway, so what is pinned here is the
+// bookkeeping: ids, lookup, readiness, and the supervisor's process records.
+
+import { Shards, Shard, ShardingManager, ShardProcess, auto } from "../../src/shards.tdm";
+import { Client } from "../../src/client.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("sharding");
+
+same("auto is the sentinel -1", auto, -1);
+
+const client = new Client(0);
+const shards = client.shards;
+same("a fresh collection is empty", shards.count, 0);
+same("a fresh collection has no ids", shards.ids.length, 0);
+check("every on an empty collection is false", !shards.every((s: Shard) => s.ready));
+check("get on an empty collection is undefined", shards.get(0) === undefined);
+same("toString reports the count", String(shards), "Shards(0)");
+
+const first = new Shard(shards, 0);
+const second = new Shard(shards, 1);
+shards.count = 2;
+shards.list.push(first, second);
+same("ids lists every shard", shards.ids.join(","), "0,1");
+check("get finds a shard by id", shards.get(1) === second);
+check("get on a missing id is undefined", shards.get(9) === undefined);
+check("every is false until all are ready", !shards.every((s: Shard) => s.ready));
+first.ready = true;
+check("every needs every shard", !shards.every((s: Shard) => s.ready));
+second.ready = true;
+check("every is true once all are ready", shards.every((s: Shard) => s.ready));
+
+same("a shard knows its manager", first.manager, shards);
+same("a shard knows its id", first.id, 0);
+same("a shard knows the shard count", first.count, 2);
+same("a shard's bot is the client", first.bot, client);
+same("a shard starts idle", new Shard(shards, 7).status, "idle");
+same("a shard without a gateway pings 0", new Shard(shards, 7).ping, 0);
+same("a shard names itself", String(first), "Shard(0/2)");
+
+// close() marks the shard stopped without touching the network.
+const closable = new Shard(shards, 3);
+closable.close();
+same("close marks the shard closed", closable.status, "closed");
+check("close marks the shard stopped", closable.stopped);
+
+// ---- the process supervisor's records
+const manager = new ShardingManager(client, 3, "/bin/true");
+same("the manager keeps its count", manager.count, 3);
+same("it names itself", String(manager), "ShardingManager(3 shards)");
+same("it starts with no processes", manager.shards.length, 0);
+same("it ids nothing before spawning", manager.ids.length, 0);
+check("get on a missing process is undefined", manager.get(0) === undefined);
+
+const proc = new ShardProcess(manager, 2);
+same("a process knows its id", proc.id, 2);
+same("a process starts idle", proc.status, "idle");
+same("a fresh process has no pid", proc.pid, 0);
+same("a fresh process has no uptime", proc.uptime, 0);
+same("a process names itself", String(proc), "ShardProcess(2)");
+check("stopping a process that never ran is a no-op", proc.stop() === undefined);
+
+manager.shards.push(proc);
+same("the manager finds its process", manager.get(2), proc);
+same("the manager lists ids", manager.ids.join(","), "2");
+check("restarting a missing shard is a no-op", manager.restart(9) === undefined);
+
+// A shard count of auto asks Discord; nothing here may reach the network, so
+// only the sentinel and the client's plumbing are pinned.
+same("split(auto) stores the sentinel", new Client(0).split(auto).shardCount, -1);
+
+finish();

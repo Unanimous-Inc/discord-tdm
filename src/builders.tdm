@@ -282,8 +282,8 @@ export class Embed extends Builder {
   }
   fields(...fields: any[]): Embed {
     for (const f of fields) {
-      if (f.length !== undefined && f.length === 3) {
-        this.field(f[0], f[1], f[2]);
+      if (Array.isArray(f)) {
+        this.field(f[0], f[1], f.length > 2 ? f[2] === true : false);
       } else {
         this.field(f.name, f.value, f.inline === true);
       }

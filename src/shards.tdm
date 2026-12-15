@@ -17,7 +17,6 @@ export const auto = -1;
 export class Shard {
   manager: Shards;
   id: number;
-  count: number;
   gateway: any = null;
   ready: boolean = false;
   status: string = "idle";
@@ -26,9 +25,11 @@ export class Shard {
   constructor(manager: Shards, id: number) {
     this.manager = manager;
     this.id = id;
-    this.count = manager.count;
   }
 
+  // Read from the collection: a shard is built while the count is still being
+  // discovered, so a copy taken here would be stale.
+  get count(): number { return this.manager.count; }
   get bot(): any { return this.manager.bot; }
   get ping(): number {
     return this.gateway === null ? 0 : this.gateway.ping;

@@ -1,158 +1,23 @@
-// Offline smoke test: no network, no Discord token.
+// smoke.tdm - the aggregate offline test: every area, in one process.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm
+//
+// Each imported case file runs its own checks and prints its own line, so a
+// failure in one area never hides another. tests/run.sh runs the same files in
+// separate processes (and is what CI would run); this file is the one-command
+// entry point and the README's claim about the suite.
+//
+// No network, no Discord token: every check is offline.
 
-import { Collection, bitOr, bitAnd, bitRemove, resolveColor, parseTimestamp,
-         Formatters } from "../src/core.tdm";
-import { PermissionsBitField } from "../src/permissions.tdm";
-import { PermissionFlagsBits } from "../src/constants.tdm";
-import { embed, slash, button, row, required, container, display, separator,
-         section, poll } from "../src/builders.tdm";
-import { messagePayload } from "../src/structures.tdm";
-import { Client, CommandRegistry } from "../src/client.tdm";
-import { resolveInteraction, ModalSubmitFields } from "../src/interactions.tdm";
-import { Discord } from "../src/index.tdm";
-import { all } from "./fixtures/commands/all.tdm";
+import { total } from "./harness.tdm";
 
-// ---- Collection
-const c = new Collection();
-c.set("a", 1);
-c.set("b", 2);
-assert(c.size === 2);
-assert(c.get("a") === 1);
-assert(c.first() === 1 && c.last() === 2);
-assert(c.filter((v, k) => v > 1).size === 1);
-assert(c.map((v, k) => v * 10).join(",") === "10,20");
-assert(c.find((v, k) => v === 2) === 2);
-assert(c.delete("a") === true && c.has("a") === false && c.size === 1);
+import "./cases/collection.tdm";
+import "./cases/bits.tdm";
+import "./cases/rest.tdm";
+import "./cases/builders.tdm";
+import "./cases/structures.tdm";
+import "./cases/interactions.tdm";
+import "./cases/sharding.tdm";
+import "./cases/client.tdm";
 
-// ---- bits
-assert(bitOr(4, 1) === 5);
-assert(bitAnd(7, 3) === 3);
-assert(bitRemove(7, 2) === 5);
-
-const perms = new PermissionsBitField(
-  PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
-assert(perms.has(PermissionFlagsBits.SendMessages));
-assert(perms.has(PermissionFlagsBits.ViewChannel));
-assert(!perms.has(PermissionFlagsBits.BanMembers));
-assert(!perms.has(PermissionFlagsBits.Administrator));
-perms.add(PermissionFlagsBits.BanMembers);
-assert(perms.has(PermissionFlagsBits.BanMembers));
-perms.remove(PermissionFlagsBits.BanMembers);
-assert(!perms.has(PermissionFlagsBits.BanMembers));
-const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
-assert(admin.has(PermissionFlagsBits.BanMembers));
-
-// ---- colors, timestamps, formatting
-assert(resolveColor("#ff8000") === 16744448);
-assert(resolveColor("Blurple") === 0x5865F2);
-assert(parseTimestamp("1970-01-01T00:00:01.000Z") === 1000);
-assert(parseTimestamp("2020-01-01T00:00:00.000Z") === 1577836800000);
-assert(Formatters.userMention("42") === "<@42>");
-assert(Formatters.channelMention("42") === "<#42>");
-assert(Formatters.bold("x") === "**x**");
-
-// ---- embed builder
-const card = embed()
-  .title("title")
-  .about("desc")
-  .color("#ff0000")
-  .field("a", "b")
-  .field("c", "d", true);
-const ej = card.toJSON();
-assert(ej.title === "title");
-assert(ej.color === 16711680);
-assert(ej.fields.length === 2);
-assert(ej.fields[1].inline === true);
-
-// ---- command builder
-const cmd = slash("echo", "Says it back")
-  .text("text", "What to say", required)
-  .whole("times", "How many");
-const cj = cmd.toJSON();
-assert(cj.name === "echo");
-assert(cj.options.length === 2);
-assert(cj.options[0].type === 3 && cj.options[0].required === true);
-assert(cj.options[1].type === 4);
-
-// ---- components
-const rj = row(button("x", "X", 1)).toJSON();
-assert(rj.type === 1 && rj.components[0].custom_id === "x");
-
-// ---- message payloads
-assert(messagePayload("hi").content === "hi");
-const payload = messagePayload({ content: "x", embeds: [card] });
-assert(payload.embeds[0].title === "title");
-
-// ---- command registry
-const registry = new CommandRegistry();
-registry.add(cmd, (i: any) => {});
-assert(registry.find("echo") !== undefined);
-assert(registry.find("nope") === undefined);
-assert(registry.toJSON()[0].name === "echo");
-
-// ---- interaction resolution (no response is sent)
-const client = new Client(0);
-const raw: any = {
-  id: "123456789012345678",
-  application_id: "123456789012345679",
-  token: "interaction-token",
-  type: 2,
-  channel_id: "123456789012345680",
-  guild_id: "",
-  user: { id: "123456789012345681", username: "arti", discriminator: "0", avatar: null },
-  data: {
-    id: "1", name: "echo", type: 1,
-    options: [{ name: "text", type: 3, value: "hello" }],
-  },
-};
-const interaction: any = resolveInteraction(client, raw);
-assert(interaction.isChatInputCommand());
-assert(interaction.commandName === "echo");
-assert(interaction.options.getString("text") === "hello");
-assert(interaction.options.getInteger("missing") === null);
-assert(interaction.user.username === "arti");
-assert(interaction.channelId === "123456789012345680");
-
-// ---- modal fields
-const fields = new ModalSubmitFields([
-  { components: [{ custom_id: "name", value: "abc" }] },
-]);
-assert(fields.getTextInputValue("name") === "abc");
-assert(fields.getTextInputValue("missing") === "");
-
-// ---- subcommands, Components V2, polls
-const adminCmd = slash("admin", "Admin tools").sub("ban", "Ban a member", (s) => {
-  s.user("target", "Who", required);
-});
-const aj = adminCmd.toJSON();
-assert(aj.options[0].type === 1);
-assert(aj.options[0].options[0].type === 6);
-
-const view = container(display("hi"), separator());
-const vj = view.toJSON();
-assert(vj.type === 17 && vj.components.length === 2);
-assert(section("a").accessory(button("b", "B")).toJSON().accessory.custom_id === "b");
-
-const pollJson = poll("Best?").answer("A").answer("B").lasting(24).toJSON();
-assert(pollJson.answers.length === 2);
-assert(pollJson.duration === 24);
-
-// ---- namespace
-const built: any = new Discord.Slash("hi", "there").toJSON();
-assert(built.name === "hi" && built.description === "there");
-assert(Discord.Intents.Guilds === 1);
-
-// ---- commands from other files
-assert(all.length === 3);
-const bag = new Discord.Commands().addAll(all);
-assert(bag.all().length === 3);
-const merged = new Discord.Commands().merge(bag, new Discord.Commands().add(all[0]));
-assert(merged.all().length === 4);
-
-// ---- sharding
-assert(Discord.auto === -1);
-const shards = new Discord.Shards(null);
-assert(shards.count === 0);
-assert(shards.ids.length === 0);
-
-println("smoke ok");
+total();

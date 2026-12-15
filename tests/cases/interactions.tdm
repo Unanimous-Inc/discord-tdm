@@ -1,0 +1,248 @@
+// interactions: the wrappers around INTERACTION_CREATE, the option resolver
+// and the modal-field reader.
+//
+// Nothing here answers an interaction: that is the REST layer's job and is
+// pinned through the fake transport in tests/cases/dispatch.tdm.
+
+import {
+  resolveInteraction, Interaction, ChatInputCommandInteraction,
+  ContextMenuCommandInteraction, AutocompleteInteraction, ButtonInteraction,
+  StringSelectMenuInteraction, UserSelectMenuInteraction, RoleSelectMenuInteraction,
+  MentionableSelectMenuInteraction, ChannelSelectMenuInteraction,
+  ModalSubmitInteraction, ModalSubmitFields, CommandInteractionOptionResolver,
+  interactionPayload,
+} from "../../src/interactions.tdm";
+import { Client } from "../../src/client.tdm";
+import { Embed, embed, row, button } from "../../src/builders.tdm";
+import { ComponentType, InteractionType } from "../../src/constants.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("interactions");
+
+const client = new Client(0);
+
+const RAW_USER = { id: "1", username: "arti", discriminator: "0", avatar: null };
+const RAW_MEMBER = { user: RAW_USER, roles: [], joined_at: "2020-01-01T00:00:00.000Z" };
+
+fn command(id: string, type: number, data: any): any {
+  return {
+    id: id, application_id: "app", token: "tok", type: type,
+    channel_id: "c1", guild_id: "", user: RAW_USER, data: data,
+  };
+}
+
+// ---- the type checks
+const chat: any = resolveInteraction(client, command("1", InteractionType.ApplicationCommand,
+  { id: "cmd", name: "echo", type: 1, options: [] }));
+check("a chat input command resolves to ChatInputCommandInteraction",
+  chat instanceof ChatInputCommandInteraction);
+check("isChatInputCommand", chat.isChatInputCommand());
+check("isCommand", chat.isCommand());
+check("isRepliable", chat.isRepliable());
+check("a chat input command is not an autocomplete", !chat.isAutocomplete());
+check("a chat input command is not a modal", !chat.isModalSubmit());
+check("a chat input command is not a button", !chat.isButton());
+same("commandName travels", chat.commandName, "echo");
+same("commandId travels", chat.commandId, "cmd");
+check("a command outside a guild is not inGuild", !chat.inGuild());
+
+const contextUser: any = resolveInteraction(client, command("2", InteractionType.ApplicationCommand,
+  { id: "cmd", name: "Inspect", type: 2, target_id: "42",
+    resolved: { users: { "42": RAW_USER }, members: { "42": RAW_MEMBER } } }));
+check("a user context command resolves to ContextMenuCommandInteraction",
+  contextUser instanceof ContextMenuCommandInteraction);
+check("isContextMenuCommand", contextUser.isContextMenuCommand());
+check("a context command is not a chat input command", !contextUser.isChatInputCommand());
+same("targetId", contextUser.targetId, "42");
+same("targetUser", contextUser.targetUser.username, "arti");
+same("targetMember", contextUser.targetMember.user.username, "arti");
+check("targetMessage is null when the payload has none", contextUser.targetMessage === null);
+
+const contextMessage: any = resolveInteraction(client, command("3", InteractionType.ApplicationCommand,
+  { id: "cmd", name: "Quote", type: 3, target_id: "9", resolved: { messages: { "9": { id: "9" } } } }));
+check("a message context command resolves to a context menu", contextMessage.isContextMenuCommand());
+same("targetMessage", contextMessage.targetMessage.id, "9");
+
+const autocomplete: any = resolveInteraction(client, command("4",
+  InteractionType.ApplicationCommandAutocomplete,
+  { id: "cmd", name: "echo", type: 1, options: [{ name: "text", type: 3, value: "he", focused: true }] }));
+check("autocomplete resolves to AutocompleteInteraction", autocomplete instanceof AutocompleteInteraction);
+check("isAutocomplete", autocomplete.isAutocomplete());
+check("an autocomplete is not repliable", !autocomplete.isRepliable());
+same("autocomplete commandName", autocomplete.commandName, "echo");
+same("focused option name", autocomplete.getFocused().name, "text");
+same("focused option value", autocomplete.getFocused().value, "he");
+same("focused property mirrors getFocused", autocomplete.focused.name, "text");
+
+const modal: any = resolveInteraction(client, {
+  id: "5", application_id: "app", token: "tok", type: InteractionType.ModalSubmit,
+  channel_id: "c1", guild_id: "", user: RAW_USER,
+  data: { custom_id: "rename", components: [
+    { type: 1, components: [{ type: 4, custom_id: "name", value: "abc" }] },
+    { type: 1, components: [{ type: 3, custom_id: "tags", values: ["a", "b"] }] },
+  ] },
+});
+check("modal submit resolves to ModalSubmitInteraction", modal instanceof ModalSubmitInteraction);
+check("isModalSubmit", modal.isModalSubmit());
+same("modal customId", modal.customId, "rename");
+same("modal text value", modal.value("name"), "abc");
+same("modal select values", modal.values("tags").join(","), "a,b");
+same("a missing modal field reads as empty", modal.value("nope"), "");
+same("a missing modal select reads as empty", modal.values("nope").length, 0);
+same("field() returns the raw component", modal.field("name").value, "abc");
+check("field() is null for an unknown id", modal.field("nope") === null);
+same("fields is a ModalSubmitFields", new ModalSubmitFields([]).getTextInputValue("x"), "");
+
+// ---- component interactions
+const buttonRaw: any = {
+  id: "6", application_id: "app", token: "tok", type: InteractionType.MessageComponent,
+  channel_id: "c1", guild_id: "", user: RAW_USER,
+  data: { custom_id: "ok", component_type: ComponentType.Button },
+  message: { id: "m1", components: [{ type: 1, components: [
+    { type: 2, custom_id: "ok", label: "OK" }, { type: 2, custom_id: "no", label: "No" }] }] },
+};
+const button1: any = resolveInteraction(client, buttonRaw);
+check("a button resolves to ButtonInteraction", button1 instanceof ButtonInteraction);
+check("isButton", button1.isButton());
+same("customId", button1.customId, "ok");
+same("componentType", button1.componentType, ComponentType.Button);
+same("component() finds the clicked component in the message",
+  button1.component.label, "OK");
+check("a button is not a select menu", !button1.isAnySelectMenu());
+
+const selectRaw: any = {
+  id: "7", application_id: "app", token: "tok", type: InteractionType.MessageComponent,
+  channel_id: "c1", guild_id: "", user: RAW_USER,
+  data: { custom_id: "pick", component_type: ComponentType.StringSelect, values: ["1", "2"] },
+  message: { id: "m1", components: [] },
+};
+const select: any = resolveInteraction(client, selectRaw);
+check("a string select resolves to StringSelectMenuInteraction",
+  select instanceof StringSelectMenuInteraction);
+check("isStringSelectMenu", select.isStringSelectMenu());
+check("isAnySelectMenu", select.isAnySelectMenu());
+same("select values", select.values.join(","), "1,2");
+same("a select with no message has no component", select.component, null);
+
+fn componentOf(kind: number): any {
+  return resolveInteraction(client, {
+    id: "8", application_id: "app", token: "tok", type: InteractionType.MessageComponent,
+    channel_id: "c1", guild_id: "", user: RAW_USER,
+    data: { custom_id: "x", component_type: kind, values: [] },
+  });
+}
+check("a user select resolves to UserSelectMenuInteraction",
+  componentOf(ComponentType.UserSelect) instanceof UserSelectMenuInteraction);
+check("a role select resolves to RoleSelectMenuInteraction",
+  componentOf(ComponentType.RoleSelect) instanceof RoleSelectMenuInteraction);
+check("a mentionable select resolves to MentionableSelectMenuInteraction",
+  componentOf(ComponentType.MentionableSelect) instanceof MentionableSelectMenuInteraction);
+check("a channel select resolves to ChannelSelectMenuInteraction",
+  componentOf(ComponentType.ChannelSelect) instanceof ChannelSelectMenuInteraction);
+check("isUserSelectMenu", componentOf(ComponentType.UserSelect).isUserSelectMenu());
+check("isRoleSelectMenu", componentOf(ComponentType.RoleSelect).isRoleSelectMenu());
+check("isMentionableSelectMenu", componentOf(ComponentType.MentionableSelect).isMentionableSelectMenu());
+check("isChannelSelectMenu", componentOf(ComponentType.ChannelSelect).isChannelSelectMenu());
+check("an unknown type falls back to a bare Interaction",
+  resolveInteraction(client, { id: "9", application_id: "a", token: "t", type: 99, data: {} })
+    instanceof Interaction);
+
+// ---- the option resolver
+const resolved = {
+  users: { "42": RAW_USER },
+  members: { "42": RAW_MEMBER },
+  channels: { "43": { id: "43", type: 0, name: "general" } },
+  roles: { "44": { id: "44", name: "Mod" } },
+  attachments: { "45": { id: "45", filename: "a.png" } },
+};
+const resolver = new CommandInteractionOptionResolver({
+  options: [
+    { name: "text", type: 3, value: "hello" },
+    { name: "whole", type: 4, value: 7 },
+    { name: "number", type: 10, value: 1.5 },
+    { name: "flag", type: 5, value: true },
+    { name: "who", type: 6, value: "42" },
+    { name: "where", type: 7, value: "43" },
+    { name: "role", type: 8, value: "44" },
+    { name: "mention", type: 9, value: "42" },
+    { name: "file", type: 11, value: "45" },
+  ],
+  resolved: resolved,
+});
+same("getString", resolver.getString("text"), "hello");
+same("getInteger", resolver.getInteger("whole"), 7);
+same("getNumber", resolver.getNumber("number"), 1.5);
+same("getBoolean", resolver.getBoolean("flag"), true);
+same("getUser", resolver.getUser("who").username, "arti");
+same("getMember", resolver.getMember("who").user.username, "arti");
+same("getChannel", resolver.getChannel("where").name, "general");
+same("getRole", resolver.getRole("role").name, "Mod");
+same("getMentionable prefers a user", resolver.getMentionable("mention").username, "arti");
+same("getAttachment", resolver.getAttachment("file").filename, "a.png");
+check("a missing option reads as null", resolver.getString("nope") === null);
+check("a missing user reads as null", resolver.getUser("nope") === null);
+check("a missing member reads as null", resolver.getMember("nope") === null);
+check("a missing channel reads as null", resolver.getChannel("nope") === null);
+check("a missing role reads as null", resolver.getRole("nope") === null);
+check("a missing attachment reads as null", resolver.getAttachment("nope") === null);
+check("get returns undefined for a missing option", resolver.get("nope") === undefined);
+
+const roleOnly = new CommandInteractionOptionResolver({
+  options: [{ name: "mention", type: 9, value: "44" }],
+  resolved: { roles: { "44": { id: "44", name: "Mod" } } },
+});
+same("getMentionable falls back to a role", roleOnly.getMentionable("mention").name, "Mod");
+
+// Options nested inside subcommands and groups resolve flat.
+const nested = new CommandInteractionOptionResolver({
+  options: [
+    { name: "config", type: 2, options: [
+      { name: "get", type: 1, options: [{ name: "key", type: 3, value: "colour" }] },
+    ] },
+  ],
+});
+same("an option inside a group and a subcommand resolves", nested.getString("key"), "colour");
+same("getSubcommandGroup", nested.getSubcommandGroup(), "config");
+same("getSubcommand", nested.getSubcommand(), "get");
+check("a flat command has no subcommand", resolver.getSubcommand() === null);
+check("a flat command has no group", resolver.getSubcommandGroup() === null);
+
+const deepFocus = new CommandInteractionOptionResolver({
+  options: [{ name: "sub", type: 1, options: [
+    { name: "text", type: 3, value: "ab", focused: true }] }],
+});
+same("a focused option inside a subcommand is found", deepFocus.getFocused().name, "text");
+check("no focused option is null", resolver.getFocused() === null);
+
+// ---- the short readers on CommandInteraction
+const args: any = resolveInteraction(client, command("10", InteractionType.ApplicationCommand, {
+  id: "cmd", name: "echo", type: 1,
+  options: [
+    { name: "text", type: 3, value: "hello" },
+    { name: "whole", type: 4, value: 3 },
+    { name: "who", type: 6, value: "42" },
+  ],
+  resolved: { users: { "42": RAW_USER } },
+}));
+same("ctx.text", args.text("text"), "hello");
+same("ctx.whole", args.whole("whole"), 3);
+same("ctx.number", args.number("whole"), 3);
+same("ctx.flag of a missing option", args.flag("nope"), null);
+same("ctx.user", args.user("who").username, "arti");
+same("ctx.channel of a missing option", args.channel("nope"), null);
+same("ctx.sub on a flat command", args.sub(), null);
+check("ctx.command is undefined without a registry entry", args.command === undefined);
+
+// ---- the payload builders used by every response
+same("a string becomes content", interactionPayload("hi").content, "hi");
+same("an embed becomes embeds", interactionPayload(embed().title("t")).embeds[0].title, "t");
+same("a row becomes components", interactionPayload(row(button("a", "A"))).components[0].type, 1);
+same("a bare button is wrapped", interactionPayload(button("a", "A")).components[0].components[0].custom_id, "a");
+same("ephemeral sets the message flag", interactionPayload({ content: "x", ephemeral: true }).flags, 64);
+same("ephemeral adds to existing flags",
+  interactionPayload({ content: "x", ephemeral: true, flags: 4 }).flags, 68);
+same("flags travel when not ephemeral", interactionPayload({ content: "x", flags: 4 }).flags, 4);
+same("a plain object keeps only known keys",
+  Object.keys(interactionPayload({ content: "x", bogus: 1 })).join(","), "content");
+
+finish();

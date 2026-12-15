@@ -1,0 +1,96 @@
+// harness.tdm - the offline test harness shared by every case file.
+//
+// A case file is an ordinary Tandem program: its top-level code runs the
+// checks, and `finish()` prints the area's counts and sets a failing exit
+// status. Nothing throws, so a failing check never hides the ones after it,
+// and a case file can also be imported by tests/smoke.tdm (each imported
+// area prints its own line; the aggregate prints the total).
+//
+//   import { area, check, same, finish } from "../harness.tdm";
+//   area("collection");
+//   check("size counts entries", c.size === 2);
+//   same("first value", c.first(), 1);
+//   finish();
+
+export let passed: number = 0;
+export let failed: number = 0;
+export let failures: string[] = [];
+
+let current: string = "unset";
+let seenPassed: number = 0;
+let seenFailed: number = 0;
+
+export fn area(name: string): void { current = name; }
+
+export fn currentArea(): string { return current; }
+
+export fn check(label: string, condition: boolean): void {
+  if (condition) { passed++; return; }
+  failed++;
+  failures.push(current + ": " + label);
+  println("  FAIL " + current + ": " + label);
+}
+
+export fn same(label: string, actual: any, expected: any): void {
+  const ok = actual === expected;
+  if (!ok) {
+    println("    " + label + ": expected " + describe(expected) +
+      ", got " + describe(actual));
+  }
+  check(label, ok);
+}
+
+// A shallow look at a payload: prints the value so a mismatch is readable.
+fn describe(value: any): string {
+  if (value === undefined) { return "undefined"; }
+  if (value === null) { return "null"; }
+  if (typeof value === "string") { return JSON.stringify(value); }
+  if (typeof value === "number" || typeof value === "boolean") { return String(value); }
+  return JSON.stringify(value);
+}
+
+// A function that must raise; the error's text is returned for inspection.
+export fn throws(label: string, body: () => void): any {
+  try {
+    body();
+  } catch (e) {
+    check(label, true);
+    return e;
+  }
+  check(label, false);
+  return null;
+}
+
+// A function that must not raise.
+export fn quiet(label: string, body: () => void): void {
+  try {
+    body();
+    check(label, true);
+  } catch (e) {
+    println("    " + label + " raised " + describe(e));
+    check(label, false);
+  }
+}
+
+export fn report(): void {
+  const areaPassed = passed - seenPassed;
+  const areaFailed = failed - seenFailed;
+  seenPassed = passed;
+  seenFailed = failed;
+  println(current + ": " + areaPassed + " passed, " + areaFailed + " failed");
+  if (areaFailed > 0) { os.setExitCode(1); }
+}
+
+// `finish` is `report`; both names read well at the end of a case file.
+export fn finish(): void { report(); }
+
+// The aggregate's closing line: every area's checks, summed.
+export fn total(): void {
+  println("total: " + passed + " passed, " + failed + " failed");
+  if (failed > 0) {
+    println("");
+    println("failures:");
+    for (const failure of failures) { println("  " + failure); }
+    os.setExitCode(1);
+  }
+}

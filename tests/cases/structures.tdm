@@ -1,0 +1,320 @@
+// structures: the object model - users, roles, members, channels, guilds,
+// messages and the payloads they build.
+
+import {
+  User, Role, GuildMember, Guild, Message, TextChannel, DMChannel, ThreadChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, Attachment, Emoji, Sticker,
+  Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
+  ThreadMember, CDN, cdnAvatar, cdnIcon, messagePayload, messageFiles,
+} from "../../src/structures.tdm";
+import { Client } from "../../src/client.tdm";
+import { embed, row, button, container, display, poll, form, input } from "../../src/builders.tdm";
+import { parseTimestamp, resolveColor, parseEmoji, Formatters, escapeMarkdown,
+         SnowflakeUtil } from "../../src/core.tdm";
+import { ChannelType, MessageFlags, PermissionFlagsBits } from "../../src/constants.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("structures");
+
+const client = new Client(0);
+
+const USER = {
+  id: "123456789012345678", username: "arti", discriminator: "0",
+  global_name: "Arti", avatar: "abc", bot: false,
+};
+
+// ---- User
+const user = new User(client, USER);
+same("user id", user.id, USER.id);
+same("user username", user.username, "arti");
+same("global name", user.globalName, "Arti");
+same("displayName prefers the global name", user.displayName, "Arti");
+same("tag is name#discriminator", user.tag, "arti#0");
+check("a human is not a bot", user.bot === false);
+same("mention", String(user), "<@123456789012345678>");
+same("avatarURL", user.avatarURL(), CDN + "/avatars/123456789012345678/abc.png?size=128");
+same("avatarURL size", user.avatarURL({ size: 64 }),
+  CDN + "/avatars/123456789012345678/abc.png?size=64");
+const anon = new User(client, { id: "0", username: "x", discriminator: "0", avatar: null });
+check("a missing avatar falls back to the default", anon.avatarURL().indexOf("/embed/avatars/") > 0);
+same("the default avatar index comes from the id", anon.defaultAvatarURL, CDN + "/embed/avatars/0.png");
+check("bannerURL is null without a banner", user.bannerURL() === null);
+
+const animated = new User(client, { id: "1", username: "a", discriminator: "0", avatar: "a_xyz" });
+check("an animated avatar is a gif", animated.avatarURL().indexOf(".gif") > 0);
+const banner = new User(client, { id: "1", username: "a", discriminator: "0", avatar: null, banner: "a_b1" });
+same("bannerURL", banner.bannerURL(), CDN + "/banners/1/a_b1.gif?size=128");
+
+same("info.username", user.info.username, "arti");
+same("info.displayName", user.info.displayName, "Arti");
+check("equals compares ids", user.equals(new User(client, USER)) && !user.equals(null));
+
+// ---- snowflakes and timestamps
+same("snowflake timestamp", SnowflakeUtil.timestamp("175928847299117063"), 1462015105796);
+same("snowflake increment", SnowflakeUtil.decompose("175928847299117063").increment,
+  175928847299117063 % 4096);
+const generated = SnowflakeUtil.generate(1577836800000);
+check("a generated snowflake is numeric", /^[0-9]+$/.test(generated));
+same("a generated snowflake reads back", SnowflakeUtil.timestamp(generated), 1577836800000);
+
+same("parse an ISO timestamp", parseTimestamp("2023-01-01T12:34:56.789Z"), 1672576496789);
+same("parse a timestamp with an offset", parseTimestamp("2023-01-01T12:34:56.789+02:00"),
+  1672569296789);
+same("parse a timestamp with a negative offset", parseTimestamp("2023-01-01T12:34:56.789-05:30"),
+  1672596296789);
+same("parse a timestamp without fractions", parseTimestamp("2020-01-01T00:00:00Z"), 1577836800000);
+same("a null timestamp is 0", parseTimestamp(null), 0);
+same("a short string is 0", parseTimestamp("nope"), 0);
+
+// ---- colours, emoji and formatting
+same("colour from a hex string", resolveColor("#ff8000"), 16744448);
+same("colour from a bare hex string", resolveColor("ff8000"), 16744448);
+same("colour from a name", resolveColor("Blurple"), 0x5865F2);
+same("Default is 0", resolveColor("Default"), 0);
+same("a number passes through", resolveColor(255), 255);
+const rand = resolveColor("Random");
+check("Random stays in range", rand >= 0 && rand <= 16777215);
+
+same("emoji mention", Formatters.userMention("42"), "<@42>");
+same("member mention", Formatters.memberMention("42"), "<@!42>");
+same("channel mention", Formatters.channelMention("42"), "<#42>");
+same("role mention", Formatters.roleMention("42"), "<@&42>");
+same("slash command mention", Formatters.slashCommandMention("42", "ping"), "</ping:42>");
+same("timestamp formatter", Formatters.time(1577836800000, "R"), "<t:1577836800:R>");
+same("bold", Formatters.bold("x"), "**x**");
+same("italic", Formatters.italic("x"), "*x*");
+same("underline", Formatters.underline("x"), "__x__");
+same("strikethrough", Formatters.strikethrough("x"), "~~x~~");
+same("spoiler", Formatters.spoiler("x"), "||x||");
+same("inline code", Formatters.inlineCode("x"), "`x`");
+same("code block", Formatters.codeBlock("tdm", "x"), "```tdm\nx\n```");
+same("quote", Formatters.quote("x"), "> x");
+same("block quote", Formatters.blockQuote("x"), ">>> x");
+same("heading", Formatters.heading("x", 2), "## x");
+same("subtext", Formatters.subtext("x"), "-# x");
+same("hyperlink", Formatters.hyperlink("https://e.x", "e"), "[e](https://e.x)");
+same("escapeMarkdown", escapeMarkdown("a*b_c"), "a\\*b\\_c");
+
+const parsed = parseEmoji("<:wave:123456789012345678>");
+same("parseEmoji name", parsed.name, "wave");
+same("parseEmoji id", parsed.id, "123456789012345678");
+check("parseEmoji is not animated", parsed.animated === false);
+same("parseEmoji round-trips through Emoji", String(new Emoji(parsed)),
+  "<:wave:123456789012345678>");
+check("parseEmoji rejects junk", parseEmoji("nope") === null);
+const anim = parseEmoji("a:spin:123456789012345678");
+same("parseEmoji reads the animated flag", anim.animated, true);
+
+// ---- Role
+const role = new Role(client, "g1", {
+  id: "r1", name: "Mod", color: 255, hoist: true, position: 3,
+  permissions: String(PermissionFlagsBits.BanMembers), managed: false, mentionable: true,
+});
+same("role id", role.id, "r1");
+same("role guild id", role.guildId, "g1");
+same("role hex colour", role.hexColor, "#0000ff");
+same("role mention", role.mention, "<@&r1>");
+check("role permissions are a bitfield", role.permissions.has(PermissionFlagsBits.BanMembers));
+
+// ---- GuildMember
+const memberData = {
+  user: USER, nick: "arty", roles: ["r1", "r2"],
+  joined_at: "2020-01-01T00:00:00.000Z", premium_since: null, flags: 0,
+};
+const member = new GuildMember(client, "g1", memberData);
+same("member id comes from the user", member.id, USER.id);
+same("member nickname", member.nickname, "arty");
+same("member displayName prefers the nickname", member.displayName, "arty");
+same("member roles", member.roles.keys().join(","), "r1,r2");
+same("member joined timestamp", member.joinedTimestamp, 1577836800000);
+check("premiumSince is null when absent", member.premiumSince === null);
+check("communicationDisabledUntil is null when absent", member.communicationDisabledUntil === null);
+check("a member is not timed out", !member.isCommunicationDisabled);
+same("member mention", String(member), "<@" + USER.id + ">");
+const nickless = new GuildMember(client, "g1", { user: USER, roles: [] });
+same("no nickname falls back to the user", nickless.displayName, "Arti");
+
+// A guild that owns this member, so permission maths has something to read.
+const guildData = {
+  id: "g1", name: "Guild One", owner_id: "9", roles: [
+    { id: "g1", name: "@everyone", color: 0, hoist: false, position: 0,
+      permissions: String(PermissionFlagsBits.ViewChannel), managed: false, mentionable: false },
+    { id: "r1", name: "Mod", color: 0, hoist: false, position: 1,
+      permissions: String(PermissionFlagsBits.BanMembers), managed: false, mentionable: false },
+    { id: "r2", name: "Helper", color: 0, hoist: false, position: 2,
+      permissions: String(PermissionFlagsBits.SendMessages), managed: false, mentionable: false },
+  ],
+  members: [memberData],
+};
+client.guilds.set("g1", new Guild(client, guildData));
+const guilded = new GuildMember(client, "g1", memberData);
+check("member permissions include a role bit", guilded.permissions.has(PermissionFlagsBits.BanMembers));
+check("member permissions include another role bit",
+  guilded.permissions.has(PermissionFlagsBits.SendMessages));
+check("member permissions include @everyone",
+  guilded.permissions.has(PermissionFlagsBits.ViewChannel));
+check("member permissions exclude a bit nobody has",
+  !guilded.permissions.has(PermissionFlagsBits.Administrator));
+
+// ---- Guild
+const guild = new Guild(client, guildData);
+same("guild name", guild.name, "Guild One");
+same("guild name acronym", guild.nameAcronym, "GO");
+same("guild owner id", guild.ownerId, "9");
+same("guild roles are cached", guild.roles.size, 3);
+same("guild members are cached", guild.members.size, 1);
+same("member() finds a cached member", guild.member(USER.id).nickname, "arty");
+check("iconURL is null without an icon", guild.iconURL() === null);
+same("guild toString", String(guild), "Guild One");
+
+// ---- Channels
+const textData = {
+  id: "c1", type: ChannelType.GuildText, guild_id: "g1", name: "general",
+  position: 2, topic: "Talk", rate_limit_per_user: 5, nsfw: false,
+  permission_overwrites: [{ id: "g1", type: 0, allow: "1024", deny: "2048" }],
+};
+const channel = new TextChannel(client, textData);
+same("channel id", channel.id, "c1");
+same("channel name", channel.name, "general");
+same("channel topic", channel.topic, "Talk");
+same("channel rate limit", channel.rateLimitPerUser, 5);
+check("a text channel is text based", channel.isTextBased());
+check("a text channel is not a thread", !channel.isThread());
+check("a text channel is not voice", !channel.isVoiceBased());
+check("a text channel is not a DM", !channel.isDMBased());
+same("channel mention", String(channel), "<#c1>");
+same("channel overwrites are parsed", channel.permissionOverwrites.length, 1);
+same("an overwrite keeps its allow mask", channel.permissionOverwrites[0].allow.bitfield, 1024);
+
+same("DM channel type", new DMChannel(client, { id: "d1", type: ChannelType.DM, recipients: [USER] }).type,
+  ChannelType.DM);
+same("a thread keeps its metadata", new ThreadChannel(client, {
+  id: "t1", type: ChannelType.PublicThread, guild_id: "g1", name: "thread",
+  thread_metadata: { archived: true, locked: false, auto_archive_duration: 1440 },
+  message_count: 3, member_count: 2, owner_id: "9",
+}).archived, true);
+same("a forum channel type", new ForumChannel(client, {
+  id: "f1", type: ChannelType.GuildForum, guild_id: "g1", name: "forum",
+  available_tags: [{ id: "tag", name: "Tag" }],
+}).availableTags.length, 1);
+same("a category channel type", new CategoryChannel(client, {
+  id: "cat", type: ChannelType.GuildCategory, guild_id: "g1", name: "Category", position: 0,
+}).type, ChannelType.GuildCategory);
+same("a voice channel bitrate", new VoiceChannel(client, {
+  id: "v1", type: ChannelType.GuildVoice, guild_id: "g1", name: "Voice", bitrate: 64000,
+}).bitrate, 64000);
+
+// ---- Message
+const messageData = {
+  id: "175928847299117063", channel_id: "c1", guild_id: "g1",
+  author: USER, member: memberData, content: "hello", type: 0,
+  attachments: [{ id: "a1", filename: "a.png", size: 10, url: "https://x/a.png",
+                  proxy_url: "https://x/p.png", content_type: "image/png" }],
+  embeds: [{ title: "t" }],
+  components: [{ type: 1, components: [] }],
+  flags: MessageFlags.HasThread,
+  edited_timestamp: null,
+  message_reference: { message_id: "1", channel_id: "c1" },
+  reactions: [{ emoji: { id: "e1", name: "x" }, count: 2, me: true }],
+};
+const message = new Message(client, messageData);
+same("message content", message.content, "hello");
+same("message channel id", message.channelId, "c1");
+same("message guild id", message.guildId, "g1");
+same("message author", message.author.username, "arti");
+check("a guild message carries a member", message.member !== null);
+check("a message knows its guild", message.inGuild());
+same("message url", message.url, "https://discord.com/channels/g1/c1/175928847299117063");
+check("message hasThread reads the flag", message.hasThread);
+same("message attachments", message.attachments.length, 1);
+same("attachment name comes from filename", message.attachments[0].name, "a.png");
+same("attachment content type", message.attachments[0].contentType, "image/png");
+same("message embeds", message.embeds.length, 1);
+same("message components", message.components.length, 1);
+check("editedAt is null when never edited", message.editedAt === null);
+same("message reference", message.reference.message_id, "1");
+same("message reactions", message.reactions.length, 1);
+same("reaction emoji", String(message.reactions[0].emoji), "<:x:e1>");
+same("message toString", String(message), "hello");
+
+const dm = new Message(client, {
+  id: "1", channel_id: "d1", author: USER, content: "hi",
+});
+check("a DM message has no member", dm.member === null);
+check("a DM message has no guild", !dm.inGuild());
+same("a DM message has no url", dm.url, "");
+
+// ---- Invite, Webhook, Presence, ApplicationCommand
+const invite = new Invite(client, {
+  code: "abc", guild: { id: "g1" }, channel: { id: "c1", name: "general" },
+  inviter: USER, uses: 2, max_uses: 10, max_age: 0, temporary: false,
+  created_at: "2020-01-01T00:00:00.000Z",
+});
+same("invite url", invite.url, "https://discord.gg/abc");
+same("invite uses", invite.uses, 2);
+check("an invite without a max age never expires", invite.expiresAt === null);
+
+const webhook = new Webhook(client, { id: "w1", token: "t", name: "hook", type: 1, channel_id: "c1" });
+same("webhook name", webhook.name, "hook");
+same("webhook token", webhook.token, "t");
+same("webhook toString", String(webhook), "hook");
+
+const presence = new Presence({
+  user: { id: "1" }, guild_id: "g1", status: "online",
+  activities: [{ name: "Tandem", type: 0 }], client_status: { desktop: "online" },
+});
+same("presence status", presence.status, "online");
+same("presence activities", presence.activities.length, 1);
+same("activity name", presence.activities[0].name, "Tandem");
+
+const command = new ApplicationCommand(client, {
+  id: "ac1", application_id: "app", name: "ping", description: "Pong",
+  options: [], type: 1, version: "1",
+});
+same("command name", command.name, "ping");
+same("command toJSON", command.toJSON().name, "ping");
+
+const pollData = new Poll({
+  question: { text: "Q?" }, answers: [{ answer_id: 1 }], expiry: 1,
+  allow_multiselect: true, layout_type: 1, results: { answer_counts: [{ id: 1, count: 3 }] },
+});
+same("poll question text", pollData.question, "Q?");
+same("poll answer counts", pollData.answerCounts.length, 1);
+check("an expired poll reads as expired", pollData.expired);
+
+same("scheduled event url", new GuildScheduledEvent(client, {
+  id: "e1", guild_id: "g1", name: "Event", scheduled_start_time: "2020-01-01T00:00:00.000Z",
+  privacy_level: 2, status: 1, entity_type: 3,
+}).url, "https://discord.com/events/g1/e1");
+
+same("a thread member keeps its user id", new ThreadMember({ user_id: "1" }).userId, "1");
+same("a sticker's url", new Sticker({ id: "s1", name: "S", type: 2, format_type: 1 }).url,
+  CDN + "/stickers/s1.png");
+same("a unicode emoji stringifies to its name", String(new Emoji({ id: "", name: "🍎" })), "🍎");
+
+// ---- messagePayload: the shape every send builds
+same("a string is a content payload", messagePayload("hi").content, "hi");
+const cardPayload = messagePayload(embed().title("t"));
+same("an embed builder becomes embeds", cardPayload.embeds[0].title, "t");
+const rowPayload = messagePayload(row(button("a", "A")));
+same("a row builder becomes components", rowPayload.components[0].type, 1);
+const buttonPayload = messagePayload(button("a", "A"));
+same("a bare button is wrapped in a row", buttonPayload.components[0].components[0].custom_id, "a");
+const mixed = messagePayload({
+  content: "x", embeds: [embed().title("t")], components: [row(button("b", "B"))],
+  tts: true, allowedMentions: { parse: [] }, stickers: ["s"], flags: 4,
+  attachments: [{ id: "1" }], poll: poll("Q?").answer("A"),
+});
+same("content travels", mixed.content, "x");
+same("an embed in an object is serialised", mixed.embeds[0].title, "t");
+same("a component in an object is serialised", mixed.components[0].components[0].custom_id, "b");
+same("tts travels", mixed.tts, true);
+same("allowedMentions becomes allowed_mentions", JSON.stringify(mixed.allowed_mentions), '{"parse":[]}');
+same("stickers become sticker_ids", mixed.sticker_ids[0], "s");
+same("flags travel", mixed.flags, 4);
+same("attachments travel", mixed.attachments.length, 1);
+same("a poll builder is serialised", mixed.poll.answers.length, 1);
+check("messageFiles is undefined without files", messageFiles("hi") === undefined);
+same("messageFiles reads files", messageFiles({ files: [{ name: "a" }] }).length, 1);
+
+finish();

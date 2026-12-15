@@ -1,0 +1,112 @@
+// bits: the arithmetic bit helpers, BitField and the permission maths.
+//
+// Tandem's bitwise operators are 32-bit, and Discord's top permission bit is
+// 2^50, so the masks here are done arithmetically over doubles.
+
+import { bitHas, bitOr, bitAnd, bitRemove, bitSum, BitField } from "../../src/core.tdm";
+import { PermissionsBitField, PermissionOverwrites, computePermissions }
+  from "../../src/permissions.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { area, check, same, finish } from "../harness.tdm";
+
+area("bits");
+
+same("or", bitOr(4, 1), 5);
+same("and", bitAnd(7, 3), 3);
+same("remove", bitRemove(7, 2), 5);
+same("or of equals is itself", bitOr(8, 8), 8);
+same("and of disjoint is 0", bitAnd(1, 2), 0);
+same("remove of absent bits changes nothing", bitRemove(1, 4), 1);
+
+check("has every bit", bitHas(7, 7));
+check("has one bit of many", bitHas(7, 4));
+check("lacks a bit", !bitHas(7, 8));
+check("has(0) is false", !bitHas(7, 0));
+
+// Bits above 2^31: the range a 32-bit operator would truncate.
+const big = 4294967296; // 1 << 32, RequestToSpeak
+const bigger = 1125899906842624; // 1 << 50, UseExternalApps
+check("or above 2^32", bitHas(bitOr(big, bigger), big));
+check("and above 2^32", bitAnd(bitOr(big, bigger), bigger) === bigger);
+check("remove above 2^32", bitRemove(bitOr(big, bigger), big) === bigger);
+same("sum of distinct flags", bitSum(1, 2, 4), 7);
+same("sum of repeated flags counts once", bitSum(4, 4), 4);
+
+const field = new BitField(5);
+check("BitField.has", field.has(4) && field.has(1));
+check("BitField.any", field.any(4) && !field.any(2));
+same("BitField add returns itself", field.add(2), field);
+same("BitField after add", field.bitfield, 7);
+field.remove(1);
+same("BitField after remove", field.bitfield, 6);
+same("BitField.toArray", field.toArray().join(","), "2,4");
+check("BitField.equals", field.equals(6) && !field.equals(7));
+same("BitField.valueOf", field.valueOf(), 6);
+same("BitField.toJSON", field.toJSON(), 6);
+same("BitField.serialize", JSON.stringify(field.serialize()), '{"2":true,"4":true}');
+
+// ---- PermissionsBitField
+const perms = new PermissionsBitField(
+  PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
+check("has SendMessages", perms.has(PermissionFlagsBits.SendMessages));
+check("has ViewChannel", perms.has(PermissionFlagsBits.ViewChannel));
+check("lacks BanMembers", !perms.has(PermissionFlagsBits.BanMembers));
+check("lacks Administrator", !perms.has(PermissionFlagsBits.Administrator));
+perms.add(PermissionFlagsBits.BanMembers);
+check("add grants a permission", perms.has(PermissionFlagsBits.BanMembers));
+perms.remove(PermissionFlagsBits.BanMembers);
+check("remove takes it back", !perms.has(PermissionFlagsBits.BanMembers));
+
+const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
+check("Administrator implies BanMembers", admin.has(PermissionFlagsBits.BanMembers));
+check("Administrator implies a 2^50 bit", admin.has(PermissionFlagsBits.UseExternalApps));
+check("administrator check can be skipped",
+  !admin.has(PermissionFlagsBits.BanMembers, false));
+
+same("resolve a name", PermissionsBitField.resolve("ManageGuild"), 32);
+same("resolve a number", PermissionsBitField.resolve(32), 32);
+same("resolve a bitfield", PermissionsBitField.resolve(new BitField(9)), 9);
+same("resolve an unknown string is a number", PermissionsBitField.resolve("999"), 999);
+
+const held = new PermissionsBitField(
+  PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
+same("missing lists the absent bits", held.missing(
+  PermissionFlagsBits.SendMessages + PermissionFlagsBits.BanMembers).join(","), "4");
+same("missing of what is held is empty", held.missing(PermissionFlagsBits.SendMessages).length, 0);
+
+const named = new PermissionsBitField(
+  PermissionFlagsBits.BanMembers + PermissionFlagsBits.ManageGuild);
+same("toArray names the bits", named.toArray().join(","), "BanMembers,ManageGuild");
+same("serialize maps names to true", JSON.stringify(named.serialize()),
+  '{"BanMembers":true,"ManageGuild":true}');
+
+// ---- PermissionOverwrites and the channel maths
+const everyone = new PermissionOverwrites({
+  id: "100", type: 0,
+  allow: String(PermissionFlagsBits.ViewChannel),
+  deny: String(PermissionFlagsBits.SendMessages),
+});
+same("overwrite keeps its id", everyone.id, "100");
+same("overwrite allow is a bitfield", everyone.allow.bitfield, PermissionFlagsBits.ViewChannel);
+same("overwrite round-trips to JSON", JSON.stringify(everyone.toJSON()),
+  '{"id":"100","type":0,"allow":"1024","deny":"2048"}');
+
+const member = new PermissionOverwrites({
+  id: "200", type: 1,
+  allow: String(PermissionFlagsBits.BanMembers),
+  deny: "0",
+});
+
+const base = PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages +
+  PermissionFlagsBits.EmbedLinks;
+const viaEveryone = computePermissions(base, everyone, undefined);
+check("an everyone deny removes a bit", !bitHas(viaEveryone, PermissionFlagsBits.SendMessages));
+check("an everyone deny leaves the others", bitHas(viaEveryone, PermissionFlagsBits.ViewChannel));
+const viaMember = computePermissions(base, everyone, member);
+check("a member allow adds a bit", bitHas(viaMember, PermissionFlagsBits.BanMembers));
+check("the everyone deny still applies", !bitHas(viaMember, PermissionFlagsBits.SendMessages));
+
+const adminBase = computePermissions(PermissionFlagsBits.Administrator, everyone, member);
+same("administrator bypasses overwrites", adminBase, PermissionsBitField.All);
+
+finish();
