@@ -170,6 +170,21 @@ export async fn run(): void {
 
     fake.reset();
     fake.answer(200, "{}");
+    client.mount(slash("quiet2", "Only you, twice")
+      .handles((ctx: any) => {
+        ctx.reply({ content: "x", ephemeral: true, flags: 64 });
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "t", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "quiet2", type: 1, options: [] },
+    });
+    eq(fake.body().data.flags, 64,
+      "an ephemeral reply whose flags already hold 64 stays at 64, not 128");
+
+    fake.reset();
+    fake.answer(200, "{}");
     client.mount(slash("slow", "Thinks first")
       .handles((ctx: any) => { ctx.think(); }));
     client._dispatch("INTERACTION_CREATE", {

@@ -5,7 +5,8 @@
 // methods that create a different structure return it too.
 
 import { Routes, REST } from "./rest.tdm";
-import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey } from "./core.tdm";
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr }
+  from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
@@ -68,8 +69,6 @@ export fn messagePayload(options: any): any {
   return applyComponentFlags(payload);
 }
 
-// The files to upload, or undefined when there are none, so a caller can
-// compare against one value instead of two.
 // Components V2 (text display, section, container, ...) only render when the
 // message carries the IsComponentsV2 flag, and Discord rejects content, embeds
 // and polls in the same message, so the flag is added here and a mix is an
@@ -95,10 +94,12 @@ export fn applyComponentFlags(payload: any): any {
       "put the text in display(...) instead";
   }
   const flags = hasKey(payload, "flags") ? payload.flags : 0;
-  payload.flags = flags + MessageFlags.IsComponentsV2;
+  payload.flags = bitOr(flags, MessageFlags.IsComponentsV2);
   return payload;
 }
 
+// The files to upload, or undefined when there are none, so a caller can
+// compare against one value instead of two.
 export fn messageFiles(options: any): any {
   if (typeof options === "string") { return undefined; }
   if (options === null || options === undefined) { return undefined; }

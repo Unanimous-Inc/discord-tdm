@@ -2,7 +2,7 @@
 
 import { User, GuildMember, messageFiles, applyComponentFlags } from "./structures.tdm";
 import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
-import { hasKey, optional } from "./core.tdm";
+import { hasKey, optional, bitOr } from "./core.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
 export fn interactionPayload(options: any): any {
@@ -33,7 +33,7 @@ export fn interactionPayload(options: any): any {
     data.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
   }
   if (optional(options, "ephemeral", false) === true) {
-    data.flags = optional(options, "flags", 0) + 64;
+    data.flags = bitOr(optional(options, "flags", 0), 64);
   } else if (hasKey(options, "flags")) {
     data.flags = options.flags;
   }
