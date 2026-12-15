@@ -541,25 +541,53 @@ export class RateLimitError {
 }
 
 // Parses an ISO-8601 timestamp ("2023-01-01T12:34:56.789000+00:00") to epoch
-// milliseconds. Tandem's Date host object only provides Date.now(), so this
-// is done by hand (days-from-civil algorithm).
+// milliseconds. Tandem's Date host object only provides Date.now(), so this is
+// done by hand (days-from-civil algorithm).
+//
+// Digits are read with charCodeAt rather than slice + Number: six slices per
+// timestamp is six string allocations, and a message frame parses two or three
+// timestamps before it reaches a handler. Measured 1.13-1.91 us per call with
+// slices and 0.27-0.46 us with char codes, 100,000 iterations each, interleaved
+// in one process (benchmarks/lib.tdm, parse-timestamp).
+fn twoDigits(s: string, i: number): number {
+  return (s.charCodeAt(i) - 48) * 10 + (s.charCodeAt(i + 1) - 48);
+}
+
+fn fourDigits(s: string, i: number): number {
+  return (s.charCodeAt(i) - 48) * 1000 + (s.charCodeAt(i + 1) - 48) * 100 +
+    (s.charCodeAt(i + 2) - 48) * 10 + (s.charCodeAt(i + 3) - 48);
+}
+
+fn isDigit(code: number): boolean { return code >= 48 && code <= 57; }
+
 export fn parseTimestamp(text: any): number {
   if (text === null || text === undefined) { return 0; }
-  const s: string = String(text);
+  // A number is already epoch milliseconds. It used to fall through to the
+  // string path, come out shorter than 19 characters, and answer 0.
+  if (typeof text === "number") { return text; }
+  const s: string = typeof text === "string" ? text : String(text);
   if (s.length < 19) { return 0; }
-  const year = Number(s.slice(0, 4));
-  const month = Number(s.slice(5, 7));
-  const day = Number(s.slice(8, 10));
-  const hour = Number(s.slice(11, 13));
-  const minute = Number(s.slice(14, 16));
-  const second = Number(s.slice(17, 19));
-  let millis = 0;
-  let rest = s.slice(19);
-  if (rest.startsWith(".")) {
-    const frac = rest.slice(1, 4);
-    millis = Number(frac.padEnd(3, "0"));
-    rest = rest.slice(1 + frac.length);
+  const year = fourDigits(s, 0);
+  const month = twoDigits(s, 5);
+  const day = twoDigits(s, 8);
+  const hour = twoDigits(s, 11);
+  const minute = twoDigits(s, 14);
+  const second = twoDigits(s, 17);
+
+  // ".789000": the milliseconds are the first three digits of the fraction, and
+  // a shorter fraction is padded with zeros, as before.
+  let at: number = 19;
+  let millis: number = 0;
+  if (s.length > 20 && s.charCodeAt(19) === 46) {
+    const a: number = s.charCodeAt(20);
+    const b: number = s.length > 21 ? s.charCodeAt(21) : 48;
+    const c: number = s.length > 22 ? s.charCodeAt(22) : 48;
+    millis = (isDigit(a) ? a - 48 : 0) * 100 + (isDigit(b) ? b - 48 : 0) * 10 +
+      (isDigit(c) ? c - 48 : 0);
+    at = 20;
+    while (at < s.length && isDigit(s.charCodeAt(at))) { at++; }
   }
+
   let y = year;
   if (month <= 2) { y--; }
   const era = Math.floor(y / 400);
@@ -568,11 +596,14 @@ export fn parseTimestamp(text: any): number {
   const doy = Math.floor((153 * mp + 2) / 5) + day - 1;
   const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
   const days = era * 146097 + doe - 719468;
+
   let offsetMinutes = 0;
-  if (rest.startsWith("+")) {
-    offsetMinutes = Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6));
-  } else if (rest.startsWith("-")) {
-    offsetMinutes = -(Number(rest.slice(1, 3)) * 60 + Number(rest.slice(4, 6)));
+  if (at < s.length) {
+    const sign: number = s.charCodeAt(at);
+    if ((sign === 43 || sign === 45) && s.length >= at + 6) {
+      const off = twoDigits(s, at + 1) * 60 + twoDigits(s, at + 4);
+      offsetMinutes = sign === 45 ? -off : off;
+    }
   }
   return ((days * 24 + hour) * 60 + minute - offsetMinutes) * 60000 +
     second * 1000 + millis;

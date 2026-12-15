@@ -233,6 +233,25 @@ export async fn run(): void {
     eq(optional({ a: null }, "a", 9), 9, "optional treats null as absent");
   });
 
+  await area("timestamp-shapes", () => {
+    // The parser reads character codes, so every shape the API sends has to be
+    // pinned: six fraction digits, three, one, none, Z, and both offsets.
+    eq(parseTimestamp("2024-01-01T12:34:56.789000+00:00"), 1704112496789,
+      "six fraction digits, +00:00");
+    eq(parseTimestamp("2023-01-01T00:00:00.000Z"), 1672531200000, "a Z suffix");
+    eq(parseTimestamp("2020-02-29T23:59:59.999+05:30"), 1583000999999,
+      "a leap day with a positive offset");
+    eq(parseTimestamp("1970-01-01T00:00:00+00:00"), 0, "the epoch, no fraction");
+    eq(parseTimestamp("2024-06-15T08:00:00.5-07:00"), 1718463600500,
+      "one fraction digit and a negative offset");
+    eq(parseTimestamp("1999-12-31T23:59:59.123456-03:00"), 946695599123,
+      "six digits and -03:00");
+    eq(parseTimestamp(null), 0, "null is zero");
+    eq(parseTimestamp(1704112496789), 1704112496789,
+      "a number is already epoch milliseconds, not zero");
+    eq(parseTimestamp("2024-01-01"), 0, "a date without a time is not a timestamp");
+  });
+
   await area("collection-delete", () => {
     const c = new Collection();
     for (let i = 0; i < 100; i++) { c.set("k" + String(i), i); }
