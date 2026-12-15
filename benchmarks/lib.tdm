@@ -13,7 +13,7 @@
 // only ever makes a round slower, so the minimum is the closest thing to a
 // measurement and the median says how noisy the box was.
 
-import { Collection } from "../src/core.tdm";
+import { Collection, parseTimestamp } from "../src/core.tdm";
 import { PermissionsBitField } from "../src/permissions.tdm";
 import { PermissionFlagsBits } from "../src/constants.tdm";
 import { REST } from "../src/rest.tdm";
@@ -226,6 +226,22 @@ export fn main(): void {
       }
     });
     process.stdout.write("deletes_removed," + String(removed) + "\n");
+  }
+
+  // Every message and member carries timestamps, so this runs several times a
+  // frame.
+  {
+    const stamp: string = "2024-01-01T12:34:56.789000+00:00";
+    measure("parse-timestamp", 200000, () => {
+      for (let i = 0; i < 200000; i++) {
+        const at: number = parseTimestamp(stamp);
+      }
+    });
+    measure("parse-timestamp-number", 200000, () => {
+      for (let i = 0; i < 200000; i++) {
+        const at2: number = parseTimestamp(1704112496789);
+      }
+    });
   }
 
   const perms = new PermissionsBitField(
