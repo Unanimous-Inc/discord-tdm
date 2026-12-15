@@ -318,6 +318,60 @@ export async fn run(): void {
     eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
   });
 
+  await area("paging", async () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    // Three pages: two, two, then one - fewer than asked, which is the end of
+    // the history and has to stop the walk.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000010"),
+      messageData("920000000000000009")]));
+    fake.answer(200, JSON.stringify([messageData("920000000000000008"),
+      messageData("920000000000000007")]));
+    fake.answer(200, JSON.stringify([messageData("920000000000000006")]));
+    const all: any = await channel.fetchAllMessages({ limit: 10, pageSize: 2 });
+    eq(all.size, 5, "the pager collects every page");
+    eq(fake.count, 3, "one request per page, and it stops at the short page");
+    eq(fake.at(0).url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages?limit=2",
+      "the first page has no cursor");
+    eq(fake.at(1).url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages" +
+      "?limit=2&before=920000000000000009",
+      "the second page starts older than the last message of the first");
+    eq(all.first().id, "920000000000000010", "the newest message is first");
+
+    // A limit smaller than a page is one request for exactly that many.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000011")]));
+    const two: any = await channel.fetchAllMessages({ limit: 1 });
+    eq(two.size, 1, "the limit is the limit");
+    eq(fake.count, 1, "and one request is enough");
+
+    // pageSize is capped at Discord's 100 per request.
+    fake.reset();
+    fake.always(200, "[]");
+    await channel.fetchAllMessages({ limit: 500, pageSize: 500 });
+    check(fake.at(0).url.indexOf("limit=100") > 0,
+      "a page is never asked for more than 100 messages");
+
+    // An empty channel answers an empty collection rather than looping.
+    fake.reset();
+    fake.answer(200, "[]");
+    const none: any = await channel.fetchAllMessages({ limit: 10 });
+    eq(none.size, 0, "an empty channel gives an empty collection");
+    eq(fake.count, 1, "after one request");
+
+    // before starts the walk older than a given message.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000005")]));
+    await channel.fetchAllMessages({ limit: 1, before: "920000000000000006" });
+    check(fake.at(0).url.indexOf("before=920000000000000006") > 0,
+      "a cursor given by the caller is the first cursor used");
+  });
+
   await area("dm", () => {
     const wire: any = wired();
     const dm: any = wire.client._addChannel({

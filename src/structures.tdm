@@ -631,6 +631,42 @@ export class TextChannel extends Channel {
     return out;
   }
 
+  // Pages back through history. One request carries at most 100 messages, so a
+  // bot that wants 1,000 has to walk `before` itself; this does that walk:
+  //
+  //   const recent = await channel.fetchAllMessages({ limit: 500 });
+  //   for (const m of recent.values()) { ... }
+  //
+  // Newest first, and it stops at the end of the channel rather than asking
+  // again forever. options: limit (default 500), pageSize (default 100, capped
+  // at Discord's 100), before (start older than this message id).
+  async fetchAllMessages(options: any = null): any {
+    const limit: number = options === null ? 500 : optional(options, "limit", 500);
+    const before: string = options === null ? "" : optional(options, "before", "");
+    let pageSize: number = options === null ? 100 : optional(options, "pageSize", 100);
+    if (pageSize > 100) { pageSize = 100; }
+    if (pageSize < 1) { pageSize = 1; }
+    const out = new Collection();
+    let cursor: string = before;
+    while (out.size < limit) {
+      let want: number = limit - out.size;
+      if (want > pageSize) { want = pageSize; }
+      let query: string = "limit=" + String(want);
+      if (cursor !== "") { query = query + "&before=" + cursor; }
+      const data: any = this.client.rest.get(Routes.channelMessages(this.id),
+        { query: query });
+      if (data === null || data === undefined || data.length === 0) { break; }
+      for (const m of data) {
+        const msg = new Message(this.client, m);
+        this.messages.set(msg.id, msg);
+        if (!out.has(msg.id)) { out.set(msg.id, msg); }
+        cursor = msg.id;
+      }
+      if (data.length < want) { break; }
+    }
+    return out;
+  }
+
   bulkDelete(messages: any, filterOld: boolean = true): any {
     const ids: string[] = [];
     if (typeof messages === "string") {
