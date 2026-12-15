@@ -384,6 +384,8 @@ export class BitField {
 
   valueOf(): number { return this.bitfield; }
 
+  toString(): string { return String(this.bitfield); }
+
   toJSON(): number { return this.bitfield; }
 
   serialize(): any {
@@ -671,21 +673,40 @@ export fn resolveColor(color: any): number {
 }
 
 // Splits "name:id" / "<:name:id>" style emoji into its parts.
+// A parsed emoji. A class rather than an object literal with a closure: two
+// object literals carrying their own `toString` closures in the same exported
+// function made an unrelated symbol (parseTimestamp) resolve to the wrong
+// function in the flattened single-process build.
+export class ParsedEmoji {
+  animated: boolean;
+  name: string;
+  id: any;
+
+  constructor(animated: boolean, name: string, id: any) {
+    this.animated = animated;
+    this.name = name;
+    this.id = id;
+  }
+
+  toString(): string {
+    if (this.id === null || this.id === undefined) { return this.name; }
+    return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
+  }
+}
+
 export fn parseEmoji(text: string): any {
   let t = text;
   if (t.startsWith("<")) { t = t.slice(1, t.length - 1); }
   let animated = false;
   if (t.startsWith("a:")) { animated = true; t = t.slice(2); }
   else if (t.startsWith(":")) { t = t.slice(1); }
+  // A bare emoji carries no id. discord.js answers { animated: false, name,
+  // id: null } here rather than null, and a bot reading the emoji out of a
+  // reaction gets an object it can use either way.
+  if (!t.includes(":")) { return new ParsedEmoji(false, text, null); }
   const parts = t.split(":");
   if (parts.length !== 2) { return null; }
   const id = parts[1];
   if (id.length < 17 || id.length > 19) { return null; }
-  return {
-    animated: animated,
-    name: parts[0],
-    id: id,
-    toString: (): string =>
-      (animated ? "<a:" : "<:") + parts[0] + ":" + id + ">",
-  };
+  return new ParsedEmoji(animated, parts[0], id);
 }

@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the interaction-flows wave: 87 full, 19 partial, 19 not at all. Rows fully tested
+after the primitives wave: 88 full, 20 partial, 17 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -169,13 +169,13 @@ nothing today.
 | G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only via components |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | part | invite url/expiry, webhook url; `Presence`/`Activity` not covered |
 | G10 | `ApplicationCommand` | yes | yes | part | select-menu and modal-submit flows end to end; the structure itself only via the registry |
-| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | no | |
+| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | part | `Poll`, `GuildScheduledEvent` and `ThreadMember`; `StageInstance` is not covered |
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | no | yes | no | implemented, undocumented |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
 | G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
 | G15 | `Collection` | yes | yes | yes | 21 of 23 methods; `sort` by key and the `Raw` helpers are not covered |
-| G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | no | only via `PermissionsBitField` |
-| G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | 3 of 16 formatters |
+| G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | yes | bits, listeners, snowflake round-trip |
+| G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
 | G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | lifetimes, last-write timing, nested member and message caches, the loop |
 | G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |

@@ -221,7 +221,12 @@ export async fn run(): void {
     const animated: any = parseEmoji("<a:spin:123456789012345678>");
     eq(animated.animated, true, "an animated emoji");
     eq(animated.toString(), "<a:spin:123456789012345678>", "animated round trips");
-    eq(parseEmoji("not an emoji"), null, "text that is not an emoji is null");
+    // discord.js answers { animated: false, name: text, id: null } for
+    // anything without a colon rather than null, so a caller that parsed a
+    // reaction's emoji always has an object to read.
+    eq(parseEmoji("not an emoji").name, "not an emoji",
+      "text without a colon is its own name");
+    eq(parseEmoji("not an emoji").id, null, "and carries no id");
     eq(parseEmoji(":wave:123"), null, "an id too short to be a snowflake is null");
 
     eq(hasKey({ a: 1 }, "a"), true, "hasKey");

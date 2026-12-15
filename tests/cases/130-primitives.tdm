@@ -1,0 +1,178 @@
+// The primitives and small structures a bot prints with: formatters, escaping,
+// colours, emoji, snowflakes, bit fields, the emitter, and the long-tail
+// structures nothing had run.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/130-primitives.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import {
+  Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode, resolveColor,
+  parseEmoji, SnowflakeUtil, BitField, Emitter, bitHas,
+} from "../../src/core.tdm";
+import { Colors } from "../../src/constants.tdm";
+import { Poll, ThreadMember, GuildScheduledEvent } from "../../src/structures.tdm";
+
+fn collect(emitter: any, event: string): any[] {
+  const out: any[] = [];
+  emitter.on(event, (...args: any[]) => { out.push(args[0]); });
+  return out;
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("formatters", () => {
+    eq(Formatters.userMention("1"), "<@1>", "userMention");
+    eq(Formatters.memberMention("1"), "<@!1>", "memberMention");
+    eq(Formatters.channelMention("1"), "<#1>", "channelMention");
+    eq(Formatters.roleMention("1"), "<@&1>", "roleMention");
+    eq(Formatters.slashCommandMention("1", "ping"), "</ping:1>",
+      "slashCommandMention");
+    eq(Formatters.time(1704112496789), "<t:1704112496:f>", "time defaults to f");
+    eq(Formatters.time(1704112496789, "R"), "<t:1704112496:R>", "time takes a style");
+    eq(Formatters.bold("x"), "**x**", "bold");
+    eq(Formatters.italic("x"), "*x*", "italic");
+    eq(Formatters.underline("x"), "__x__", "underline");
+    eq(Formatters.strikethrough("x"), "~~x~~", "strikethrough");
+    eq(Formatters.spoiler("x"), "||x||", "spoiler");
+    eq(Formatters.inlineCode("x"), "`x`", "inlineCode");
+    eq(Formatters.codeBlock("tdm", "println(1)"), "```tdm\nprintln(1)\n```",
+      "codeBlock");
+    eq(Formatters.quote("x"), "> x", "quote");
+    eq(Formatters.blockQuote("x"), ">>> x", "blockQuote");
+    eq(Formatters.heading("Title"), "# Title", "heading defaults to level 1");
+    eq(Formatters.heading("Title", 3), "### Title", "heading takes a level");
+    eq(Formatters.subtext("x"), "-# x", "subtext");
+    eq(Formatters.hyperlink("https://example.com", "here"), "[here](https://example.com)",
+      "hyperlink");
+  });
+
+  await area("escaping", () => {
+    eq(escapeMarkdown("a*b_c~d`e>f|g"), "a\\*b\\_c\\~d\\`e\\>f\\|g",
+      "every markdown character is escaped");
+    eq(escapeMarkdown("nothing here"), "nothing here", "plain text is untouched");
+    eq(escapeInlineCode("a`b"), "a\\`b", "inline code escapes its backtick");
+    eq(escapeCodeBlock("```tdm"), "\\`\\`\\`tdm", "a code block fence is escaped");
+  });
+
+  await area("colors", () => {
+    eq(resolveColor(3447003), 3447003, "a number passes through");
+    eq(resolveColor("#3498db"), 3447003, "a hex string");
+    eq(resolveColor("3498db"), 3447003, "a hex string without the hash");
+    eq(resolveColor("Blurple"), Colors.Blurple, "a palette name");
+    eq(resolveColor("Default"), 0, "Default is zero");
+    const random = resolveColor("Random");
+    check(random >= 0 && random <= 16777215, "Random is in range: " + String(random));
+    eq(resolveColor(0), 0, "zero stays zero");
+  });
+
+  await area("emoji-parse", () => {
+    eq(parseEmoji("👍").name, "👍", "a unicode emoji is its own name");
+    eq(parseEmoji("👍").id, null, "and has no id, as discord.js answers");
+    eq(parseEmoji("👍").toString(), "👍", "and prints as itself");
+    eq(parseEmoji("not-an-emoji").name, "not-an-emoji",
+      "text without a colon is its own name rather than null");
+    eq(parseEmoji("<:party:930000000000000001>").id, "930000000000000001",
+      "a custom emoji carries its id");
+    eq(parseEmoji("<:party:930000000000000001>").name, "party", "and its name");
+    eq(parseEmoji("<:party:930000000000000001>").animated, false,
+      "a static emoji is not animated");
+    eq(parseEmoji("<a:spin:930000000000000002>").animated, true,
+      "an animated emoji says so");
+  });
+
+  await area("snowflakes", () => {
+    // 2024-01-01T12:34:56.789Z as a snowflake.
+    const id: string = "1190689232000000001";
+    const at: number = SnowflakeUtil.timestamp(id);
+    eq(typeof at, "number", "timestamp answers a number");
+    check(at > 1700000000000 && at < 1800000000000,
+      "and a plausible epoch second: " + String(at));
+    const parts: any = SnowflakeUtil.decompose(id);
+    eq(parts.timestamp, at, "decompose agrees with timestamp");
+    eq(typeof parts.workerId, "number", "decompose reports a worker");
+    eq(typeof parts.increment, "number", "and an increment");
+    const generated: string = SnowflakeUtil.generate(1704112496789);
+    eq(SnowflakeUtil.timestamp(generated), 1704112496789,
+      "a generated id round-trips to the millisecond it was made from");
+  });
+
+  await area("bitfield", () => {
+    const field = new BitField(0);
+    field.add(1);
+    field.add(4);
+    eq(field.bitfield, 5, "add");
+    eq(field.has(5), true, "has every bit");
+    eq(field.has(1), true, "has one bit");
+    eq(field.has(2), false, "not a bit that is absent");
+    eq(field.any(2), false, "any on nothing that overlaps");
+    eq(field.any(3), true, "any on one that does");
+    field.remove(1);
+    eq(field.bitfield, 4, "remove");
+    eq(field.equals(4), true, "equals");
+    eq(field.toArray(), [4], "toArray");
+    eq(field.serialize(), { "4": true }, "serialize");
+    eq(field.toJSON(), 4, "toJSON is the number");
+    eq(field.valueOf(), 4, "valueOf is the number");
+    eq(String(field), "4", "and it prints as the number");
+    eq(bitHas(5, 4), true, "bitHas sees a set bit");
+    eq(bitHas(5, 2), false, "and misses an unset one");
+  });
+
+  await area("emitter", () => {
+    const emitter = new Emitter();
+    const got: any[] = [];
+    emitter.on("ping", (v: any) => { got.push(v); });
+    emitter.on("ping", (v: any) => { got.push("second:" + String(v)); });
+    eq(emitter.listenerCount("ping"), 2, "two listeners");
+    eq(emitter.listenerCount("none"), 0, "none for an unused event");
+    eq(emitter.emit("ping", 1), true, "emit answers true when it delivered");
+    eq(got, [1, "second:1"], "every listener ran, in order");
+    eq(emitter.emit("none", 1), false, "emit answers false for no listeners");
+
+    let onceCount: number = 0;
+    emitter.once("ping", () => { onceCount++; });
+    emitter.emit("ping", 2);
+    emitter.emit("ping", 3);
+    eq(onceCount, 1, "once fires exactly once");
+    eq(emitter.listenerCount("ping"), 2, "and removes itself");
+
+    emitter.removeAllListeners("ping");
+    eq(emitter.listenerCount("ping"), 0, "removeAllListeners empties one event");
+    eq(emitter.emit("ping", 4), false, "and emit then reports nothing delivered");
+  });
+
+  await area("long-tail", () => {
+    const poll = new Poll({
+      question: { text: "Best engine?" },
+      answers: [{ answer_id: 1, poll_media: { text: "Tandem" } }],
+      expiry: Date.now() + 60000, allow_multiselect: true, layout_type: 1,
+      results: { is_finalized: false, answer_counts: [{ id: 1, count: 3 }] },
+    });
+    eq(poll.question, "Best engine?", "a poll carries its question");
+    eq(poll.answers.length, 1, "and its answers");
+    eq(poll.allowMultiselect, true, "and whether it is multi-select");
+    eq(poll.expired, false, "a poll in the future is not expired");
+    eq(poll.answerCounts, [{ id: 1, count: 3 }], "and its counts");
+    eq(new Poll({ question: { text: "q" } }).answerCounts, [],
+      "a poll with no counts answers an empty array");
+
+    const member = new ThreadMember({
+      id: "1", user_id: "2", join_timestamp: "2024-01-01T12:34:56.789000+00:00",
+      flags: 1,
+    });
+    eq(member.userId, "2", "a thread member has a user id");
+    eq(member.joinTimestamp, 1704112496789, "and a join timestamp");
+    eq(member.flags, 1, "and flags");
+    eq(new ThreadMember({}).id, "", "an empty payload gives empty fields");
+
+    const event = new GuildScheduledEvent(null, {
+      id: "930000000000000001", guild_id: "4", name: "Launch",
+      scheduled_start_time: "2024-01-01T12:34:56.789000+00:00",
+      entity_type: 3, status: 1, user_count: 7,
+    });
+    eq(event.name, "Launch", "a scheduled event has a name");
+    eq(event.userCount, 7, "and a user count");
+    eq(event.url, "https://discord.com/events/4/930000000000000001",
+      "and a url that points at it");
+  });
+}

@@ -1599,11 +1599,14 @@ export class GuildScheduledEvent {
     this.creatorId = data.creator_id ?? "";
     this.name = data.name;
     this.description = data.description ?? "";
-    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time);
+    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time ?? null);
     this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time ?? null);
-    this.privacyLevel = data.privacy_level;
-    this.status = data.status;
-    this.entityType = data.entity_type;
+    // Every field below is optional in a partial payload (a gateway event can
+    // carry only the fields that changed), and an undefined in a typed field is
+    // a process death rather than a missing value.
+    this.privacyLevel = data.privacy_level ?? 0;
+    this.status = data.status ?? 0;
+    this.entityType = data.entity_type ?? 0;
     this.userCount = data.user_count ?? 0;
   }
 
