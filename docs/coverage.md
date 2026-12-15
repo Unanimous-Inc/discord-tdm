@@ -144,7 +144,7 @@ gateway became injectable.
 | F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | part | `count` and `ids` only |
 | F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | shard reconnect paths partially |
 | F13 | `bot.shardOf(guildId)` | yes | yes | no | |
-| F14 | startup spaces IDENTIFY 5s per bucket | yes | no | yes | fixed: the wait now gates each start |
+| F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
 | F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | |
 | F16 | REST 429 -> `RateLimitError` | yes | part | part | 429 shape asserted; no retry |
 | F17 | `ShardingManager` (process sharding) | yes | yes | no | two fixtures exist, not wired into any suite |
