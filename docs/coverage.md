@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the payload-keys wave: 90 full, 20 partial, 17 not at all. Rows fully tested
+after the user-identity wave: 91 full, 20 partial, 17 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -53,6 +53,7 @@ to "part".
 | A26 | `userCommand` / `messageCommand` | no | yes | yes | implemented, undocumented |
 | A27 | `.localize(locale, name, description)` / `.argLocalize(...)` | yes | yes | yes | command and argument localizations in the registration payload |
 | A28 | every builder field reaches `toJSON()` | yes | yes | yes | the payload-filter guard: set each field, assert the payload carries it |
+| A29 | one `User` object per id while cached (`message.author === message.member.user`) | yes | yes | yes | identity across a message, a member event and an interaction; the sweep breaking it is pinned too |
 
 ## B. Reading arguments inside a handler
 

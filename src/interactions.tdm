@@ -78,7 +78,7 @@ export class Interaction {
     this.member = !hasKey(data, "member") || this.guildId === ""
       ? null : new GuildMember(client, this.guildId, data.member);
     this.user = hasKey(data, "user")
-      ? new User(client, data.user)
+      ? client._resolveUser(data.user)
       : this.member.user;
   }
 

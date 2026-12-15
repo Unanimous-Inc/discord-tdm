@@ -327,6 +327,31 @@ message cache as it walks them. Today `sweep()` is the only writer, and the copy
 on the collection is what `Collection.sweep` reads, so if anything else ever
 sets a collection's `ttl` directly the last writer wins.
 
+### One object per user
+
+A `User` is built in one place, so a payload naming a user the cache already
+holds gets that object back rather than a second copy. That is the reference
+identity discord.js gives, and code compares these objects with `===`:
+
+```tandem
+bot.whenMessage((message: any) => {
+  message.author === message.member.user;              // true, not just .equals()
+  message.author === bot.users.get(message.author.id); // and it is the cache entry
+});
+```
+
+The cache is the boundary of that promise. Inside one frame the author and the
+member's user are always the same object. Across frames it holds while the entry
+is in `bot.users`, which with no lifetime means until the process exits. Give
+users a lifetime (`bot.sweep({ users: 600000 })`) and one nobody has written for
+ten minutes is dropped: the next payload for that id builds a new object, so
+`===` against a reference you kept is then false while `.equals()` — by id — is
+still true. Carry ids across frames, not user objects.
+
+Every user the client sees goes into that cache, message authors included, so a
+bot in a very large hall should set a `users` lifetime: with none, the cache
+grows with the number of distinct users the bot has ever seen.
+
 ### Reading history
 
 One request carries at most 100 messages, so anything past a screenful has to

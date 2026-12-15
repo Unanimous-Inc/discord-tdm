@@ -8,6 +8,15 @@ import { PermissionsBitField, PermissionOverwrites, computePermissions }
 import { Guild, GuildMember } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { BitField, Collection } from "../../src/core.tdm";
+import { Client } from "../../src/client.tdm";
+
+// A member carries its own client (it resolves its user through the client's
+// cache), so the fixture needs a real one even though nothing here talks to
+// Discord: no transport is installed and no request is made.
+fn stubClient(): any {
+  const client: any = new Client(0);
+  return client;
+}
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -125,7 +134,7 @@ export async fn run(): void {
   // the old arithmetic gave a member a permission nobody granted them and took
   // away the one they did have.
   await area("guild-member-roles", () => {
-    const client: any = { guilds: new Collection() };
+    const client: any = stubClient();
     const guild = new Guild(client, {
       id: "900000000000000001", name: "g", roles: [
         { id: "900000000000000001", name: "@everyone", color: 0, hoist: false, managed: false, mentionable: false,
@@ -164,7 +173,7 @@ export async fn run(): void {
   });
 
   await area("guild-member-channel", () => {
-    const client: any = { guilds: new Collection() };
+    const client: any = stubClient();
     const guild = new Guild(client, {
       id: "900000000000000001", name: "g", roles: [
         { id: "900000000000000001", name: "@everyone", color: 0, hoist: false, managed: false, mentionable: false,

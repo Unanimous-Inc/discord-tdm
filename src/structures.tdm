@@ -317,7 +317,7 @@ export class GuildMember {
     this.client = client;
     this.raw = data;
     this.guildId = guildId;
-    this.user = new User(client, data.user);
+    this.user = client._resolveUser(data.user);
     this.nickname = optional(data, "nick", "");
     this.roles = new Collection();
     for (const id of optional(data, "roles", [])) { this.roles.set(id, id); }
@@ -739,7 +739,7 @@ export class DMChannel extends TextChannel {
 
   constructor(client: any, data: any) {
     super(client, data);
-    this.recipient = new User(client, hasKey(data, "recipients")
+    this.recipient = client._resolveUser(hasKey(data, "recipients")
       ? data.recipients[0] : data.recipient);
   }
 
@@ -951,7 +951,7 @@ export class Message {
     this.id = data.id;
     this.channelId = data.channel_id;
     this.guildId = optional(data, "guild_id", "");
-    this.author = new User(client, data.author);
+    this.author = client._resolveUser(data.author);
     this.member = !hasKey(data, "member") || this.guildId === ""
       ? null : new GuildMember(client, this.guildId, data.member);
     this.content = optional(data, "content", "");
@@ -1352,7 +1352,7 @@ export class Invite {
     this.code = data.code;
     this.guild = optional(data, "guild", null);
     this.channel = optional(data, "channel", null);
-    this.inviter = hasKey(data, "inviter") ? new User(client, data.inviter) : null;
+    this.inviter = hasKey(data, "inviter") ? client._resolveUser(data.inviter) : null;
     this.uses = optional(data, "uses", 0);
     this.maxUses = optional(data, "max_uses", 0);
     this.maxAge = optional(data, "max_age", 0);
@@ -1393,7 +1393,7 @@ export class Webhook {
     this.channelId = optional(data, "channel_id", "");
     this.guildId = optional(data, "guild_id", "");
     this.applicationId = optional(data, "application_id", "");
-    this.owner = hasKey(data, "user") ? new User(client, data.user) : null;
+    this.owner = hasKey(data, "user") ? client._resolveUser(data.user) : null;
     this.avatar = optional(data, "avatar", null);
   }
 

@@ -424,6 +424,61 @@ export async fn run(): void {
       "a cursor given by the caller is the first cursor used");
   });
 
+  // discord.js keeps one User per id while the cache holds it, so a message's
+  // author and its member's user are the same object. Identity, not equality:
+  // handler code compares them with `===`, and a second copy would silently
+  // fail every such comparison.
+  await area("user-identity", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    const seen: any[] = [];
+    client.whenMessage((m: any) => { seen.push(m); });
+
+    const member = { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" };
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000001", { member: member }));
+    const first: any = seen[0];
+    eq(first.author === first.member.user, true,
+      "a message's author is its member's user, one object");
+    eq(first.author === client.users.get(userData().id), true,
+      "and the author is the cache entry");
+    eq(first.member.user === client.users.get(userData().id), true,
+      "the member's user is that entry too");
+
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000002", { member: member }));
+    eq(seen[1].author === first.author, true,
+      "a later message from the same person reuses the object");
+    eq(seen[1].author.equals(first.author), true, "and equality agrees, as it must");
+
+    client._dispatch("GUILD_MEMBER_ADD", {
+      guild_id: "900000000000000001", user: userData(), roles: [],
+      joined_at: "2024-01-01T00:00:00Z",
+    });
+    const added: any = client.guilds.get("900000000000000001");
+    check(added === undefined, "no guild is cached here, so nothing was stored for it");
+    eq(seen.length, 2, "a member event for an uncached guild still emits, not crashes");
+
+    // A payload without a username must not blank the cached one.
+    eq(client._resolveUser({ id: userData().id }) === first.author, true,
+      "a partial payload returns the cached object");
+    eq(first.author.username, "arti", "and leaves its fields alone");
+
+    const renamed: any = client._resolveUser(userData({ username: "renamed" }));
+    eq(renamed === first.author, true, "a full payload returns the same object");
+    eq(first.author.username, "renamed", "and patches it in place");
+
+    // An interaction carries both a user and a member holding the same user.
+    const interaction: any = client._addInteraction({
+      id: "930000000000000001", application_id: "2", token: "t", type: 2,
+      guild_id: "900000000000000001",
+      data: { id: "1", name: "status", type: 1, options: [] },
+      user: userData(), member: { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" },
+    });
+    eq(interaction.user === interaction.member.user, true,
+      "an interaction's user is its member's user");
+    eq(interaction.user === first.author, true,
+      "and it is the object the message author already was");
+  });
+
   await area("dm", () => {
     const wire: any = wired();
     const dm: any = wire.client._addChannel({
