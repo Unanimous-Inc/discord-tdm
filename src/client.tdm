@@ -118,6 +118,8 @@ export class Client extends Emitter {
   componentHandlers: any = {};
   componentPrefixes: any[] = [];
   componentCollectors: any[] = [];
+  cacheTTLs: any = {};
+  sweeping: boolean = true;
   // Dispatch does not walk componentCollectors: a waiting collector always
   // knows its message, so it lives in the bucket for that message. Only the
   // collectors that name no message are scanned for every interaction.
@@ -422,6 +424,70 @@ export class Client extends Emitter {
   deleteInteractionResponse(applicationId: string, token: string): any {
     return this.rest.delete(Routes.webhookOriginal(applicationId, token),
       { auth: false });
+  }
+
+  // ---- cache lifetimes ----------------------------------------------------
+
+  // Sets how long a cache entry may sit unused before a sweep drops it, and
+  // returns the client so it can be chained. Lifetimes are milliseconds; 0 (the
+  // default) means the cache keeps everything, as before.
+  //
+  //   bot.sweep({ guilds: 3600000, users: 600000, members: 900000,
+  //               messages: 300000, channels: 1800000 });
+  //   await bot.sweepForever(30000);   // from the bot's own main
+  sweep(options: any = {}): Client {
+    this.guilds.ttl = optional(options, "guilds", 0);
+    this.users.ttl = optional(options, "users", 0);
+    this.channels.ttl = optional(options, "channels", 0);
+    this.cacheTTLs = {
+      members: optional(options, "members", 0),
+      messages: optional(options, "messages", 0),
+    };
+    return this;
+  }
+
+  // One pass now. Members and messages live in per-guild and per-channel
+  // collections, so their lifetimes are applied as the pass walks them.
+  sweepNow(): any {
+    const memberTTL: number = optional(this.cacheTTLs, "members", 0);
+    const messageTTL: number = optional(this.cacheTTLs, "messages", 0);
+    let members: number = 0;
+    for (const guild of this.guilds.values()) {
+      if (memberTTL > 0) {
+        guild.members.ttl = memberTTL;
+        members += guild.members.sweep();
+      }
+    }
+    let messages: number = 0;
+    for (const channel of this.channels.values()) {
+      if (messageTTL > 0 && channel.messages !== undefined) {
+        channel.messages.ttl = messageTTL;
+        messages += channel.messages.sweep();
+      }
+    }
+    return {
+      guilds: this.guilds.sweep(),
+      users: this.users.sweep(),
+      channels: this.channels.sweep(),
+      members: members,
+      messages: messages,
+    };
+  }
+
+  // Sweeps every `interval` ms until stopSweeper(). Awaited from the bot's own
+  // main, because a coroutine nobody awaits never starts in Tandem.
+  async sweepForever(interval: number = 30000): any {
+    let swept: any = null;
+    while (this.sweeping) {
+      await delay(interval);
+      if (this.sweeping) { swept = this.sweepNow(); }
+    }
+    return swept;
+  }
+
+  stopSweeper(): Client {
+    this.sweeping = false;
+    return this;
   }
 
   // ---- collectors ---------------------------------------------------------

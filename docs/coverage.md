@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the structures wave: 86 full, 16 partial, 22 not at all. Rows fully tested
+after the cache wave: 87 full, 16 partial, 22 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -177,6 +177,7 @@ nothing today.
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | no | only via `PermissionsBitField` |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | 3 of 16 formatters |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
+| G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | lifetimes, last-write timing, nested member and message caches, the loop |
 | G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
 | G19 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
 | G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |

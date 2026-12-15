@@ -275,6 +275,29 @@ bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
 
+### Cache lifetimes
+
+Caches keep what they are given until you tell them otherwise:
+
+```tandem
+bot.sweep({ guilds: 3600000, users: 600000, members: 900000, messages: 300000 })
+   .start();                                   // lifetimes in milliseconds
+await bot.sweepForever(30000);                 // sweep every 30 s, from main
+```
+
+`sweepNow()` runs one pass and returns what it dropped:
+`{ guilds, users, channels, members, messages }`. Members live in per-guild
+caches and messages in per-channel ones, so their lifetimes are applied as the
+pass walks the guilds and channels. `sweepForever(interval)` repeats until
+`stopSweeper()`, and has to be awaited from the bot's own main because a
+coroutine nothing awaits never starts in Tandem. A lifetime of 0 — the default —
+keeps everything, and a write with no lifetime set costs one comparison and
+nothing else.
+
+An entry is timed from its **last write**, not its first, so re-caching a member
+on every event keeps that member alive. Entries that predate the lifetime being
+set are stamped by the first sweep rather than dropped by it.
+
 ### Waiting for a click
 
 A confirmation or a pager needs the next click, not a handler for every
@@ -427,6 +450,26 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   its timestamp) are not exact: `SnowflakeUtil.decompose` reports `workerId`,
   `processId` and `increment` exactly only for ids small enough to fit in 53
   bits. `timestamp` is always right. Nothing in the library routes on them.
+
+## What the runtime checks for you
+
+Filling a typed field with `undefined` on a typed receiver is a **runtime type
+error that ends the process** — it prints the class, the field and the source
+position, and exits 1:
+
+```
+$ tandem run undef.tdm
+src/structures.tdm:274:16: Type error: field 'color' of class 'Role' expects number but got undefined
+  at _patch (src/structures.tdm:267:1)
+  at tandem_init
+```
+
+It is not raised when the receiver is `any`: `role.color = undefined` through an
+`any` binding stores `undefined` and a later read returns it. So a `_patch`
+method — the place where a partial API answer lands — has to guard each field
+itself, which is what every `_patch` in `src/structures.tdm` now does
+(`if (data.color !== undefined) { this.color = data.color; }`) and why a
+partial answer is pinned by a test.
 
 ## Compiler limits worked around
 

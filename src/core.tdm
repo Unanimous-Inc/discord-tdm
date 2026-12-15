@@ -88,6 +88,10 @@ export class Collection {
   items: any = {};
   order: string[] = [];
   seen: any = {};
+  // Set by Client.sweep(): 0 means nothing expires, and only then is a write
+  // charged for its timestamp.
+  ttl: number = 0;
+  times: any = {};
 
   get size(): number { return this.order.length; }
 
@@ -97,7 +101,38 @@ export class Collection {
       this.seen[key] = true;
     }
     this.items[key] = value;
+    if (this.ttl > 0) { this.times[key] = Date.now(); }
     return value;
+  }
+
+  // Drops every entry last written more than ttl ms ago, in one pass, and
+  // returns how many went. A cache with ttl 0 keeps everything.
+  sweep(now: number = Date.now()): number {
+    if (this.ttl === 0) { return 0; }
+    const cutoff = now - this.ttl;
+    const kept: string[] = [];
+    let removed = 0;
+    for (const k of this.order) {
+      // An entry written before a lifetime was set has no timestamp yet: give
+      // it one now, so the lifetime starts when it becomes known rather than
+      // sweeping everything the first sweep sees.
+      if (this.times[k] === undefined) {
+        this.times[k] = now;
+        kept.push(k);
+        continue;
+      }
+      const at: number = this.times[k];
+      if (at < cutoff) {
+        this.items[k] = undefined;
+        this.seen[k] = false;
+        this.times[k] = undefined;
+        removed++;
+      } else {
+        kept.push(k);
+      }
+    }
+    if (removed > 0) { this.order = kept; }
+    return removed;
   }
 
   get(key: string): any {
@@ -117,7 +152,12 @@ export class Collection {
     return true;
   }
 
-  clear(): void { this.items = {}; this.order = []; this.seen = {}; }
+  clear(): void {
+    this.items = {};
+    this.order = [];
+    this.seen = {};
+    this.times = {};
+  }
 
   keys(): string[] { return this.order.slice(); }
 
