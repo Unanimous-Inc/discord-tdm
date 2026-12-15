@@ -150,6 +150,23 @@ const hook = new Discord.WebhookClient(id, token);
 hook.send("hi");
 ```
 
+### Localizations
+
+```tandem
+slash("ping", "Reply with pong")
+  .localize("de", "ping", "Antwortet mit pong")
+  .localize("fr", "ping", "Repond pong")
+  .text("reason", "Why", required)
+  .argLocalize("de", "grund", "Warum");
+```
+
+`.localize(locale, name, description)` is the command's own name and
+description in another locale; `.argLocalize(...)` is the argument declared
+last. Either argument may be left out when you only have one of the two, and a
+locale is whatever tag the API accepts — `"de"` or `"de-DE"`. Both land in
+`name_localizations` / `description_localizations` in the registration payload,
+where Discord shows them to a client whose language matches.
+
 ### Commands in other files
 
 A command file is an ordinary module exporting a command named after the
@@ -488,7 +505,6 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - discord.js Manager classes are replaced by direct methods on structures.
 - Long-tail structures still missing: monetization/SKUs, entitlements,
   rich presence assets, welcome-screen editing.
-- Localizations are not on `SlashCommand` yet.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
   `retryAfter`, because a synchronous function cannot wait for `delay`.
 - Tandem numbers are doubles, so the low bits of a snowflake (everything past

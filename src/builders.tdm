@@ -76,6 +76,24 @@ export class Arg extends Builder {
     return this;
   }
 
+  // The argument's name and description in another locale. Discord shows the
+  // localized name to a client whose language matches.
+  localize(locale: string, name: string = "", description: string = ""): Arg {
+    if (name !== "") {
+      if (!hasKey(this.data, "name_localizations")) {
+        this.data.name_localizations = {};
+      }
+      this.data.name_localizations[locale] = name;
+    }
+    if (description !== "") {
+      if (!hasKey(this.data, "description_localizations")) {
+        this.data.description_localizations = {};
+      }
+      this.data.description_localizations[locale] = description;
+    }
+    return this;
+  }
+
   toJSON(): any { return this.data; }
 }
 
@@ -207,6 +225,36 @@ export class SlashCommand extends Builder implements CommandDefinition {
     return this;
   }
 
+  // .localize("de", "ping", "Antwortet mit pong") - the command's own name and
+  // description in another locale. Accepts a locale prefix ("de") or a full
+  // tag ("de-DE"), whatever the API accepts.
+  localize(locale: string, name: string = "", description: string = ""): SlashCommand {
+    if (name !== "") {
+      if (!hasKey(this.data, "name_localizations")) {
+        this.data.name_localizations = {};
+      }
+      this.data.name_localizations[locale] = name;
+    }
+    if (description !== "") {
+      if (!hasKey(this.data, "description_localizations")) {
+        this.data.description_localizations = {};
+      }
+      this.data.description_localizations[locale] = description;
+    }
+    return this;
+  }
+
+  // The same for the argument declared last:
+  //   .text("reason", "Why").argLocalize("de", "grund", "Warum")
+  argLocalize(locale: string, name: string = "",
+              description: string = ""): SlashCommand {
+    if (this.last === null) {
+      throw "argLocalize: declare an argument first";
+    }
+    this.last.localize(locale, name, description);
+    return this;
+  }
+
   handles(handler: (ctx: any) => void): SlashCommand {
     this.handler = handler;
     return this;
@@ -223,6 +271,12 @@ export class SlashCommand extends Builder implements CommandDefinition {
     if (hasKey(this.data, "contexts")) { out.contexts = this.data.contexts; }
     if (hasKey(this.data, "integration_types")) {
       out.integration_types = this.data.integration_types;
+    }
+    if (hasKey(this.data, "name_localizations")) {
+      out.name_localizations = this.data.name_localizations;
+    }
+    if (hasKey(this.data, "description_localizations")) {
+      out.description_localizations = this.data.description_localizations;
     }
     return out;
   }
