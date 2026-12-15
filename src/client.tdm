@@ -453,7 +453,10 @@ export class Client extends Emitter {
     }
     if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
     this.emit(Events.ShardReady, shard);
-    if (!this.allReady && this.shards.every((s: Shard) => s.ready)) {
+    // every() over a list that is still growing would answer yes as soon as
+    // the first shard is up, so ready waits until all of them exist.
+    if (!this.allReady && this.shards.list.length >= this.shards.count &&
+        this.shards.every((s: Shard) => s.ready)) {
       this.allReady = true;
       this.emit(Events.Ready, this);
       if (this.autoRegister && shard.id === 0 &&

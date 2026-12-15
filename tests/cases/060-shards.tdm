@@ -7,6 +7,19 @@ import { area, check, eq } from "../support/harness.tdm";
 import { Client, Discord } from "../../src/client.tdm";
 import { Shards, Shard, ShardingManager, ShardProcess, auto }
   from "../../src/shards.tdm";
+import { FakeRest, FakeSocket } from "../support/fakes.tdm";
+
+fn hello(beat: number): string {
+  return JSON.stringify({ op: 10, d: { heartbeat_interval: beat } });
+}
+
+fn ready(session: string, seq: number): string {
+  return JSON.stringify({
+    op: 0, t: "READY", s: seq,
+    d: { session_id: session, resume_gateway_url: "wss://resume.test",
+      user: { id: "1", username: "bot" }, application: { id: "2" }, guilds: [] },
+  });
+}
 
 const fakeBot: any = {
   token: "",
@@ -63,6 +76,91 @@ export async fn run(): void {
     shard.close();
     eq(shard.status, "closed", "close marks the shard closed");
     eq(shard.stopped, true, "close marks the shard stopped");
+  });
+
+  await area("identify-spacing", async () => {
+    const bot: any = new Client(0);
+    bot.token = "T";
+    bot.split(3);
+    bot.coroutines();
+    const socket = new FakeSocket([hello(2000), ready("s", 1)]);
+    bot.gatewaySocket = socket;
+    bot.shards.identifySpacing = 40;
+    // The fake drains its script, which reads as a closed peer, so the shards
+    // reconnect; that is fine here, because this is about when they connect.
+    setTimeout(() => { bot.destroy(); }, 200);
+    await bot.shards.spawn();
+
+    eq(bot.shards.list.length, 3, "three shards were started");
+    check(socket.connectTimes.length >= 3, "each one connected at least once");
+    check(socket.connectTimes[1] - socket.connectTimes[0] >= 35,
+      "the second bucket waits its turn, gap " +
+      String(socket.connectTimes[1] - socket.connectTimes[0]));
+    check(socket.connectTimes[2] - socket.connectTimes[1] >= 35,
+      "and so does the third, gap " +
+      String(socket.connectTimes[2] - socket.connectTimes[1]));
+  });
+
+  await area("split-auto", async () => {
+    const bot: any = new Client(0);
+    bot.token = "T";
+    bot.split(auto);
+    bot.coroutines();
+    const rest = new FakeRest();
+    bot.rest.withTransport(rest);
+    rest.answer(200, JSON.stringify({ shards: 3, max_concurrency: 2 }));
+    const socket = new FakeSocket([hello(2000), ready("s", 1)]);
+    bot.gatewaySocket = socket;
+    bot.shards.identifySpacing = 40;
+    setTimeout(() => { bot.destroy(); }, 200);
+    await bot.shards.spawn();
+
+    eq(rest.count, 1, "split(auto) asks Discord once");
+    eq(rest.last.url, "https://discord.com/api/v10/gateway/bot",
+      "at the gateway bot route");
+    eq(bot.shards.count, 3, "the recommended shard count is used");
+    eq(bot.shards.maxConcurrency, 2, "max_concurrency is kept");
+    eq(bot.shards.list.length, 3, "three shards were started");
+    // max_concurrency 2 means shards 0 and 1 share the first bucket and shard 2
+    // waits for the second.
+    check(socket.connectTimes.length >= 3, "all three connected");
+    check(socket.connectTimes[2] - socket.connectTimes[0] >= 35,
+      "the third shard waits for the second bucket, gap " +
+      String(socket.connectTimes[2] - socket.connectTimes[0]));
+    check(socket.connectTimes[1] - socket.connectTimes[0] < 30,
+      "the second shard shares the first bucket, gap " +
+      String(socket.connectTimes[1] - socket.connectTimes[0]));
+  });
+
+  await area("ready-once", () => {
+    const bot: any = new Client(0);
+    bot.shardCount = 3;
+    bot.shards.count = 3;
+    let readies = 0;
+    bot.whenReady(() => { readies++; });
+    const data: any = { user: { id: "1", username: "bot" },
+      application: { id: "2" }, guilds: [] };
+
+    const first = new Shard(bot.shards, 0);
+    bot.shards.list.push(first);
+    first.ready = true;
+    bot._shardReady(first, data);
+    eq(readies, 0, "one shard out of one declared does not make the bot ready");
+
+    const late = new Shard(bot.shards, 1);
+    bot.shards.list.push(late);
+    late.ready = true;
+    bot._shardReady(late, data);
+    eq(readies, 0, "still not ready with a shard missing");
+
+    const last = new Shard(bot.shards, 2);
+    bot.shards.list.push(last);
+    last.ready = true;
+    bot._shardReady(last, data);
+    eq(readies, 1, "ready fires when every shard is up");
+
+    bot._shardReady(last, data);
+    eq(readies, 1, "and only once");
   });
 
   await area("process-manager", () => {

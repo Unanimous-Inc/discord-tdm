@@ -139,12 +139,12 @@ gateway became injectable.
 | F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | no | |
 | F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | part | the webhook transport is exercised by follow-ups; edit/delete asserted |
 | F8 | `.split(auto)` asks `/gateway/bot` | yes | part | part | split(auto) reads the count; the spacing is not enforced yet |
-| F9 | `.split(4)` | yes | yes | no | |
+| F9 | `.split(4)` | yes | yes | yes | |
 | F10 | `whenShardReady` / `whenShardDown` | yes | yes | no | |
 | F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | part | `count` and `ids` only |
 | F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | shard reconnect paths partially |
 | F13 | `bot.shardOf(guildId)` | yes | yes | no | |
-| F14 | startup spaces IDENTIFY 5s per bucket | yes | no | no | shards start concurrently; the delay never gates them |
+| F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
 | F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | |
 | F16 | REST 429 -> `RateLimitError` | yes | part | part | 429 shape asserted; no retry |
 | F17 | `ShardingManager` (process sharding) | yes | yes | no | two fixtures exist, not wired into any suite |
