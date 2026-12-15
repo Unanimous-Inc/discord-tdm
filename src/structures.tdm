@@ -816,8 +816,9 @@ export class Emoji {
   id: string;
   name: string;
   animated: boolean;
+  // A unicode emoji arrives with "id": null, not an absent key.
   constructor(data: any) {
-    this.id = data.id === undefined ? "" : data.id;
+    this.id = data.id === undefined || data.id === null ? "" : data.id;
     this.name = data.name;
     this.animated = data.animated === true;
   }
@@ -848,7 +849,8 @@ export class Sticker {
     this.type = data.type;
     this.format = data.format_type;
     this.available = data.available === undefined ? true : data.available;
-    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.guildId = data.guild_id === undefined || data.guild_id === null
+      ? "" : data.guild_id;
   }
   get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
   toString(): string { return this.name; }

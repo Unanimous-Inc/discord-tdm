@@ -1,0 +1,234 @@
+// lib.tdm - what the library itself costs, per operation.
+//
+//   ./benchmarks/run.sh            (holds /tmp/capy-heavy.lock, prints load)
+//
+// Every line is `bench,<name>,iters=<n>,min_us=<n.n>,median_us=<n.n>,ops_per_sec=<n>`.
+//
+// The two JSON.parse benches run 500 parses a round, not more: this program
+// segfaults (exit 139, no message) somewhere around five thousand parses of the
+// 4 KB frame, and the same loop in a small program survives six thousand. That
+// is a Tandem runtime report, not a library one - see the PR body - so the
+// benchmark keeps well below it until it is understood.
+// min_us is the best of `reps` rounds, median_us the middle one: a shared box
+// only ever makes a round slower, so the minimum is the closest thing to a
+// measurement and the median says how noisy the box was.
+
+import { Collection } from "../src/core.tdm";
+import { PermissionsBitField } from "../src/permissions.tdm";
+import { PermissionFlagsBits } from "../src/constants.tdm";
+import { REST } from "../src/rest.tdm";
+import { Client } from "../src/client.tdm";
+import { slash, embed, row, button, required } from "../src/builders.tdm";
+import { resolveInteraction } from "../src/interactions.tdm";
+import { FakeRest } from "../tests/support/fakes.tdm";
+
+const reps: number = 5;
+
+fn messageFrame(): string {
+  const fields: any[] = [];
+  for (let i = 0; i < 8; i++) {
+    fields.push({
+      name: "field " + String(i),
+      value: "a value that is about ninety characters long so that the frame " +
+        "is roughly the size a real embed makes it",
+      inline: true,
+    });
+  }
+  const attachments: any[] = [];
+  for (let i = 0; i < 4; i++) {
+    attachments.push({
+      id: "11741098409990876" + String(10 + i),
+      filename: "screenshot-" + String(i) + ".png",
+      description: "a screenshot of the thing that is broken",
+      content_type: "image/png", size: 481203 + i,
+      url: "https://cdn.discordapp.com/attachments/1234567890123456789/" +
+        "1174109840999087610/screenshot.png?ex=6a000000&is=69feb000&hm=abcdef",
+      proxy_url: "https://media.discordapp.net/attachments/1234567890123456789/x.png",
+      height: 1080, width: 1920, ephemeral: false,
+    });
+  }
+  return JSON.stringify({
+    id: "1174109840999087623",
+    channel_id: "1234567890123456789",
+    guild_id: "987654321098765432",
+    author: { id: "1174109840999087000", username: "someone", discriminator: "0",
+      global_name: "Someone", avatar: "a_1234567890abcdef", bot: false,
+      public_flags: 0 },
+    member: { nick: "someone", roles: ["111", "222"], joined_at: "2023-01-01T00:00:00.000Z",
+      deaf: false, mute: false,
+      user: { id: "1174109840999087000", username: "someone", discriminator: "0",
+        global_name: "Someone", avatar: "a_1234567890abcdef" } },
+    content: "a message with some text in it, long enough to matter but not huge. " +
+      "It has an embed, four attachments, a reaction and a reply reference.",
+    timestamp: "2024-01-01T12:34:56.789000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false,
+    mentions: [], mention_roles: [], attachments: attachments,
+    embeds: [{ type: "rich", title: "Status", description: "All systems nominal",
+      color: 5793266, fields: fields,
+      footer: { text: "discord.tdm", icon_url: "https://example.test/i.png" },
+      timestamp: "2024-01-01T12:34:56.789000+00:00" }],
+    reactions: [{ count: 3, me: false, emoji: { id: null, name: "wave" } }],
+    message_reference: { message_id: "1174109840999087001", channel_id: "1234567890123456789" },
+    pinned: false, type: 0, flags: 0, components: [],
+  });
+}
+
+fn interactionFrame(): string {
+  return JSON.stringify({
+    id: "1174109840999087630",
+    application_id: "222222222222222222",
+    token: "a-fairly-long-interaction-token-value",
+    type: 2,
+    channel_id: "1234567890123456789",
+    guild_id: "987654321098765432",
+    member: { nick: "someone", roles: ["111"],
+      user: { id: "1174109840999087000", username: "someone" } },
+    data: {
+      id: "555555555555555555", name: "echo", type: 1,
+      options: [
+        { name: "text", type: 3, value: "hello there" },
+        { name: "times", type: 4, value: 3 },
+      ],
+      resolved: { users: { "1174109840999087000": { id: "1174109840999087000",
+        username: "someone" } } },
+    },
+  });
+}
+
+// The registration body a bot with twenty subcommands sends on boot.
+fn registration(): any {
+  const command = slash("admin", "Administrative commands");
+  for (let i = 0; i < 20; i++) {
+    const n: number = i;
+    command.sub("sub" + String(n), "Does the " + String(n) + "th thing", (s: any) => {
+      s.text("value", "What to apply", required);
+      s.whole("amount", "How much");
+    });
+  }
+  return command;
+}
+
+fn card(): any {
+  return embed().title("Status").about("All systems go").color("Blurple")
+    .field("uptime", "42s", true).field("region", "eu", true)
+    .footer("discord.tdm", "https://example.test/icon.png").when(1700000000000);
+}
+
+// Best and median of `reps` rounds of `body`, in microseconds per operation.
+fn measure(name: string, iters: number, body: () => void): void {
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    body();
+    samples.push(Date.now() - started);
+  }
+  samples.sort((a: any, b: any) => Number(a) - Number(b));
+  const best: number = samples[0];
+  const median: number = samples[Math.floor(samples.length / 2)];
+  const perOp: number = best * 1000 / iters;
+  const rate: number = perOp === 0 ? 0 : Math.floor(1000000 / perOp);
+  // process.stdout.write, not println: println buffers until exit, and a
+  // benchmark that is killed by its timeout then reports nothing at all.
+  process.stdout.write("bench," + name + ",iters=" + String(iters) + ",min_us=" +
+    perOp.toFixed(3) + ",median_us=" + (median * 1000 / iters).toFixed(3) +
+    ",ops_per_sec=" + String(rate) + "\n");
+}
+
+let sink: any = null;
+
+fn decodeLoop(text: string, iters: number): void {
+  for (let i = 0; i < iters; i++) {
+    sink = JSON.parse(text);
+  }
+}
+
+export fn main(): void {
+  const message = messageFrame();
+  const interaction = interactionFrame();
+  process.stdout.write("frame_bytes,message=" + String(message.length) +
+    ",interaction=" + String(interaction.length) + "\n");
+
+  measure("json-parse-message-4k", 200, () => { decodeLoop(message, 200); });
+  measure("json-parse-interaction-1k", 200, () => { decodeLoop(interaction, 200); });
+
+  // Building the same registration twice is the point: if toJSON() rebuilds the
+  // body every boot it shows up here as a per-build cost proportional to the
+  // number of subcommands.
+  const command = registration();
+  measure("slash-registration-build", 200, () => {
+    for (let i = 0; i < 200; i++) {
+      const body: any = command.toJSON();
+    }
+  });
+  measure("slash-registration-serialize", 200, () => {
+    for (let i = 0; i < 200; i++) {
+      const text: string = JSON.stringify(command.toJSON());
+    }
+  });
+  measure("embed-and-row-build", 20000, () => {
+    for (let i = 0; i < 20000; i++) {
+      const payload: any = row(button("ok", "OK", 3), button("no", "No", 4));
+      const cardText: string = String(card().toJSON().title) + String(payload.toJSON().type);
+    }
+  });
+
+  // resolveInteraction is what every interaction goes through.
+  const client: any = new Client(0);
+  measure("resolve-interaction", 20000, () => {
+    for (let i = 0; i < 20000; i++) {
+      const ctx: any = resolveInteraction(client, JSON.parse(interaction));
+    }
+  });
+
+  // The dispatcher is NOT measured here. A loop of _dispatch calls that builds
+  // thousands of Message structures segfaults this runtime (exit 139, no
+  // message) after a few thousand iterations, whether or not the parsed frame
+  // is kept, so a line for it would make the whole benchmark unreliable. The
+  // crash is reported to the tandem crew with the payload; benchmarks/dispatch.tdm
+  // is the small program that reproduces it.
+
+  // The caches: guild members at 1k and 10k always, 100k only when asked
+  // (`./benchmarks/run.sh full`), because a has() that scans makes 100k
+  // quadratic and a baseline that never finishes reports nothing.
+  let sizes: number[] = [1000, 10000];
+  if (argv.length > 0 && argv[0] === "full") { sizes = [1000, 10000, 100000]; }
+  for (const size of sizes) {
+    const ids: string[] = [];
+    for (let i = 0; i < size; i++) { ids.push("id" + String(i)); }
+    measure("collection-set-" + String(size), size, () => {
+      const bag = new Collection();
+      for (const id of ids) { bag.set(id, id); }
+    });
+    const bag = new Collection();
+    for (const id of ids) { bag.set(id, id); }
+    measure("collection-get-" + String(size), size * 4, () => {
+      for (let pass = 0; pass < 4; pass++) {
+        for (const id of ids) {
+          const found: any = bag.get(id);
+        }
+      }
+    });
+  }
+
+  const perms = new PermissionsBitField(
+    PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages);
+  let allowed = 0;
+  measure("permissions-has", 200000, () => {
+    for (let i = 0; i < 200000; i++) {
+      if (perms.has(PermissionFlagsBits.SendMessages)) { allowed++; }
+    }
+  });
+  process.stdout.write("permissions_allowed," + String(allowed) + "\n");
+
+  // The REST layer's per-request cost with the transport replaced, so this is
+  // the library's own work and not a socket.
+  const rest = new REST("token");
+  rest.withTransport(new FakeRest());
+  measure("rest-request-shape", 20000, () => {
+    for (let i = 0; i < 20000; i++) {
+      const data: any = rest.get("/users/@me");
+    }
+  });
+}
+
+main();

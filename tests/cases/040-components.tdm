@@ -9,7 +9,8 @@ import {
   input, poll, display, thumb, section, gallery, file, separator, container,
   Embed, required, primary, secondary, success, danger, link,
 } from "../../src/builders.tdm";
-import { messagePayload, messageFiles } from "../../src/structures.tdm";
+import { messagePayload, messageFiles, Message, Sticker } from "../../src/structures.tdm";
+import { Client } from "../../src/client.tdm";
 import { ComponentType, ButtonStyle, TextInputStyle } from "../../src/constants.tdm";
 
 // The areas, for tests/smoke.tdm to run.
@@ -171,6 +172,26 @@ export async fn run(): void {
       layout_type: 1,
     }, "a poll with two answers, a duration and multiselect");
     eq(poll("q").asking("r").toJSON().question.text, "r", "asking replaces the question");
+  });
+
+  await area("structures-with-nulls", () => {
+    const client: any = new Client(0);
+    const message: any = new Message(client, {
+      id: "1", channel_id: "2", guild_id: "",
+      author: { id: "3", username: "arti" },
+      content: "hi", type: 0,
+      reactions: [{ count: 2, me: false, emoji: { id: null, name: "wave" } }],
+      sticker_items: [{ id: "4", name: "s", format_type: 1 }],
+    });
+    eq(message.reactions.length, 1, "a message with a reaction");
+    eq((message.reactions[0] as any).emoji.name, "wave", "the emoji name");
+    eq((message.reactions[0] as any).emoji.id, "", "a unicode emoji has no id");
+    eq((message.reactions[0] as any).emoji.toString(), "wave",
+      "and renders as its own character");
+
+    const sticker: any = new Sticker({ id: "5", name: "s", format_type: 1,
+      guild_id: null, type: 1 });
+    eq(sticker.guildId, "", "a standard sticker has no guild");
   });
 
   await area("component-flags", () => {
