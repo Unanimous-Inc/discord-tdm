@@ -321,9 +321,18 @@ export class Collection {
     return values[Math.floor(Math.random() * values.length)];
   }
 
+  // Sorted by value, keys kept: a collection keyed on snowflakes that comes
+  // back keyed on "0", "1", "2" is a collection whose get() cannot be used.
   sort(compare: (a: any, b: any) => number): Collection {
+    const live: any[] = [];
+    for (let i = 0; i < this.order.length; i++) {
+      if (this.alive[i] === true) {
+        live.push({ key: this.order[i], value: this.items[this.order[i]] });
+      }
+    }
+    live.sort((a: any, b: any) => compare(a.value, b.value));
     const out = new Collection();
-    for (const v of this.values().sort(compare)) { out.set(String(out.size), v); }
+    for (const entry of live) { out.set(entry.key, entry.value); }
     return out;
   }
 

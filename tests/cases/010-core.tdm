@@ -298,6 +298,26 @@ export async fn run(): void {
     eq(c.keys(), ["a"], "keys follows");
   });
 
+  await area("collection-sort", () => {
+    const c = new Collection();
+    c.set("b", 2);
+    c.set("c", 3);
+    c.set("a", 1);
+    const sorted = c.sort((x: any, y: any) => Number(x) - Number(y));
+    eq(sorted.keys(), ["a", "b", "c"], "sort orders by value");
+    eq(sorted.get("a"), 1, "and keeps the keys: a snowflake key does not become 0");
+    eq(c.keys(), ["b", "c", "a"], "the original is untouched");
+
+    const withDead = new Collection();
+    withDead.set("x", 3);
+    withDead.set("y", 1);
+    withDead.set("z", 2);
+    withDead.delete("x");
+    const after = withDead.sort((p: any, q: any) => Number(p) - Number(q));
+    eq(after.keys(), ["y", "z"], "a deleted key is not in the sorted copy");
+    eq(after.get("z"), 2, "and the survivors keep their keys");
+  });
+
   await area("collection-keys", () => {
     // "__proto__" is a normal own key in Tandem, so a plain object can back a
     // collection without a prefix. If the runtime ever adopts JavaScript's

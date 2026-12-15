@@ -215,6 +215,35 @@ export async fn run(): void {
       "setNickname goes to the member route");
     eq(fake.body(), { nick: "new" }, "setNickname sends the nickname");
 
+    // A timeout is an ISO8601 string, not milliseconds since the epoch: the
+    // API answers a number with a 400 and the mute never lands.
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.timeout(60000);
+    eq(fake.last.method, "PATCH", "timeout is a PATCH");
+    const until: any = fake.body().communication_disabled_until;
+    eq(typeof until, "string", "the disabled-until field is a string");
+    check(until.endsWith("Z"), "and an ISO8601 timestamp, not milliseconds");
+    check(Number(until.slice(0, 4)) >= 2024, "somewhere in the future: " + until);
+
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.timeout(0);
+    eq(fake.body().communication_disabled_until, null,
+      "a timeout of 0 lifts it by sending null");
+
+    answered(fake, {});
+    member.rolesAdd("930000000000000004");
+    eq(fake.last.method, "PUT", "rolesAdd is a PUT");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/members/" +
+      "1174109840999087000/roles/930000000000000004",
+      "rolesAdd goes to the member role route");
+    eq(member.roles.has("930000000000000004"), true, "and the role is cached");
+
+    answered(fake, {});
+    member.rolesRemove("930000000000000004");
+    eq(fake.last.method, "DELETE", "rolesRemove is a DELETE");
+    eq(member.roles.has("930000000000000004"), false, "and the role leaves the cache");
+
     answered(fake, {});
     member.kick("because");
     eq(fake.last.method, "DELETE", "kick is a DELETE");
@@ -363,6 +392,15 @@ export async fn run(): void {
     const none: any = await channel.fetchAllMessages({ limit: 10 });
     eq(none.size, 0, "an empty channel gives an empty collection");
     eq(fake.count, 1, "after one request");
+
+    // A limit of zero is refused rather than answering an empty collection.
+    let refused: boolean = false;
+    try {
+      await channel.fetchAllMessages({ limit: 0 });
+    } catch (e) {
+      refused = true;
+    }
+    eq(refused, true, "a limit of zero is refused, not silently empty");
 
     // before starts the walk older than a given message.
     fake.reset();
