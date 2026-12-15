@@ -18,6 +18,8 @@ export class ComponentCollector {
   customIds: string[] = [];
   interval: number = 5;
   queue: any[] = [];
+  head: number = 0;
+  stopped: boolean = false;
 
   constructor(client: any, options: any) {
     this.client = client;
@@ -51,17 +53,40 @@ export class ComponentCollector {
     return true;
   }
 
-  push(interaction: any): void { this.queue.push(interaction); }
+  push(interaction: any): void {
+    if (this.stopped) { return; }
+    // Keep the queue from growing for the life of a long-lived collector: once
+    // the read cursor is well into it, drop the interactions already handed out.
+    if (this.head > 32) {
+      this.queue = this.queue.slice(this.head);
+      this.head = 0;
+    }
+    this.queue.push(interaction);
+  }
 
-  // The interaction, or null once `timeout` milliseconds have gone by. A
-  // timeout of 0 waits for as long as the process lives.
+  // Stops waiting: removes the collector from the client and makes a pending
+  // next() return null. A stopped collector takes no further clicks.
+  stop(): void {
+    this.stopped = true;
+    this.client._dropCollector(this);
+  }
+
+  // The next interaction nobody has been handed yet, or null once `timeout`
+  // milliseconds have gone by. A timeout of 0 waits for as long as the process
+  // lives. Each interaction is returned once: a second call waits for the next
+  // click rather than handing back the first one again.
   async next(timeout: number = 15000): any {
     let waited = 0;
-    while (this.queue.length === 0) {
+    while (true) {
+      if (this.head < this.queue.length) {
+        const got = this.queue[this.head];
+        this.head++;
+        return got;
+      }
+      if (this.stopped) { return null; }
       if (timeout > 0 && waited >= timeout) { return null; }
       await delay(this.interval);
       waited += this.interval;
     }
-    return this.queue[0];
   }
 }

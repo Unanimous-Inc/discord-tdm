@@ -289,7 +289,31 @@ so the click that ends the wait is not also dispatched to a handler. When you
 need the wait to be registered before you dispatch the click yourself — a
 test, or a bot that drives its own interactions — call
 `ctx.componentCollector(options)` / `message.componentCollector(options)` (or
-`bot.componentCollector(options)`) and await `collector.next(timeout)`.
+`bot.componentCollector(options)`) and await `collector.next(timeout)`:
+
+```tandem
+const collector = ctx.componentCollector({ customIds: ["page:"], timeout: 60000 });
+while (true) {
+  const click = await collector.next(60000);
+  if (click === null) { break; }          // timed out
+  await click.whisper("page " + click.customId);
+}
+collector.stop();                          // done: unregister it
+```
+
+`next()` hands out each click once: a second call waits for the next one
+rather than repeating the first. `collector.stop()` unregisters the collector,
+so the client stops scanning it on every interaction and a pending `next()`
+returns `null`; call it whenever a bot stops waiting for a reason of its own
+(a "close" button, a delete), or the collector stays in the client's list for
+the life of the process.
+
+**What a wait costs.** There is no way in Tandem to settle a promise from
+outside the code that made it, so a wait looks for its click every `interval`
+milliseconds instead of being woken by the gateway: one timer per waiting
+collector, and up to `interval` (5 ms by default) of latency on the click. A
+bot with a few confirmations open will never notice; a bot holding thousands
+of waits at once should raise `interval`.
 
 ## An example bot
 

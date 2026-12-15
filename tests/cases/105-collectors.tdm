@@ -137,6 +137,38 @@ export async fn run(): void {
     const first: any = await collector.next(1000);
     eq(first.raw.data.custom_id, "one", "the first click is first in the queue");
     eq(collector.queue.length, 2, "a click that arrives later is not lost");
+
+    const second: any = await collector.next(1000);
+    eq(second.raw.data.custom_id, "two", "the second call gets the second click");
+
+    // Nothing left: the next call waits rather than handing out the first
+    // interaction again.
+    const waited = Date.now();
+    const third: any = await collector.next(20);
+    eq(third, null, "a third call waits, it does not repeat the first click");
+    check(Date.now() - waited >= 15, "and it waited instead of answering at once");
+  });
+
+  await area("stop", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    const collector = msg.componentCollector({ timeout: 5000 });
+    eq(client.componentCollectors.length, 1, "registered");
+
+    // A wait in flight returns null as soon as the collector is stopped.
+    const pending: any[] = [
+      collector.next(5000),
+      (async () => { await delay(10); collector.stop(); })(),
+    ];
+    const both: any[] = await Promise.all(pending);
+    eq(both[0], null, "stopping makes a pending wait return null");
+    eq(client.componentCollectors.length, 0, "and unregisters the collector");
+    eq(collector.stopped, true, "the collector knows it is stopped");
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    eq(collector.queue.length, 0, "a stopped collector takes no further clicks");
+    eq(await collector.next(20), null, "and never answers again");
   });
 
   await area("from-interaction", async () => {
