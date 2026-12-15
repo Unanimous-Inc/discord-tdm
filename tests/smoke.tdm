@@ -31,6 +31,7 @@ import * as gateway from "./cases/095-gateway.tdm";
 import * as collectors from "./cases/105-collectors.tdm";
 import * as example from "./cases/100-example.tdm";
 import * as structures from "./cases/110-structures.tdm";
+import * as cache from "./cases/115-cache.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -46,6 +47,7 @@ const names: string[] = [
   "tests/cases/100-example.tdm",
   "tests/cases/105-collectors.tdm",
   "tests/cases/110-structures.tdm",
+  "tests/cases/115-cache.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -62,6 +64,7 @@ const runners: (() => any)[] = [
   example.run,
   collectors.run,
   structures.run,
+  cache.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

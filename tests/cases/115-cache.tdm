@@ -1,0 +1,112 @@
+// Cache lifetimes: what a sweep drops, and what it leaves alone.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/115-cache.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Client } from "../../src/client.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Guild } from "../../src/structures.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  return client;
+}
+
+fn guild(client: any, id: string): any {
+  const g = new Guild(client, { id: id, name: "g", roles: [], members: [] });
+  client.guilds.set(id, g);
+  return g;
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("collection-ttl", async () => {
+    const c = new Collection();
+    c.set("a", 1);
+    c.set("b", 2);
+    eq(c.sweep(), 0, "a cache with no ttl keeps everything");
+    eq(c.size, 2, "and still has both entries");
+
+    c.ttl = 20;
+    c.set("c", 3);
+    eq(c.sweep(), 0, "nothing has expired yet");
+    await delay(30);
+    eq(c.sweep(), 3, "everything older than the ttl goes");
+    eq(c.size, 0, "and the collection is empty");
+    eq(c.get("a"), undefined, "a swept key reads undefined");
+    eq(c.has("a"), false, "a swept key is not present");
+    eq(c.keys(), [], "a swept key is out of the order too");
+
+    // A write refreshes an entry: it is the last use that counts.
+    const d = new Collection();
+    d.ttl = 40;
+    d.set("fresh", 1);
+    await delay(25);
+    d.set("fresh", 2);
+    await delay(25);
+    eq(d.sweep(), 0, "a rewritten entry is not expired by its first write");
+    eq(d.get("fresh"), 2, "and keeps its newest value");
+  });
+
+  await area("client-sweep", async () => {
+    const client = wired();
+    guild(client, "900000000000000001");
+    guild(client, "900000000000000002");
+    client.users.set("1174109840999087000", { id: "1174109840999087000" });
+    eq(client.sweepNow(), { guilds: 0, users: 0, channels: 0, members: 0, messages: 0 },
+      "a sweep with no lifetimes removes nothing");
+
+    client.sweep({ guilds: 20, users: 20 });
+    // Entries written before a lifetime existed are stamped by the first
+    // sweep, so the lifetime starts then rather than dropping them at once.
+    eq(client.sweepNow().guilds, 0, "the first sweep stamps what it finds");
+    await delay(30);
+    const swept: any = client.sweepNow();
+    eq(swept.guilds, 2, "old guilds are swept");
+    eq(swept.users, 1, "and old users");
+    eq(client.guilds.size, 0, "the guild cache is empty");
+    eq(client.users.size, 0, "the user cache is empty");
+  });
+
+  await area("nested", async () => {
+    const client = wired();
+    const g = guild(client, "900000000000000001");
+    g.members.set("1174109840999087000", { id: "1174109840999087000" });
+    g.members.set("1174109840999087001", { id: "1174109840999087001" });
+
+    client.sweep({ members: 20 });
+    eq(client.sweepNow().members, 0, "a fresh member cache keeps its members");
+    await delay(30);
+    eq(client.sweepNow().members, 2, "an old member cache is swept");
+    eq(g.members.size, 0, "and the members are gone");
+  });
+
+  await area("sweep-forever", async () => {
+    const client = wired();
+    client.sweep({ users: 10 });
+    client.users.set("1", { id: "1" });
+
+    // The loop is a coroutine: it runs while something awaits it.
+    const tasks: any[] = [
+      client.sweepForever(5),
+      (async () => {
+        await delay(40);
+        client.stopSweeper();
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    check(both[0] !== null && both[0] !== undefined, "the loop reports its last sweep");
+    eq(client.users.size, 0, "the entry is gone without anyone calling sweepNow");
+    eq(client.sweeping, false, "stopSweeper stopped it");
+  });
+
+  await area("bench-ttl-off-is-free", () => {
+    // The ttl check must not cost anything when no lifetime is set: a cache
+    // write stays a hash write plus an array push.
+    const c = new Collection();
+    for (let i = 0; i < 1000; i++) { c.set("k" + String(i), i); }
+    eq(c.size, 1000, "a thousand writes with no ttl");
+    eq(c.ttl, 0, "and the ttl is still 0");
+    eq(c.times["k1"], undefined, "no timestamps were recorded");
+  });
+}
