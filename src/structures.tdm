@@ -430,9 +430,13 @@ export class GuildMember {
     return this;
   }
 
+  // ms from now, or 0 to lift the timeout. The API wants an ISO8601 string in
+  // `communication_disabled_until`, not a number of milliseconds: sending one
+  // is a 400, so a bot's mute never landed.
   timeout(ms: number, reason: string = ""): GuildMember {
     return this.edit({
-      communicationDisabledUntil: ms > 0 ? Date.now() + ms : null,
+      communicationDisabledUntil: ms > 0
+        ? new Date(Date.now() + ms).toISOString() : null,
     }, reason);
   }
 
@@ -646,6 +650,9 @@ export class TextChannel extends Channel {
     let pageSize: number = options === null ? 100 : optional(options, "pageSize", 100);
     if (pageSize > 100) { pageSize = 100; }
     if (pageSize < 1) { pageSize = 1; }
+    if (limit <= 0) {
+      throw "fetchAllMessages: limit must be a positive number of messages";
+    }
     const out = new Collection();
     let cursor: string = before;
     while (out.size < limit) {

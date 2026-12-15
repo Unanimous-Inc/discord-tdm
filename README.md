@@ -327,7 +327,12 @@ for (const message of recent.values()) {
 `before` until it has `limit` messages (default 500) or reaches the end of the
 channel. `pageSize` (default 100, capped at Discord's 100) is how many it asks
 for per request, and `before` starts the walk older than a given message id.
-Every page also lands in the channel's message cache.
+Every page also lands in the channel's message cache — so a bot that pages
+1,000 messages has 1,000 message objects in memory whether or not it keeps the
+returned `Collection`, and a `bot.sweep({ messages: ... })` is what gives them
+back. A `limit` below 1 is refused rather than answering an empty collection,
+because "no messages" and "a limit nobody meant to pass" look identical
+downstream.
 
 `Webhook#url` is `https://discord.com/api/webhooks/<id>/<token>` and
 `Webhook#toString()` returns it, as discord.js does — which means **the url is
