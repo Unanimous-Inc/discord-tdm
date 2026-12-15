@@ -66,9 +66,15 @@ export fn messagePayload(options: any): any {
   return payload;
 }
 
+// The files to upload, or undefined when there are none, so a caller can
+// compare against one value instead of two.
 export fn messageFiles(options: any): any {
   if (typeof options === "string") { return undefined; }
-  return optional(options, "files", undefined);
+  if (options === null || options === undefined) { return undefined; }
+  if (!hasKey(options, "files")) { return undefined; }
+  const files = options.files;
+  if (files === undefined || files === null) { return undefined; }
+  return files;
 }
 
 // ---- User -----------------------------------------------------------------

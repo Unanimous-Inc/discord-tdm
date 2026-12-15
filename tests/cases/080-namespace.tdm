@@ -1,0 +1,70 @@
+// The namespace (Discord.Bot, Discord.slash, ...), the command bags and
+// mounting a folder of command files.
+//
+//   ../tandem/bin/tandem run tests/cases/080-namespace.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Discord, Bot, Client, Commands } from "../../src/client.tdm";
+import { all } from "../fixtures/commands/all.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("statics", () => {
+    check(Discord.Bot === Bot, "Discord.Bot is the Bot class");
+    check(Discord.Client === Client, "Discord.Client is the Client class");
+    eq(Discord.Intents.Guilds, 1, "Discord.Intents.Guilds");
+    eq(Discord.Intents.MessageContent, 32768, "Discord.Intents.MessageContent");
+    eq(Discord.Flags.ManageGuild, 32, "Discord.Flags.ManageGuild");
+    eq(Discord.Colors.Blurple, 0x5865F2, "Discord.Colors.Blurple");
+    eq(Discord.required, true, "Discord.required");
+    eq(Discord.skippable, false, "Discord.skippable");
+    eq(Discord.whisper, true, "Discord.whisper");
+    eq(Discord.aloud, false, "Discord.aloud");
+    eq(Discord.success, 3, "Discord.success");
+    eq(Discord.auto, -1, "Discord.auto");
+    eq(Discord.MessageFlags.Ephemeral, 64, "Discord.MessageFlags.Ephemeral");
+    eq(Discord.ComponentType.Container, 17, "Discord.ComponentType.Container");
+
+    const built: any = new Discord.Slash("hi", "there").toJSON();
+    eq(built.name, "hi", "new Discord.Slash");
+    eq(built.description, "there", "new Discord.Slash description");
+    eq(Discord.slash("x", "y").toJSON().name, "x", "Discord.slash");
+    eq(Discord.button("b", "B").toJSON().custom_id, "b", "Discord.button");
+    eq(Discord.container(Discord.display("x")).toJSON().type, 17, "Discord.container");
+  });
+
+  area("bags", () => {
+    eq(all.length, 3, "the generated index holds every command file");
+    eq(all[0].toJSON().name, "echo", "the first command in the index");
+    eq(all[1].toJSON().name, "ping", "the second command in the index");
+    eq(all[2].toJSON().name, "secret", "the third command in the index");
+
+    const bag = new Commands().add(all[0]);
+    eq(bag.all().length, 1, "add");
+    const allThree = new Commands().addAll(all);
+    eq(allThree.all().length, 3, "addAll");
+    const merged = new Commands().merge(bag, new Commands().add(all[1]));
+    eq(merged.all().length, 2, "merge");
+    eq(merged.all()[0].toJSON().name, "echo", "merge keeps the first bag's order");
+    eq(merged.all()[1].toJSON().name, "ping", "merge keeps the second bag's order");
+  });
+
+  area("mount", () => {
+    const bot: any = new Bot();
+    bot.mount(new Commands().addAll(all));
+    eq(bot.commands.entries.length, 3, "mount takes a bag");
+    bot.mount(Discord.slash("extra", "one more"));
+    eq(bot.commands.entries.length, 4, "mount takes a bare command");
+    eq(bot.commands.find("ping").name, "ping", "a mounted command is findable");
+
+    const second: any = new Bot();
+    second.mountAll(all);
+    eq(second.commands.entries.length, 3, "mountAll takes the generated list");
+    eq(second.commands.toJSON().length, 3, "mountAll registers every command");
+    eq(second.commands.toJSON()[1].name, "ping", "the registration body keeps the order");
+    check(second.commands.toJSON()[0].options !== undefined,
+      "a command with arguments registers them");
+    check(second.commands.toJSON()[2].options === undefined,
+      "a command with no arguments registers no options key");
+  });
+}

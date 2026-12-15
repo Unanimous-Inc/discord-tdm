@@ -1,158 +1,81 @@
-// Offline smoke test: no network, no Discord token.
+// The offline suite: no network, no Discord token.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm                       all areas
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/010-core.tdm
+//                                                                 one case file
+//   ./tests/run.sh                                                 one process per
+//                                                                 case file, via
+//                                                                 the compiler
+//
+// Each case file exports run(), which calls area(name, body) once per group:
+// an area that throws fails that area and the ones after it still run. The
+// counts come out of the harness, so this prints a pass/fail line per area and
+// exits nonzero if anything failed.
+//
+// The areas run in THIS process on purpose. Spawning a compiler per case file
+// from inside a Tandem program multiplies processes on a machine that is shared
+// with the rest of the crew; tests/run.sh gives one process per case file
+// without asking this program to fork.
 
-import { Collection, bitOr, bitAnd, bitRemove, resolveColor, parseTimestamp,
-         Formatters } from "../src/core.tdm";
-import { PermissionsBitField } from "../src/permissions.tdm";
-import { PermissionFlagsBits } from "../src/constants.tdm";
-import { embed, slash, button, row, required, container, display, separator,
-         section, poll } from "../src/builders.tdm";
-import { messagePayload } from "../src/structures.tdm";
-import { Client, CommandRegistry } from "../src/client.tdm";
-import { resolveInteraction, ModalSubmitFields } from "../src/interactions.tdm";
-import { Discord } from "../src/index.tdm";
-import { all } from "./fixtures/commands/all.tdm";
+import { finish, passed, failed } from "./support/harness.tdm";
+import * as core from "./cases/010-core.tdm";
+import * as permissions from "./cases/020-permissions.tdm";
+import * as builders from "./cases/030-builders.tdm";
+import * as components from "./cases/040-components.tdm";
+import * as interactions from "./cases/050-interactions.tdm";
+import * as shards from "./cases/060-shards.tdm";
+import * as rest from "./cases/070-rest.tdm";
+import * as namespace from "./cases/080-namespace.tdm";
 
-// ---- Collection
-const c = new Collection();
-c.set("a", 1);
-c.set("b", 2);
-assert(c.size === 2);
-assert(c.get("a") === 1);
-assert(c.first() === 1 && c.last() === 2);
-assert(c.filter((v, k) => v > 1).size === 1);
-assert(c.map((v, k) => v * 10).join(",") === "10,20");
-assert(c.find((v, k) => v === 2) === 2);
-assert(c.delete("a") === true && c.has("a") === false && c.size === 1);
+const names: string[] = [
+  "tests/cases/010-core.tdm",
+  "tests/cases/020-permissions.tdm",
+  "tests/cases/030-builders.tdm",
+  "tests/cases/040-components.tdm",
+  "tests/cases/050-interactions.tdm",
+  "tests/cases/060-shards.tdm",
+  "tests/cases/070-rest.tdm",
+  "tests/cases/080-namespace.tdm",
+];
 
-// ---- bits
-assert(bitOr(4, 1) === 5);
-assert(bitAnd(7, 3) === 3);
-assert(bitRemove(7, 2) === 5);
+const runners: (() => void)[] = [
+  core.run,
+  permissions.run,
+  builders.run,
+  components.run,
+  interactions.run,
+  shards.run,
+  rest.run,
+  namespace.run,
+];
 
-const perms = new PermissionsBitField(
-  PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
-assert(perms.has(PermissionFlagsBits.SendMessages));
-assert(perms.has(PermissionFlagsBits.ViewChannel));
-assert(!perms.has(PermissionFlagsBits.BanMembers));
-assert(!perms.has(PermissionFlagsBits.Administrator));
-perms.add(PermissionFlagsBits.BanMembers);
-assert(perms.has(PermissionFlagsBits.BanMembers));
-perms.remove(PermissionFlagsBits.BanMembers);
-assert(!perms.has(PermissionFlagsBits.BanMembers));
-const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
-assert(admin.has(PermissionFlagsBits.BanMembers));
+// With a file named on the command line, only that file runs: tests/run.sh
+// starts one process per case file this way.
+let only = "";
+if (argv.length > 0) { only = argv[0]; }
 
-// ---- colors, timestamps, formatting
-assert(resolveColor("#ff8000") === 16744448);
-assert(resolveColor("Blurple") === 0x5865F2);
-assert(parseTimestamp("1970-01-01T00:00:01.000Z") === 1000);
-assert(parseTimestamp("2020-01-01T00:00:00.000Z") === 1577836800000);
-assert(Formatters.userMention("42") === "<@42>");
-assert(Formatters.channelMention("42") === "<#42>");
-assert(Formatters.bold("x") === "**x**");
+let chosen = 0;
+println("discord.tdm offline suite");
+for (let i = 0; i < names.length; i++) {
+  if (only !== "" && only !== names[i]) { continue; }
+  chosen++;
+  const before = passed;
+  const beforeFail = failed;
+  print("\n" + names[i] + "\n");
+  try {
+    runners[i]();
+  } catch (e) {
+    // An uncatchable runtime error would have taken the process with it; this
+    // catches the ordinary throws an area can still let through.
+    println("  FAIL " + names[i] + " threw " + String(e));
+  }
+  println("  file pass=" + String(passed - before) +
+    " fail=" + String(failed - beforeFail));
+}
 
-// ---- embed builder
-const card = embed()
-  .title("title")
-  .about("desc")
-  .color("#ff0000")
-  .field("a", "b")
-  .field("c", "d", true);
-const ej = card.toJSON();
-assert(ej.title === "title");
-assert(ej.color === 16711680);
-assert(ej.fields.length === 2);
-assert(ej.fields[1].inline === true);
+if (chosen === 0) {
+  println("no case file named " + only);
+  process.exit(2);
+}
 
-// ---- command builder
-const cmd = slash("echo", "Says it back")
-  .text("text", "What to say", required)
-  .whole("times", "How many");
-const cj = cmd.toJSON();
-assert(cj.name === "echo");
-assert(cj.options.length === 2);
-assert(cj.options[0].type === 3 && cj.options[0].required === true);
-assert(cj.options[1].type === 4);
-
-// ---- components
-const rj = row(button("x", "X", 1)).toJSON();
-assert(rj.type === 1 && rj.components[0].custom_id === "x");
-
-// ---- message payloads
-assert(messagePayload("hi").content === "hi");
-const payload = messagePayload({ content: "x", embeds: [card] });
-assert(payload.embeds[0].title === "title");
-
-// ---- command registry
-const registry = new CommandRegistry();
-registry.add(cmd, (i: any) => {});
-assert(registry.find("echo") !== undefined);
-assert(registry.find("nope") === undefined);
-assert(registry.toJSON()[0].name === "echo");
-
-// ---- interaction resolution (no response is sent)
-const client = new Client(0);
-const raw: any = {
-  id: "123456789012345678",
-  application_id: "123456789012345679",
-  token: "interaction-token",
-  type: 2,
-  channel_id: "123456789012345680",
-  guild_id: "",
-  user: { id: "123456789012345681", username: "arti", discriminator: "0", avatar: null },
-  data: {
-    id: "1", name: "echo", type: 1,
-    options: [{ name: "text", type: 3, value: "hello" }],
-  },
-};
-const interaction: any = resolveInteraction(client, raw);
-assert(interaction.isChatInputCommand());
-assert(interaction.commandName === "echo");
-assert(interaction.options.getString("text") === "hello");
-assert(interaction.options.getInteger("missing") === null);
-assert(interaction.user.username === "arti");
-assert(interaction.channelId === "123456789012345680");
-
-// ---- modal fields
-const fields = new ModalSubmitFields([
-  { components: [{ custom_id: "name", value: "abc" }] },
-]);
-assert(fields.getTextInputValue("name") === "abc");
-assert(fields.getTextInputValue("missing") === "");
-
-// ---- subcommands, Components V2, polls
-const adminCmd = slash("admin", "Admin tools").sub("ban", "Ban a member", (s) => {
-  s.user("target", "Who", required);
-});
-const aj = adminCmd.toJSON();
-assert(aj.options[0].type === 1);
-assert(aj.options[0].options[0].type === 6);
-
-const view = container(display("hi"), separator());
-const vj = view.toJSON();
-assert(vj.type === 17 && vj.components.length === 2);
-assert(section("a").accessory(button("b", "B")).toJSON().accessory.custom_id === "b");
-
-const pollJson = poll("Best?").answer("A").answer("B").lasting(24).toJSON();
-assert(pollJson.answers.length === 2);
-assert(pollJson.duration === 24);
-
-// ---- namespace
-const built: any = new Discord.Slash("hi", "there").toJSON();
-assert(built.name === "hi" && built.description === "there");
-assert(Discord.Intents.Guilds === 1);
-
-// ---- commands from other files
-assert(all.length === 3);
-const bag = new Discord.Commands().addAll(all);
-assert(bag.all().length === 3);
-const merged = new Discord.Commands().merge(bag, new Discord.Commands().add(all[0]));
-assert(merged.all().length === 4);
-
-// ---- sharding
-assert(Discord.auto === -1);
-const shards = new Discord.Shards(null);
-assert(shards.count === 0);
-assert(shards.ids.length === 0);
-
-println("smoke ok");
+finish();

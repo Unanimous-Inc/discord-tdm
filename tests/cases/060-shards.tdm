@@ -1,0 +1,89 @@
+// Sharding state that can be checked without a socket: the counts, the shard
+// collection, the guild-to-shard math and the process manager's bookkeeping.
+//
+//   ../tandem/bin/tandem run tests/cases/060-shards.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Client, Discord } from "../../src/client.tdm";
+import { Shards, Shard, ShardingManager, ShardProcess, auto }
+  from "../../src/shards.tdm";
+
+const fakeBot: any = {
+  token: "",
+  intents: 0,
+  presence: null,
+  shardCount: 1,
+  shardProcesses: false,
+  emit: (event: string, ...args: any[]) => {},
+};
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("counts", () => {
+    eq(auto, -1, "split(auto) asks the API");
+    eq(new Client(0).shardCount, 1, "a bot runs one shard unless told otherwise");
+    eq(new Client(0).split(4).shardCount, 4, "split(4)");
+    eq(new Client(0).split(auto).shardCount, -1, "split(auto)");
+    eq(new Client(0).processes().shardProcesses, true,
+      "process sharding is the default");
+    eq(new Client(0).coroutines().shardProcesses, false, "coroutines()");
+  });
+
+  area("guild-to-shard", () => {
+    const bot: any = new Client(0);
+    eq(bot.shardOf("1234"), 0, "with no shards started every guild is shard 0");
+    bot.shards.count = 4;
+    // Discord: (guild_id >> 22) % shard_count.
+    eq(bot.shardOf("29360128"), 3, "7 % 4");
+    eq(bot.shardOf(String(4194304 * 9)), 1, "9 % 4");
+    eq(bot.shardOf("0"), 0, "guild 0");
+  });
+
+  area("collection", () => {
+    const shards: any = new Shards(fakeBot);
+    eq(shards.count, 0, "no shards before spawn");
+    eq(shards.ids, [], "no ids");
+    eq(shards.get(0), undefined, "get on an empty collection");
+    eq(shards.every((s: any) => s.ready), false, "every is false when there are none");
+    eq(String(shards), "Shards(0)", "toString");
+
+    const shard = new Shard(shards, 2);
+    shards.list.push(shard);
+    eq(shard.id, 2, "id");
+    eq(shard.ready, false, "a new shard is not ready");
+    eq(shard.status, "idle", "a new shard is idle");
+    eq(shard.ping, 0, "a shard with no gateway pings 0");
+    eq(String(shard), "Shard(2/0)", "toString names the id and count");
+    eq(shards.get(2).id, 2, "get finds the shard");
+    eq(shards.ids, [2], "ids lists the shard");
+    eq(shards.every((s: any) => s.ready), false, "every is false while one is not ready");
+    shard.ready = true;
+    eq(shards.every((s: any) => s.ready), true, "every is true when all are ready");
+
+    shard.close();
+    eq(shard.status, "closed", "close marks the shard closed");
+    eq(shard.stopped, true, "close marks the shard stopped");
+  });
+
+  area("process-manager", () => {
+    const manager: any = new ShardingManager(fakeBot, 3);
+    eq(manager.count, 3, "count");
+    eq(manager.ids, [], "no processes yet");
+    eq(manager.get(0), undefined, "get before spawn");
+    eq(manager.autoRestart, true, "restart on exit is the default");
+    eq(manager.respawnDelay, 5000, "five seconds before a respawn");
+    eq(String(manager), "ShardingManager(3 shards)", "toString");
+    check(manager.script !== "", "the script defaults to this binary");
+
+    const shard = new ShardProcess(manager, 1);
+    manager.shards.push(shard);
+    eq(shard.id, 1, "process id");
+    eq(shard.status, "idle", "a new process is idle");
+    eq(shard.pid, 0, "no pid before spawn");
+    eq(shard.uptime, 0, "no uptime before spawn");
+    eq(shard.restarts, 0, "no restarts yet");
+    eq(String(shard), "ShardProcess(1)", "toString");
+    eq(manager.ids, [1], "ids after a push");
+    eq(manager.get(1).id, 1, "get after a push");
+  });
+}

@@ -37,8 +37,30 @@ register in one guild while developing (updates appear instantly).
 
 ```sh
 ../tandem/bin/tandem run src/main.tdm
-../tandem/bin/tandem run tests/smoke.tdm   # offline test, no token needed
+../tandem/bin/tandem run tests/smoke.tdm   # offline suite, no token needed
 ```
+
+## Tests
+
+The suite is offline: no token, no network, no Discord connection. It is one
+case file per area under `tests/cases/`, each of which exports `run()` holding
+one `area(name, body)` per group of assertions. An area that throws fails that
+area and the areas after it still run.
+
+```sh
+../tandem/bin/tandem run tests/smoke.tdm                        # every area
+../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/010-core.tdm
+./tests/run.sh                                                  # one process per file
+./tests/run.sh 050                                             # only matching files
+```
+
+`tests/smoke.tdm` runs the areas in one process and prints a line per area,
+then `total pass=… fail=…`, and exits nonzero if anything failed.
+`tests/run.sh` starts one compiler per case file, so a case that takes the
+process down with it cannot hide the others.
+
+`docs/coverage.md` is the matrix of what the README documents against what is
+implemented and what is tested; `tools/coverage-count.sh` prints its totals.
 
 ## The syntax
 
@@ -80,7 +102,7 @@ slash("admin", "Admin tools")
     s.text("reason", "Why");
   })
   .group("config", "Settings", (g) => {
-    g.sub("get", "Read a setting", (s) => s.text("key", "Which"));
+    g.sub("get", "Read a setting", (s) => { s.text("key", "Which"); });
   });
 ```
 
@@ -255,6 +277,10 @@ bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 - Localizations are not on `SlashCommand` yet.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
   `retryAfter`, because a synchronous function cannot wait for `delay`.
+- Tandem numbers are doubles, so the low bits of a snowflake (everything past
+  its timestamp) are not exact: `SnowflakeUtil.decompose` reports `workerId`,
+  `processId` and `increment` exactly only for ids small enough to fit in 53
+  bits. `timestamp` is always right. Nothing in the library routes on them.
 
 ## Compiler limits worked around
 

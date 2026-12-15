@@ -39,12 +39,12 @@ export class PermissionsBitField extends BitField {
       "UseExternalStickers", "SendMessagesInThreads", "UseEmbeddedActivities",
       "ModerateMembers", "ViewCreatorMonetizationAnalytics", "UseSoundboard",
       "CreateGuildExpressions", "CreateEvents", "UseExternalSounds",
-      "SendVoiceMessages",
+      "SendVoiceMessages", "", "", "SendPolls", "UseExternalApps",
     ];
     let bit = 1;
     let i = 0;
     while (bit <= bits) {
-      if (Math.floor(bits / bit) % 2 === 1 && i < names.length) {
+      if (Math.floor(bits / bit) % 2 === 1 && i < names.length && names[i] !== "") {
         out.push(names[i]);
       }
       bit = bit * 2;

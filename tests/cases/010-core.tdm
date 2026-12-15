@@ -1,0 +1,235 @@
+// Core primitives: Collection, bits, Emitter, snowflakes, errors, formatting.
+//
+//   ../tandem/bin/tandem run tests/cases/010-core.tdm
+
+import { area, check, eq, show } from "../support/harness.tdm";
+import {
+  Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
+  RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
+  resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
+  bitSum, hasKey, optional,
+} from "../../src/core.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("collection", () => {
+    const c = new Collection();
+    eq(c.size, 0, "a new collection is empty");
+    eq(c.get("nope"), undefined, "a missing key reads undefined");
+
+    c.set("a", 1);
+    c.set("b", 2);
+    c.set("a", 10);
+    eq(c.size, 2, "set on an existing key does not grow the collection");
+    eq(c.get("a"), 10, "set overwrites");
+    eq(c.keys(), ["a", "b"], "keys keep insertion order");
+
+    eq(c.first(), 10, "first");
+    eq(c.last(), 2, "last");
+    eq(c.at(0), 10, "at(0)");
+    eq(c.at(-1), 2, "at(-1) counts from the end");
+    eq(c.first(2), [10, 2], "first(2) is an array");
+    eq(c.last(2), [10, 2], "last(2) is an array");
+    eq(c.last(1), 2, "last(1) is one value, as in discord.js");
+
+    eq(c.map((v: any, k: string) => k + ":" + String(v)), ["a:10", "b:2"], "map");
+    const bigger = c.filter((v: any) => Number(v) > 5);
+    eq(bigger.size, 1, "filter keeps matching entries");
+    eq(bigger.get("a"), 10, "filter keeps the key");
+    eq(c.find((v: any) => Number(v) === 2), 2, "find");
+    eq(c.find((v: any) => false), undefined, "find with no match");
+    eq(c.findKey((v: any, k: string) => k === "b"), "b", "findKey");
+    eq(c.some((v: any) => Number(v) === 2), true, "some");
+    eq(c.every((v: any) => Number(v) > 0), true, "every");
+    eq(c.every((v: any) => Number(v) > 5), false, "every is false on one miss");
+    eq(c.reduce((acc: any, v: any) => Number(acc) + Number(v), 0), 12, "reduce");
+    eq(c.values(), [10, 2], "values");
+    eq(c.entries(), [{ key: "a", value: 10 }, { key: "b", value: 2 }], "entries");
+
+    let seen: string[] = [];
+    c.forEach((v: any, k: string) => { seen.push(k); });
+    eq(seen, ["a", "b"], "forEach walks in order");
+
+    const sorted = new Collection();
+    sorted.set("x", 3);
+    sorted.set("y", 1);
+    sorted.set("z", 2);
+    eq(sorted.sort((a: any, b: any) => Number(a) - Number(b)).values(), [1, 2, 3],
+      "sort returns a new collection in order");
+    eq(sorted.values(), [3, 1, 2], "sort leaves the original alone");
+
+    eq(c.toJSON(), { a: 10, b: 2 }, "toJSON");
+    eq(c.delete("a"), true, "delete reports success");
+    eq(c.delete("a"), false, "delete reports a miss");
+    eq(c.size, 1, "delete shrinks");
+    eq(c.has("a"), false, "deleted key is gone");
+    c.clear();
+    eq(c.size, 0, "clear empties");
+    check(c.random() === undefined, "random of an empty collection is undefined");
+  });
+
+  area("bits", () => {
+    eq(bitOr(4, 1), 5, "bitOr");
+    eq(bitOr(0, 0), 0, "bitOr of nothing");
+    eq(bitAnd(7, 3), 3, "bitAnd");
+    eq(bitAnd(4, 1), 0, "bitAnd with no overlap");
+    eq(bitRemove(7, 2), 5, "bitRemove");
+    eq(bitRemove(1, 4), 1, "bitRemove of a bit that is not set");
+    eq(bitHas(5, 4), true, "bitHas");
+    eq(bitHas(4, 5), false, "bitHas needs every bit");
+    eq(bitHas(0, 0), false, "bitHas of nothing is false");
+    eq(bitSum(1, 2, 4), 7, "bitSum");
+    eq(bitSum(1, 1), 1, "bitSum does not double a bit");
+    eq(bitOr(2147483648, 1), 2147483649, "bits above 2^31 survive as numbers");
+
+    const field = new BitField(5);
+    eq(field.any(4), true, "any");
+    eq(field.any(2), false, "any is false when no bit overlaps");
+    eq(field.has(5), true, "has");
+    eq(field.add(2).valueOf(), 7, "add chains");
+    eq(field.remove(1).valueOf(), 6, "remove chains");
+    eq(field.toArray(), [2, 4], "toArray splits into single bits");
+    eq(field.equals(6), true, "equals");
+    eq(field.toJSON(), 6, "toJSON is the number");
+    eq(field.serialize(), { 2: true, 4: true }, "serialize keys by bit");
+  });
+
+  area("emitter", () => {
+    const emitter = new Emitter();
+    let count = 0;
+    const handler = () => { count++; };
+    eq(emitter.emit("x"), false, "emit with no listener is false");
+    emitter.on("x", handler);
+    eq(emitter.listenerCount("x"), 1, "listenerCount");
+    eq(emitter.emit("x"), true, "emit with a listener is true");
+    eq(count, 1, "the handler ran");
+    emitter.off("x", handler);
+    eq(emitter.emit("x"), false, "off removes the listener");
+    emitter.on("x", () => { count++; });
+    eq(emitter.listenerCount("x"), 1, "on twice");
+    emitter.removeAllListeners("x");
+    eq(emitter.listenerCount("x"), 0, "removeAllListeners(name)");
+    emitter.on("a", () => { count++; });
+    emitter.on("b", () => { count++; });
+    emitter.removeAllListeners();
+    eq(emitter.eventNames, [], "removeAllListeners()");
+
+    let once = 0;
+    emitter.once("y", () => { once++; });
+    emitter.emit("y");
+    emitter.emit("y");
+    eq(once, 1, "once fires one time");
+  });
+
+  area("snowflakes", () => {
+    const at = 1700000000000;
+    const id = SnowflakeUtil.generate(at);
+    check(Number(id) > 0, "generate returns digits");
+    const when = SnowflakeUtil.timestamp(id);
+    check(Math.abs(when - at) < 2, "timestamp survives a generate round trip");
+    eq(SnowflakeUtil.timestamp("175928847299117063"), 1462015105796,
+      "a real snowflake decodes to its creation time");
+
+    // Discord packs timestamp(42) | worker(5) | process(5) | increment(12).
+    // A double holds 53 bits, so only ids from the first weeks after the Discord
+    // epoch are exact; this one is 2015-01-08T09:18:39.242Z, worker 5,
+    // process 7, increment 3591.
+    eq(SnowflakeUtil.decompose("2667238621085191"), {
+      timestamp: 1420706319242,
+      workerId: 5,
+      processId: 7,
+      increment: 3591,
+    }, "decompose reads the worker, process and increment fields");
+  });
+
+  area("errors", () => {
+    const api = new DiscordAPIError({ code: 50035, message: "Invalid Form Body" },
+      400, "POST", "/channels/1/messages");
+    eq(api.code, 50035, "code");
+    eq(api.status, 400, "status");
+    eq(String(api), "DiscordAPIError[50035]: Invalid Form Body (POST /channels/1/messages, 400)",
+      "toString names the code, method, path and status");
+    const blank = new DiscordAPIError(null, 500, "GET", "/x");
+    eq(blank.code, 0, "a null body leaves the code at 0");
+    eq(blank.message, "", "a null body leaves the message empty");
+
+    const http = new HTTPError(502, "GET", "/gateway", "");
+    eq(String(http), "HTTPError[502]: GET /gateway", "HTTPError toString");
+
+    const limited = new RateLimitError(5000, true, "POST", "/channels/1/messages", "abc");
+    eq(limited.retryAfter, 5000, "retryAfter");
+    eq(limited.global, true, "global");
+    eq(limited.bucket, "abc", "bucket");
+    eq(String(limited), "RateLimitError: retry after 5000ms (POST /channels/1/messages)",
+      "RateLimitError toString");
+  });
+
+  area("formatting", () => {
+    eq(Formatters.userMention("42"), "<@42>", "userMention");
+    eq(Formatters.memberMention("42"), "<@!42>", "memberMention");
+    eq(Formatters.channelMention("42"), "<#42>", "channelMention");
+    eq(Formatters.roleMention("42"), "<@&42>", "roleMention");
+    eq(Formatters.slashCommandMention("7", "ping"), "</ping:7>", "slashCommandMention");
+    eq(Formatters.time(1700000000123), "<t:1700000000:f>", "time defaults to f");
+    eq(Formatters.time(1700000000123, "R"), "<t:1700000000:R>", "time style");
+    eq(Formatters.bold("x"), "**x**", "bold");
+    eq(Formatters.italic("x"), "*x*", "italic");
+    eq(Formatters.underline("x"), "__x__", "underline");
+    eq(Formatters.strikethrough("x"), "~~x~~", "strikethrough");
+    eq(Formatters.spoiler("x"), "||x||", "spoiler");
+    eq(Formatters.inlineCode("x"), "`x`", "inlineCode");
+    eq(Formatters.codeBlock("tdm", "let a"), "```tdm\nlet a\n```", "codeBlock");
+    eq(Formatters.quote("x"), "> x", "quote");
+    eq(Formatters.blockQuote("x"), ">>> x", "blockQuote");
+    eq(Formatters.heading("Title"), "# Title", "heading defaults to one");
+    eq(Formatters.heading("Title", 2), "## Title", "heading level");
+    eq(Formatters.subtext("small"), "-# small", "subtext");
+    eq(Formatters.hyperlink("https://x.test", "x"), "[x](https://x.test)", "hyperlink");
+
+    eq(escapeMarkdown("a*b_c"), "a\\*b\\_c", "escapeMarkdown escapes the markers");
+    eq(escapeCodeBlock("a```b"), "a\\`\\`\\`b", "escapeCodeBlock");
+    eq(escapeInlineCode("a`b"), "a\\`b", "escapeInlineCode");
+  });
+
+  area("colors-and-time", () => {
+    eq(resolveColor("#ff8000"), 16744448, "hex with a hash");
+    eq(resolveColor("ff8000"), 16744448, "hex without a hash");
+    eq(resolveColor("Blurple"), 0x5865F2, "a named colour");
+    eq(resolveColor(16711680), 16711680, "a number passes through");
+    eq(resolveColor("Default"), 0, "Default");
+    const random = resolveColor("Random");
+    check(random >= 0 && random <= 16777215, "Random stays in range, got " + String(random));
+
+    eq(parseTimestamp("1970-01-01T00:00:01.000Z"), 1000, "an epoch second");
+    eq(parseTimestamp("2020-01-01T00:00:00.000Z"), 1577836800000, "a leap year");
+    eq(parseTimestamp("2023-01-01T12:34:56.789+00:00"), 1672576496789, "fractional seconds");
+    eq(parseTimestamp("2023-01-01T12:34:56.789+02:00"), 1672569296789,
+      "a positive offset comes off the time");
+    eq(parseTimestamp("2023-01-01T12:34:56.789-05:00"), 1672594496789,
+      "a negative offset is added back");
+    eq(parseTimestamp(null), 0, "null");
+    eq(parseTimestamp("short"), 0, "too short to be a timestamp");
+    eq(parseTimestamp("2023-01-01T00:00:00"), 1672531200000, "no offset means UTC");
+  });
+
+  area("emoji-and-objects", () => {
+    const parsed: any = parseEmoji("<:wave:123456789012345678>");
+    eq(parsed.name, "wave", "parseEmoji name");
+    eq(parsed.id, "123456789012345678", "parseEmoji id");
+    eq(parsed.animated, false, "a plain emoji is not animated");
+    eq(parsed.toString(), "<:wave:123456789012345678>", "parseEmoji round trips");
+    const animated: any = parseEmoji("<a:spin:123456789012345678>");
+    eq(animated.animated, true, "an animated emoji");
+    eq(animated.toString(), "<a:spin:123456789012345678>", "animated round trips");
+    eq(parseEmoji("not an emoji"), null, "text that is not an emoji is null");
+    eq(parseEmoji(":wave:123"), null, "an id too short to be a snowflake is null");
+
+    eq(hasKey({ a: 1 }, "a"), true, "hasKey");
+    eq(hasKey({ a: 1 }, "b"), false, "hasKey on a missing key");
+    eq(hasKey(null, "a"), false, "hasKey on null");
+    eq(optional({ a: 1 }, "a", 9), 1, "optional reads a present key");
+    eq(optional({ a: 1 }, "b", 9), 9, "optional falls back");
+    eq(optional(null, "a", 9), 9, "optional on null");
+    eq(optional({ a: null }, "a", 9), 9, "optional treats null as absent");
+  });
+}

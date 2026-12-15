@@ -1,0 +1,94 @@
+// harness.tdm - the assertions and the per-area counter every case file uses.
+//
+// A case file is a program: it runs its asserts inside areas and calls finish()
+// at the end, which exits nonzero if anything failed. tests/smoke.tdm runs each
+// case file in its own process and prints the table.
+
+export let passed: number = 0;
+export let failed: number = 0;
+export let failures: string[] = [];
+export let current: string = "";
+
+// Sorts object keys, so comparing two payloads does not depend on the order
+// their builders happened to set the fields in.
+fn canon(value: any): any {
+  if (value === null || value === undefined) { return null; }
+  if (typeof value !== "object") { return value; }
+  if (Array.isArray(value)) {
+    const items: any[] = [];
+    for (const item of value) { items.push(canon(item)); }
+    return items;
+  }
+  const out: any = {};
+  const keys: string[] = Object.keys(value);
+  keys.sort();
+  for (const key of keys) {
+    const inner = value[key];
+    if (typeof inner === "function") { out[key] = "[function]"; }
+    else { out[key] = canon(inner); }
+  }
+  return out;
+}
+
+// Renders any value the way a failure message wants to read it.
+export fn show(value: any): string {
+  if (value === undefined) { return "undefined"; }
+  if (value === null) { return "null"; }
+  const kind = typeof value;
+  if (kind === "string") { return "\"" + value + "\""; }
+  if (kind === "number") { return String(value); }
+  if (kind === "boolean") { return value ? "true" : "false"; }
+  if (kind === "function") { return "[function]"; }
+  // Through JSON first: a class instance cannot be indexed by a string key at
+  // run time in Tandem, but its JSON form parses back into plain objects.
+  const text: string = JSON.stringify(value);
+  if (text === undefined) { return "[unprintable]"; }
+  const plain: any = JSON.parse(text);
+  return JSON.stringify(canon(plain));
+}
+
+export fn check(ok: boolean, label: string): void {
+  if (ok) { passed++; return; }
+  failed++;
+  failures.push((current === "" ? "" : current + ": ") + label);
+}
+
+// Compares by rendering, so 1 and "1" and [1] and true each stay distinct.
+export fn eq(actual: any, expected: any, label: string): void {
+  const a = show(actual);
+  const b = show(expected);
+  if (a === b) { passed++; return; }
+  failed++;
+  failures.push((current === "" ? "" : current + ": ") + label +
+    " - expected " + b + ", got " + a);
+}
+
+// Runs `body`, counts the area, and prints its line. A throw inside the body
+// fails the area instead of hiding every area after it.
+export fn area(name: string, body: () => void): void {
+  const beforePass = passed;
+  const beforeFail = failed;
+  current = name;
+  try {
+    body();
+  } catch (e) {
+    failed++;
+    failures.push(name + ": threw " + show(e));
+  }
+  current = "";
+  const areaPass = passed - beforePass;
+  const areaFail = failed - beforeFail;
+  println("area=" + name + " pass=" + areaPass + " fail=" + areaFail);
+  for (let i = beforeFail; i < failures.length; i++) {
+    println("  FAIL " + failures[i]);
+  }
+}
+
+export fn finish(): void {
+  println("total pass=" + passed + " fail=" + failed);
+  if (failed > 0) {
+    println("FAILED");
+    process.exit(1);
+  }
+  println("ok");
+}

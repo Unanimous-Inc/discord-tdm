@@ -315,12 +315,16 @@ export const SnowflakeUtil = {
   },
   timestamp: (id: string): number =>
     Math.floor(Number(id) / 4194304) + DISCORD_EPOCH,
+  // Discord packs timestamp(42) | worker(5) | process(5) | increment(12), so
+  // the worker field starts at bit 17 and the process field at bit 12. The low
+  // bits of a current snowflake are past the 53 bits a double holds exactly,
+  // so increment is only exact for ids small enough to fit (see Known gaps).
   decompose: (id: string): any => {
     const n = Number(id);
     return {
       timestamp: Math.floor(n / 4194304) + DISCORD_EPOCH,
-      workerId: Math.floor(n / 4194304) % 32,
-      processId: Math.floor(n / 131072) % 32,
+      workerId: Math.floor(n / 131072) % 32,
+      processId: Math.floor(n / 4096) % 32,
       increment: n % 4096,
     };
   },
@@ -476,6 +480,7 @@ export fn escapeInlineCode(text: string): string {
 
 // Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
 export fn resolveColor(color: any): number {
+  if (typeof color === "number") { return color; }
   if (String(color) === "Random") { return Math.floor(Math.random() * 16777215); }
   if (String(color) === "Default") { return 0; }
   const named: any = Colors;

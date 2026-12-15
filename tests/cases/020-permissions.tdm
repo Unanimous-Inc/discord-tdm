@@ -1,0 +1,121 @@
+// Permissions: bit field names, overwrites and channel permission math.
+//
+//   ../tandem/bin/tandem run tests/cases/020-permissions.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { PermissionsBitField, PermissionOverwrites, computePermissions }
+  from "../../src/permissions.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { BitField } from "../../src/core.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("bitfield", () => {
+    const perms = new PermissionsBitField(
+      PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
+    eq(perms.has(PermissionFlagsBits.SendMessages), true, "has a set permission");
+    eq(perms.has(PermissionFlagsBits.ViewChannel), true, "has the other one");
+    eq(perms.has(PermissionFlagsBits.BanMembers), false, "does not have an unset one");
+    eq(perms.has(PermissionFlagsBits.Administrator), false, "not an administrator");
+    eq(perms.any(PermissionFlagsBits.BanMembers + PermissionFlagsBits.SendMessages), true,
+      "any is true when one bit overlaps");
+    eq(perms.any(PermissionFlagsBits.BanMembers), false, "any with no overlap");
+
+    perms.add(PermissionFlagsBits.BanMembers);
+    eq(perms.has(PermissionFlagsBits.BanMembers), true, "add");
+    perms.remove(PermissionFlagsBits.BanMembers);
+    eq(perms.has(PermissionFlagsBits.BanMembers), false, "remove");
+
+    // Administrator implies everything, unless the caller asks otherwise.
+    const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
+    eq(admin.has(PermissionFlagsBits.BanMembers), true, "administrator implies a permission");
+    eq(admin.has(PermissionFlagsBits.BanMembers, false), false,
+      "administrator implies nothing with checkAdmin false");
+  });
+
+  area("resolve", () => {
+    eq(PermissionsBitField.resolve("SendMessages"), 2048, "resolve a permission name");
+    eq(PermissionsBitField.resolve("2048"), 2048, "resolve a decimal string");
+    eq(PermissionsBitField.resolve(2048), 2048, "resolve a number");
+    eq(PermissionsBitField.resolve(new BitField(2048)), 2048, "resolve a bit field");
+    check(PermissionsBitField.resolve("NotAPermission") !== undefined,
+      "an unknown name does not throw");
+
+    const fromName = new PermissionsBitField("SendMessages");
+    eq(fromName.bitfield, 2048, "the constructor accepts a permission name");
+    eq(new PermissionsBitField().bitfield, 0, "an empty field is zero");
+  });
+
+  area("names", () => {
+    eq(PermissionsBitField.toName(PermissionFlagsBits.SendMessages), ["SendMessages"],
+      "one bit to one name");
+    eq(PermissionsBitField.toName(
+        PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel),
+      ["ViewChannel", "SendMessages"], "two bits to two names, lowest first");
+    eq(PermissionsBitField.toName(0), [], "no bits, no names");
+
+    const perms = new PermissionsBitField(
+      PermissionFlagsBits.ManageGuild + PermissionFlagsBits.KickMembers);
+    eq(perms.toArray(), ["KickMembers", "ManageGuild"], "toArray gives names");
+    eq(perms.serialize(), { KickMembers: true, ManageGuild: true }, "serialize");
+
+    // SendPolls is bit 49 and UseExternalApps bit 50: the highest names must
+    // still be reported, because a bot that checks them silently gets nothing.
+    eq(PermissionsBitField.toName(PermissionFlagsBits.SendPolls), ["SendPolls"],
+      "the highest permission bits have names too");
+    eq(PermissionsBitField.toName(PermissionFlagsBits.UseExternalApps),
+      ["UseExternalApps"], "the very highest bit has a name");
+  });
+
+  area("missing", () => {
+    const have = new PermissionsBitField(PermissionFlagsBits.SendMessages);
+    eq(have.missing(PermissionFlagsBits.SendMessages), [],
+      "nothing is missing when the bit is set");
+    eq(have.missing(PermissionFlagsBits.SendMessages + PermissionFlagsBits.BanMembers),
+      [PermissionFlagsBits.BanMembers], "missing reports the absent bit");
+    eq(have.missing(0), [], "missing nothing");
+    const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
+    eq(admin.missing(PermissionFlagsBits.BanMembers), [PermissionFlagsBits.BanMembers],
+      "missing does not grant administrator");
+  });
+
+  area("overwrites", () => {
+    const overwrite = new PermissionOverwrites({
+      id: "123456789012345678",
+      type: 0,
+      allow: String(PermissionFlagsBits.SendMessages),
+      deny: String(PermissionFlagsBits.BanMembers),
+    });
+    eq(overwrite.id, "123456789012345678", "id");
+    eq(overwrite.type, 0, "type");
+    eq(overwrite.allow.has(PermissionFlagsBits.SendMessages), true, "allow");
+    eq(overwrite.deny.has(PermissionFlagsBits.BanMembers), true, "deny");
+    eq(overwrite.toJSON(), {
+      id: "123456789012345678",
+      type: 0,
+      allow: String(PermissionFlagsBits.SendMessages),
+      deny: String(PermissionFlagsBits.BanMembers),
+    }, "toJSON sends bit strings, as the API wants");
+  });
+
+  area("channel-math", () => {
+    const everyone = new PermissionOverwrites({
+      id: "900000000000000001", type: 0,
+      allow: "0", deny: String(PermissionFlagsBits.SendMessages),
+    });
+    const member = new PermissionOverwrites({
+      id: "900000000000000002", type: 1,
+      allow: String(PermissionFlagsBits.SendMessages), deny: "0",
+    });
+    const base = PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages;
+
+    eq(computePermissions(base, undefined, undefined), base,
+      "no overwrites leaves the base alone");
+    eq(computePermissions(base, everyone, undefined),
+      PermissionFlagsBits.ViewChannel, "@everyone deny takes a permission away");
+    eq(computePermissions(base, everyone, member), base,
+      "a member allow wins over the @everyone deny");
+    eq(computePermissions(PermissionFlagsBits.Administrator, everyone, undefined),
+      PermissionsBitField.All, "administrator sees every channel");
+  });
+}

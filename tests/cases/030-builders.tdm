@@ -1,0 +1,144 @@
+// Builders: slash commands, their options, subcommands, groups and context
+// menus, asserted on the JSON that would be registered.
+//
+//   ../tandem/bin/tandem run tests/cases/030-builders.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import {
+  slash, userCommand, messageCommand, required, skippable, SlashCommand,
+  ContextCommand,
+} from "../../src/builders.tdm";
+import {
+  ApplicationCommandOptionType, ApplicationCommandType, ChannelType,
+  ButtonStyle, ComponentType, TextInputStyle,
+} from "../../src/constants.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("command", () => {
+    const json = slash("ping", "Replies with pong").toJSON();
+    eq(json.name, "ping", "name");
+    eq(json.description, "Replies with pong", "description");
+    check(json.options === undefined, "no arguments means no options key");
+
+    const named = new SlashCommand().named("x").about("y").toJSON();
+    eq(named.name, "x", "new SlashCommand().named");
+
+    eq(slash("a", "b").only(PermissionFlagsBits.ManageGuild).toJSON()
+      .default_member_permissions, "32", "only sends the permission as a string");
+    eq(slash("a", "b").dm(false).toJSON().dm_permission, false, "dm(false)");
+    eq(slash("a", "b").dm(true).toJSON().dm_permission, true, "dm(true)");
+    eq(slash("a", "b").nsfw().toJSON().nsfw, true, "nsfw()");
+    eq(slash("a", "b").contexts(0, 1).toJSON().contexts, [0, 1], "contexts");
+    eq(slash("a", "b").installs(0).toJSON().integration_types, [0], "installs");
+  });
+
+  area("option-kinds", () => {
+    const json = slash("all", "every kind")
+      .text("t", "text", required)
+      .whole("w", "integer")
+      .number("n", "float")
+      .flag("f", "boolean")
+      .user("u", "user")
+      .channel("c", "channel")
+      .role("r", "role")
+      .mention("m", "mentionable")
+      .file("a", "attachment")
+      .toJSON();
+    eq(json.options.length, 9, "nine arguments");
+    eq(json.options[0].type, ApplicationCommandOptionType.String, ".text");
+    eq(json.options[1].type, ApplicationCommandOptionType.Integer, ".whole");
+    eq(json.options[2].type, ApplicationCommandOptionType.Number, ".number");
+    eq(json.options[3].type, ApplicationCommandOptionType.Boolean, ".flag");
+    eq(json.options[4].type, ApplicationCommandOptionType.User, ".user");
+    eq(json.options[5].type, ApplicationCommandOptionType.Channel, ".channel");
+    eq(json.options[6].type, ApplicationCommandOptionType.Role, ".role");
+    eq(json.options[7].type, ApplicationCommandOptionType.Mentionable, ".mention");
+    eq(json.options[8].type, ApplicationCommandOptionType.Attachment, ".file");
+    eq(json.options[0].required, true, "required");
+    eq(json.options[1].required, false, "an omitted required flag is false");
+    eq(slash("a", "b").text("t", "d", skippable).toJSON().options[0].required, false,
+      "skippable");
+  });
+
+  area("option-shapes", () => {
+    const choices = slash("c", "d").text("t", "d").choices("one", "two").toJSON();
+    eq(choices.options[0].choices, [
+      { name: "one", value: "one" },
+      { name: "two", value: "two" },
+    ], "choices from bare strings");
+    const shaped = slash("c", "d").text("t", "d")
+      .choices({ name: "One", value: "1" }).toJSON();
+    eq(shaped.options[0].choices[0].value, "1", "choices from objects");
+
+    const ranged = slash("r", "d").whole("n", "d").range(1, 10).toJSON();
+    eq(ranged.options[0].min_value, 1, "range min");
+    eq(ranged.options[0].max_value, 10, "range max");
+
+    const long = slash("l", "d").text("t", "d").lengths(2, 32).toJSON();
+    eq(long.options[0].min_length, 2, "lengths min");
+    eq(long.options[0].max_length, 32, "lengths max");
+
+    const auto = slash("a", "d").text("t", "d").auto().toJSON();
+    eq(auto.options[0].autocomplete, true, "auto()");
+
+    const channels = slash("ch", "d").channel("c", "d").channels(ChannelType.GuildText)
+      .toJSON();
+    eq(channels.options[0].channel_types, [ChannelType.GuildText], "channels");
+  });
+
+  area("subcommands", () => {
+    const json = slash("admin", "Admin tools")
+      .sub("ban", "Ban a member", (s: SlashCommand) => {
+        s.user("target", "Who", required);
+        s.text("reason", "Why");
+      })
+      .sub("kick", "Kick a member", (s: SlashCommand) => {
+        s.user("target", "Who", required);
+      })
+      .toJSON();
+    eq(json.options.length, 2, "two subcommands");
+    eq(json.options[0].type, ApplicationCommandOptionType.Subcommand, "subcommand type");
+    eq(json.options[0].name, "ban", "subcommand name");
+    check(json.options[0].required === undefined,
+      "a subcommand is never marked required");
+    eq(json.options[0].options.length, 2, "the subcommand holds its own arguments");
+    eq(json.options[0].options[0].type, ApplicationCommandOptionType.User,
+      "the subcommand argument keeps its kind");
+    eq(json.options[1].name, "kick", "the second subcommand is a sibling");
+    eq(json.options[1].options.length, 1, "the second subcommand has its own arguments");
+    check(json.options[0].options[0].options === undefined,
+      "a leaf argument has no options of its own");
+  });
+
+  area("groups", () => {
+    const json = slash("config", "Settings")
+      .group("get", "Read a setting", (g: SlashCommand) => {
+        g.sub("one", "Read one", (s: SlashCommand) => { s.text("key", "Which"); });
+      })
+      .group("set", "Write a setting", (g: SlashCommand) => {
+        g.sub("one", "Write one", (s: SlashCommand) => { s.text("key", "Which"); });
+      })
+      .toJSON();
+    eq(json.options.length, 2, "two groups");
+    eq(json.options[0].type, ApplicationCommandOptionType.SubcommandGroup,
+      "group type");
+    eq(json.options[0].options[0].type, ApplicationCommandOptionType.Subcommand,
+      "a group holds subcommands");
+    eq(json.options[0].options[0].options[0].name, "key",
+      "the subcommand holds its argument at the third level");
+    eq(json.options[1].name, "set", "the second group is a sibling, not a child");
+  });
+
+  area("context-menus", () => {
+    const user = userCommand("Who is this").toJSON();
+    eq(user.type, ApplicationCommandType.User, "userCommand type");
+    eq(user.name, "Who is this", "userCommand name");
+    check(user.options === undefined, "a context command has no options");
+    const message = messageCommand("Quote").toJSON();
+    eq(message.type, ApplicationCommandType.Message, "messageCommand type");
+    eq(new ContextCommand().named("x").ofKind(ApplicationCommandType.User).toJSON().type,
+      ApplicationCommandType.User, "ofKind");
+  });
+}
