@@ -273,6 +273,31 @@ export async fn run(): void {
     eq(c.random() !== undefined, true, "random still returns something");
   });
 
+  await area("collection-empty-key", () => {
+    // "" is an ordinary key: size, has, keys and toJSON all have to agree
+    // about it. It used to be the tombstone marker, which made an entry that
+    // existed and could not be seen.
+    const c = new Collection();
+    c.set("", "empty");
+    eq(c.size, 1, "size counts the empty key");
+    eq(c.has(""), true, "has finds it");
+    eq(c.get(""), "empty", "get reads it");
+    eq(c.keys(), [""], "keys names it");
+    eq(c.values(), ["empty"], "values has its value");
+    eq(c.toJSON(), { "": "empty" }, "toJSON carries it");
+    eq(c.first(), "empty", "first is it");
+    let seen: number = 0;
+    c.forEach(() => { seen++; });
+    eq(seen, 1, "forEach visits it");
+
+    c.set("a", 1);
+    eq(c.size, 2, "the empty key sits beside another");
+    eq(c.keys(), ["", "a"], "in insertion order");
+    eq(c.delete(""), true, "the empty key can be deleted");
+    eq(c.size, 1, "and size follows");
+    eq(c.keys(), ["a"], "keys follows");
+  });
+
   await area("collection-keys", () => {
     // "__proto__" is a normal own key in Tandem, so a plain object can back a
     // collection without a prefix. If the runtime ever adopts JavaScript's
