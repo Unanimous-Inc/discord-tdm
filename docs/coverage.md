@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the strings-and-resolver wave: 87 full, 18 partial, 20 not at all. Rows fully tested
+after the paging wave: 87 full, 18 partial, 20 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -163,7 +163,7 @@ nothing today.
 | G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | part | roles, `permissions`/`permissionsIn`, nickname, kick, ban; `timeout` and `rolesAdd`/`rolesRemove` are not covered |
 | G3 | `Role` | yes | yes | part | `edit` setters, delete, `hexColor`, mention |
 | G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | part | construction, `nameAcronym`, `setName`, `createRole` |
-| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch messages, bulk delete, typing, invite; threads only via sharding tests |
+| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch messages, `fetchAllMessages` paging, bulk delete, typing, invite; threads only via sharding tests |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | no | |
 | G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read only |
 | G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only via components |

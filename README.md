@@ -304,6 +304,30 @@ message cache as it walks them. Today `sweep()` is the only writer, and the copy
 on the collection is what `Collection.sweep` reads, so if anything else ever
 sets a collection's `ttl` directly the last writer wins.
 
+### Reading history
+
+One request carries at most 100 messages, so anything past a screenful has to
+walk a cursor:
+
+```tandem
+const recent = await channel.fetchAllMessages({ limit: 500 });
+for (const message of recent.values()) {
+  if (message.author.bot) { continue; }
+  await message.delete();
+}
+```
+
+`fetchAllMessages(options)` returns a `Collection` newest first, paging with
+`before` until it has `limit` messages (default 500) or reaches the end of the
+channel. `pageSize` (default 100, capped at Discord's 100) is how many it asks
+for per request, and `before` starts the walk older than a given message id.
+Every page also lands in the channel's message cache.
+
+`Webhook#url` is `https://discord.com/api/webhooks/<id>/<token>` and
+`Webhook#toString()` returns it, as discord.js does — which means **the url is
+a live credential**. Do not log a webhook object or an error message that
+interpolates one.
+
 ### Waiting for a click
 
 A confirmation or a pager needs the next click, not a handler for every
