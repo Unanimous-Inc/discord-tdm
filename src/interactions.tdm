@@ -283,39 +283,39 @@ export class CommandInteractionOptionResolver {
     const v = this.get(name);
     return v === undefined ? null : v;
   }
-  getUser(name: string): any {
-    const id = this.get(name);
-    if (id === undefined || !hasKey(this.resolved, "users")) { return null; }
-    return this.resolved.users[id];
+  // A resolved lookup answers null for both "no such option" and "the option
+  // was given but the payload did not resolve that id", so a caller can test
+  // one value for both. Returning undefined for the second case read as a
+  // match to getMentionable, which then returned undefined instead of a role.
+  private pick(group: string, id: any): any {
+    if (id === undefined) { return null; }
+    if (!hasKey(this.resolved, group)) { return null; }
+    const found = this.resolved[group][id];
+    return found === undefined ? null : found;
   }
-  getMember(name: string): any {
-    const id = this.get(name);
-    if (id === undefined || !hasKey(this.resolved, "members")) { return null; }
-    return this.resolved.members[id];
-  }
-  getChannel(name: string): any {
-    const id = this.get(name);
-    if (id === undefined || !hasKey(this.resolved, "channels")) { return null; }
-    return this.resolved.channels[id];
-  }
-  getRole(name: string): any {
-    const id = this.get(name);
-    if (id === undefined || !hasKey(this.resolved, "roles")) { return null; }
-    return this.resolved.roles[id];
-  }
+
+  getUser(name: string): any { return this.pick("users", this.get(name)); }
+  getMember(name: string): any { return this.pick("members", this.get(name)); }
+  getChannel(name: string): any { return this.pick("channels", this.get(name)); }
+  getRole(name: string): any { return this.pick("roles", this.get(name)); }
   getMentionable(name: string): any {
     const user = this.getUser(name);
     if (user !== null) { return user; }
     return this.getRole(name);
   }
   getAttachment(name: string): any {
-    const id = this.get(name);
-    if (id === undefined || !hasKey(this.resolved, "attachments")) { return null; }
-    return this.resolved.attachments[id];
+    return this.pick("attachments", this.get(name));
   }
+  // A subcommand can sit at the top level or inside a subcommand group, which
+  // is where it lives when the command was declared with .group(...).
   getSubcommand(): string | null {
     for (const o of this.options) {
       if (o.type === 1) { return o.name; }
+      if (o.type === 2) {
+        for (const inner of optional(o, "options", [])) {
+          if (inner.type === 1) { return inner.name; }
+        }
+      }
     }
     return null;
   }

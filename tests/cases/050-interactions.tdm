@@ -1,0 +1,200 @@
+// Interactions: resolving a raw INTERACTION_CREATE payload into the right
+// class, and reading arguments out of it. No response is sent here - the
+// transport that would carry one is exercised in 070-transport.tdm.
+//
+//   ../tandem/bin/tandem run tests/cases/050-interactions.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Client, CommandRegistry } from "../../src/client.tdm";
+import { slash, required } from "../../src/builders.tdm";
+import {
+  resolveInteraction, ModalSubmitFields, CommandInteractionOptionResolver,
+  ChatInputCommandInteraction, ContextMenuCommandInteraction, AutocompleteInteraction,
+  ButtonInteraction, StringSelectMenuInteraction, UserSelectMenuInteraction,
+  ChannelSelectMenuInteraction, ModalSubmitInteraction,
+} from "../../src/interactions.tdm";
+import { ApplicationCommandType } from "../../src/constants.tdm";
+
+const client: any = new Client(0);
+
+fn base(kind: number): any {
+  return {
+    id: "1174109840999087623",
+    application_id: "222222222222222222",
+    token: "interaction-token",
+    type: kind,
+    channel_id: "333333333333333333",
+    guild_id: "",
+    user: { id: "444444444444444444", username: "arti", discriminator: "0",
+      global_name: "Arti", avatar: null, bot: false },
+  };
+}
+
+fn command(name: string, options: any[], resolved: any = null): any {
+  const raw: any = base(2);
+  raw.data = { id: "555555555555555555", name: name, type: 1, options: options };
+  if (resolved !== null) { raw.data.resolved = resolved; }
+  return resolveInteraction(client, raw);
+}
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("resolve", () => {
+    const chat = command("echo", []);
+    check(chat instanceof ChatInputCommandInteraction, "a type 2 payload is a chat input");
+    eq(chat.isChatInputCommand(), true, "isChatInputCommand");
+    eq(chat.isContextMenuCommand(), false, "not a context menu");
+    eq(chat.isCommand(), true, "isCommand");
+    eq(chat.commandName, "echo", "commandName");
+    eq(chat.commandId, "555555555555555555", "commandId");
+
+    const menuRaw: any = base(2);
+    menuRaw.data = { id: "5", name: "About", type: ApplicationCommandType.User,
+      target_id: "444444444444444444",
+      resolved: { users: { "444444444444444444": { id: "444444444444444444",
+        username: "arti" } } } };
+    const menu: any = resolveInteraction(client, menuRaw);
+    check(menu instanceof ContextMenuCommandInteraction, "a type 2 payload with a " +
+      "non-chat data.type is a context menu");
+    eq(menu.isContextMenuCommand(), true, "isContextMenuCommand");
+    eq(menu.isChatInputCommand(), false, "a context menu is not a chat input");
+    eq(menu.targetId, "444444444444444444", "targetId");
+    eq(menu.targetUser.username, "arti", "targetUser");
+
+    const autoRaw: any = base(4);
+    autoRaw.data = { name: "echo", options: [{ name: "text", type: 3, value: "he",
+      focused: true }] };
+    const auto: any = resolveInteraction(client, autoRaw);
+    check(auto instanceof AutocompleteInteraction, "type 4 is autocomplete");
+    eq(auto.isAutocomplete(), true, "isAutocomplete");
+    eq(auto.isRepliable(), false, "autocomplete cannot be replied to");
+
+    const buttonRaw: any = base(3);
+    buttonRaw.data = { custom_id: "ok", component_type: 2 };
+    const button: any = resolveInteraction(client, buttonRaw);
+    check(button instanceof ButtonInteraction, "component_type 2 is a button");
+    eq(button.isButton(), true, "isButton");
+    eq(button.customId, "ok", "customId");
+    eq(button.isAnySelectMenu(), false, "a button is not a select menu");
+
+    const selectRaw: any = base(3);
+    selectRaw.data = { custom_id: "pick", component_type: 3, values: ["a", "b"] };
+    const select: any = resolveInteraction(client, selectRaw);
+    check(select instanceof StringSelectMenuInteraction, "component_type 3 is a string select");
+    eq(select.isStringSelectMenu(), true, "isStringSelectMenu");
+    eq(select.isAnySelectMenu(), true, "isAnySelectMenu");
+    eq(select.values, ["a", "b"], "values");
+
+    const userSelectRaw: any = base(3);
+    userSelectRaw.data = { custom_id: "u", component_type: 5, values: ["1"] };
+    check(resolveInteraction(client, userSelectRaw) instanceof UserSelectMenuInteraction,
+      "component_type 5 is a user select");
+    const channelSelectRaw: any = base(3);
+    channelSelectRaw.data = { custom_id: "c", component_type: 8, values: ["1"] };
+    const channelSelect: any = resolveInteraction(client, channelSelectRaw);
+    check(channelSelect instanceof ChannelSelectMenuInteraction,
+      "component_type 8 is a channel select");
+    eq(channelSelect.isUserSelectMenu(), false, "a channel select is not a user select");
+
+    const modalRaw: any = base(5);
+    modalRaw.data = { custom_id: "rename", components: [
+      { type: 1, components: [{ type: 4, custom_id: "name", value: "abc" }] },
+      { type: 1, components: [{ type: 4, custom_id: "why" }] },
+    ] };
+    const modal: any = resolveInteraction(client, modalRaw);
+    check(modal instanceof ModalSubmitInteraction, "type 5 is a modal submit");
+    eq(modal.isModalSubmit(), true, "isModalSubmit");
+    eq(modal.customId, "rename", "customId");
+    eq(modal.value("name"), "abc", "value");
+    eq(modal.value("why"), "", "a field sent without a value reads empty");
+    eq(modal.value("missing"), "", "a field that was not sent reads empty");
+    eq(modal.field("name").custom_id, "name", "field");
+    eq(modal.values("name"), [], "values of a text input is empty");
+  });
+
+  area("options", () => {
+    const ctx: any = command("echo", [
+      { name: "text", type: 3, value: "hello" },
+      { name: "times", type: 4, value: 3 },
+      { name: "ratio", type: 10, value: 1.5 },
+      { name: "loud", type: 5, value: true },
+      { name: "who", type: 6, value: "444444444444444444" },
+      { name: "where", type: 7, value: "333333333333333333" },
+      { name: "role", type: 8, value: "666666666666666666" },
+      { name: "file", type: 11, value: "777777777777777777" },
+    ], {
+      users: { "444444444444444444": { id: "444444444444444444", username: "arti" } },
+      members: { "444444444444444444": { nick: "A" } },
+      channels: { "333333333333333333": { id: "333333333333333333", name: "general" } },
+      roles: { "666666666666666666": { id: "666666666666666666", name: "mod" } },
+      attachments: { "777777777777777777": { id: "777777777777777777", name: "a.txt" } },
+    });
+    eq(ctx.text("text"), "hello", "text");
+    eq(ctx.whole("times"), 3, "whole");
+    eq(ctx.number("ratio"), 1.5, "number");
+    eq(ctx.flag("loud"), true, "flag");
+    eq(ctx.user("who").username, "arti", "user");
+    eq(ctx.member("who").nick, "A", "member");
+    eq(ctx.channel("where").name, "general", "channel");
+    eq(ctx.role("role").name, "mod", "role");
+    eq(ctx.file("file").name, "a.txt", "file");
+    eq(ctx.mention("who").username, "arti", "mention resolves a user first");
+    eq(ctx.mention("role").name, "mod", "mention falls back to a role");
+
+    eq(ctx.text("missing"), null, "a missing string is null");
+    eq(ctx.whole("missing"), null, "a missing integer is null");
+    eq(ctx.flag("missing"), null, "a missing boolean is null");
+    eq(ctx.user("missing"), null, "a missing user is null");
+    eq(ctx.role("missing"), null, "a missing role is null");
+    eq(ctx.file("missing"), null, "a missing attachment is null");
+  });
+
+  area("subcommands", () => {
+    const bare: any = command("admin", [
+      { name: "ban", type: 1, options: [
+        { name: "target", type: 6, value: "444444444444444444" }] },
+    ]);
+    eq(bare.sub(), "ban", "sub() names the subcommand");
+    eq(bare.group(), null, "group() is null without a group");
+    eq(bare.user("target"), null, "a user with nothing resolved is null");
+    eq(bare.options.get("target"), "444444444444444444",
+      "a nested value is reachable from the top");
+
+    const grouped: any = command("config", [
+      { name: "server", type: 2, options: [
+        { name: "get", type: 1, options: [{ name: "key", type: 3, value: "prefix" }] },
+      ] },
+    ]);
+    eq(grouped.group(), "server", "group() names the group");
+    eq(grouped.sub(), "get", "sub() still finds the subcommand inside a group");
+    eq(grouped.text("key"), "prefix", "the argument two levels down is readable");
+  });
+
+  area("registry", () => {
+    const registry = new Client(0).commands;
+    check(registry instanceof CommandRegistry, "a client has a command registry");
+    registry.add(slash("echo", "Says it back").handles((c: any) => {}), (c: any) => {});
+    eq(registry.find("echo").name, "echo", "find");
+    eq(registry.find("nope"), undefined, "find a command that was never added");
+
+    let called = 0;
+    const mine: any = new Client(0);
+    mine.command(slash("hi", "says hi").handles((c: any) => {}), (c: any) => { called++; });
+    const ctx: any = command("hi", []);
+    ctx.client = mine;
+    eq(mine.commands.handle(ctx), true, "handle finds the command");
+    eq(called, 1, "the handler ran");
+    ctx.commandName = "nope";
+    eq(mine.commands.handle(ctx), false, "handle reports a command it does not know");
+  });
+
+  area("created-time", () => {
+    const ctx: any = command("echo", []);
+    eq(ctx.createdTimestamp, 1700000000000, "the timestamp comes from the id");
+    eq(ctx.inGuild(), false, "a DM interaction");
+    const inGuild: any = command("echo", []);
+    inGuild.guildId = "999999999999999999";
+    eq(inGuild.inGuild(), true, "a guild interaction");
+    eq(inGuild.inRawGuild(), true, "a guild that is not cached is a raw guild");
+  });
+}

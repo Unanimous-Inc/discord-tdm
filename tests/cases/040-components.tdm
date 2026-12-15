@@ -1,0 +1,219 @@
+// Builders that become message JSON: embeds, rows, buttons, menus, inputs,
+// forms, Components V2 and polls. Every assertion is on the JSON body.
+//
+//   ../tandem/bin/tandem run tests/cases/040-components.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import {
+  embed, row, button, menu, userMenu, roleMenu, channelMenu, mentionMenu, form,
+  input, poll, display, thumb, section, gallery, file, separator, container,
+  Embed, required, primary, secondary, success, danger, link,
+} from "../../src/builders.tdm";
+import { messagePayload, messageFiles } from "../../src/structures.tdm";
+import { ComponentType, ButtonStyle, TextInputStyle } from "../../src/constants.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("embed", () => {
+    const json = embed()
+      .title("Status")
+      .about("All systems go")
+      .color("Blurple")
+      .url("https://example.test/status")
+      .image("https://example.test/big.png")
+      .thumb("https://example.test/small.png")
+      .field("uptime", "42s", true)
+      .field("region", "eu", false)
+      .footer("discord.tdm", "https://example.test/icon.png")
+      .author("bot", "https://example.test/a.png", "https://example.test")
+      .when(1700000000000)
+      .toJSON();
+    eq(json.title, "Status", "title");
+    eq(json.description, "All systems go", "about is the description");
+    eq(json.color, 0x5865F2, "color resolves a name");
+    eq(json.url, "https://example.test/status", "url");
+    eq(json.image, { url: "https://example.test/big.png" }, "image");
+    eq(json.thumbnail, { url: "https://example.test/small.png" }, "thumb");
+    eq(json.fields.length, 2, "two fields");
+    eq(json.fields[1].inline, false, "inline defaults to false");
+    eq(json.footer, { text: "discord.tdm", icon_url: "https://example.test/icon.png" },
+      "footer");
+    eq(json.author, { name: "bot", icon_url: "https://example.test/a.png",
+      url: "https://example.test" }, "author");
+    eq(json.timestamp, 1700000000000, "when");
+
+    eq(embed().footer("plain").toJSON().footer, { text: "plain" },
+      "a footer without an icon sends no icon_url");
+    eq(embed().fields({ name: "a", value: "b" }, ["c", "d", true]).toJSON().fields, [
+      { name: "a", value: "b", inline: false },
+      { name: "c", value: "d", inline: true },
+    ], "fields takes objects and triples");
+
+    const copy = Embed.from(embed().title("t"));
+    eq(copy.toJSON().title, "t", "Embed.from copies a builder");
+  });
+
+  area("buttons", () => {
+    eq(row(button("ok", "OK", success)).toJSON(), {
+      type: ComponentType.ActionRow,
+      components: [{ type: ComponentType.Button, custom_id: "ok", label: "OK", style: 3 }],
+    }, "an action row holds a button");
+
+    eq(button("b", "B", primary).toJSON().style, ButtonStyle.Primary, "primary");
+    eq(button("b", "B", secondary).toJSON().style, ButtonStyle.Secondary, "secondary");
+    eq(button("b", "B", success).toJSON().style, ButtonStyle.Success, "success");
+    eq(button("b", "B", danger).toJSON().style, ButtonStyle.Danger, "danger");
+    eq(button("b", "B", link).toJSON().style, ButtonStyle.Link, "link style");
+
+    const linked = button("docs", "Docs").to("https://example.test").toJSON();
+    eq(linked.style, ButtonStyle.Link, "to(url) makes it a link button");
+    eq(linked.url, "https://example.test", "to(url) sets the url");
+
+    eq(button("e", "E").emoji("wave").toJSON().emoji, { name: "wave" },
+      "emoji from a string is a name");
+    eq(button("e", "E").emoji({ id: "123", name: "x" }).toJSON().emoji.id, "123",
+      "emoji from an object passes through");
+    eq(button("o", "O").off().toJSON().disabled, true, "off disables");
+    eq(button("o", "O").off(false).toJSON().disabled, false, "off(false) enables");
+
+    const row1 = row(button("a", "A"), button("b", "B"));
+    eq(row1.toJSON().components.length, 2, "a row holds several components");
+  });
+
+  area("menus", () => {
+    eq(menu("pick").placeholder("Choose").option("One", "1", "The first").toJSON(), {
+      type: ComponentType.StringSelect,
+      custom_id: "pick",
+      placeholder: "Choose",
+      options: [{ label: "One", value: "1", description: "The first" }],
+    }, "a string select");
+
+    eq(menu("pick").option("One").toJSON().options[0].value, "One",
+      "an option without a value uses its label");
+    eq(userMenu("u").toJSON().type, ComponentType.UserSelect, "userMenu");
+    eq(roleMenu("r").toJSON().type, ComponentType.RoleSelect, "roleMenu");
+    eq(mentionMenu("m").toJSON().type, ComponentType.MentionableSelect, "mentionMenu");
+    eq(channelMenu("c").toJSON().type, ComponentType.ChannelSelect, "channelMenu");
+    eq(channelMenu("c").channels(ComponentType.ActionRow).toJSON().channel_types,
+      [ComponentType.ActionRow], "channels narrows a channel menu");
+    eq(menu("m").range(1, 3).toJSON().min_values, 1, "range min");
+    eq(menu("m").range(1, 3).toJSON().max_values, 3, "range max");
+    eq(menu("m").off().toJSON().disabled, true, "off disables a menu");
+    eq(menu("m").options("a", { label: "b", value: "2", about: "why" }).toJSON().options,
+      [{ label: "a", value: "a", description: "" },
+       { label: "b", value: "2", description: "why" }], "options takes strings and objects");
+  });
+
+  area("forms", () => {
+    const field = input("name", "New name").placeholder("...").limits(1, 32);
+    eq(field.toJSON(), {
+      type: ComponentType.TextInput,
+      custom_id: "name",
+      label: "New name",
+      placeholder: "...",
+      min_length: 1,
+      max_length: 32,
+    }, "a text input");
+    eq(input("a", "b").long().toJSON().style, TextInputStyle.Paragraph, "long()");
+    eq(input("a", "b").long(false).toJSON().style, TextInputStyle.Short,
+      "long(false) is a short input");
+    eq(input("a", "b").needed().toJSON().required, true, "needed()");
+    eq(input("a", "b").value("x").toJSON().value, "x", "value()");
+
+    eq(form("rename", "Rename").input(input("name", "New name")).toJSON(), {
+      custom_id: "rename",
+      title: "Rename",
+      components: [{ type: ComponentType.ActionRow,
+        components: [{ type: ComponentType.TextInput, custom_id: "name",
+          label: "New name" }] }],
+    }, "a form wraps inputs in action rows");
+  });
+
+  area("components-v2", () => {
+    const view = container(display("Status"), separator(),
+      section("All good").accessory(thumb("https://example.test/i.png")));
+    eq(view.toJSON(), {
+      type: ComponentType.Container,
+      components: [
+        { type: ComponentType.TextDisplay, content: "Status" },
+        { type: ComponentType.Separator, divider: true, spacing: 1 },
+        { type: ComponentType.Section,
+          components: [{ type: ComponentType.TextDisplay, content: "All good" }],
+          accessory: { type: ComponentType.Thumbnail,
+            media: { url: "https://example.test/i.png" } } },
+      ],
+    }, "a container of a display, a separator and a section with a thumbnail");
+
+    eq(container(display("x")).color("Blurple").toJSON().accent_color, 0x5865F2,
+      "the container accent colour");
+    eq(separator().spaced(false, 2).toJSON(), {
+      type: ComponentType.Separator, divider: false, spacing: 2,
+    }, "spaced(false, 2)");
+    eq(gallery().item("https://example.test/a.png", "a").toJSON(), {
+      type: ComponentType.MediaGallery,
+      items: [{ media: { url: "https://example.test/a.png" }, description: "a" }],
+    }, "a media gallery");
+    eq(file("https://example.test/report.pdf").toJSON(), {
+      type: ComponentType.File, file: { url: "https://example.test/report.pdf" },
+    }, "a file component");
+  });
+
+  area("polls", () => {
+    eq(poll("Best?").answer("A").answer("B", "wave").lasting(24).multi().layout(1)
+      .toJSON(), {
+      question: { text: "Best?" },
+      answers: [
+        { poll_media: { text: "A" } },
+        { poll_media: { text: "B", emoji: { name: "wave" } } },
+      ],
+      duration: 24,
+      allow_multiselect: true,
+      layout_type: 1,
+    }, "a poll with two answers, a duration and multiselect");
+    eq(poll("q").asking("r").toJSON().question.text, "r", "asking replaces the question");
+  });
+
+  area("payload", () => {
+    eq(messagePayload("hi"), { content: "hi" }, "a string is content");
+    eq(messagePayload(embed().title("t")), { embeds: [{ title: "t" }] },
+      "an embed becomes one embed");
+    eq(messagePayload(row(button("b", "B"))), {
+      components: [{ type: ComponentType.ActionRow,
+        components: [{ type: ComponentType.Button, custom_id: "b", label: "B", style: 1 }] }],
+    }, "a row becomes one action row");
+    eq(messagePayload(button("b", "B")).components.length, 1,
+      "a bare button is wrapped in a row");
+    eq(messagePayload(button("b", "B")).components[0].type, ComponentType.ActionRow,
+      "the wrapper is an action row");
+    eq(messagePayload(menu("m")).components[0].components[0].type,
+      ComponentType.StringSelect, "a bare menu is wrapped in a row");
+    eq(messagePayload(container(display("x"))).components[0].type, ComponentType.Container,
+      "a container goes in components directly");
+
+    const full = messagePayload({
+      content: "hi",
+      embeds: [embed().title("t"), { title: "plain" }],
+      components: [row(button("b", "B"))],
+      tts: true,
+      allowedMentions: { parse: [] },
+      stickers: ["1"],
+      flags: 4096,
+      attachments: [{ id: "1" }],
+      poll: poll("q").answer("a").lasting(1),
+    });
+    eq(full.content, "hi", "content");
+    eq(full.embeds.length, 2, "builders and plain objects in one embeds list");
+    eq(full.embeds[1].title, "plain", "a plain embed passes through");
+    eq(full.components[0].type, ComponentType.ActionRow, "components");
+    eq(full.tts, true, "tts");
+    eq(full.allowed_mentions, { parse: [] }, "allowedMentions is snake_cased");
+    eq(full.sticker_ids, ["1"], "stickers are sticker_ids");
+    eq(full.flags, 4096, "flags");
+    eq(full.attachments, [{ id: "1" }], "attachments");
+    eq(full.poll.duration, 1, "a poll builder becomes poll json");
+
+    eq(messageFiles("hi"), undefined, "a string carries no files");
+    eq(messageFiles({ content: "x" }), undefined, "no files key means no files");
+    eq(messageFiles({ content: "x", files: [{ name: "a.txt" }] }).length, 1, "files");
+  });
+}

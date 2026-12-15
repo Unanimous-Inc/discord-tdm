@@ -1,0 +1,62 @@
+// The REST layer's route table and its defaults. Request shape and responses
+// are asserted in 070-transport.tdm, through a fake transport.
+//
+//   ../tandem/bin/tandem run tests/cases/070-rest.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Routes, REST } from "../../src/rest.tdm";
+
+// The areas, for tests/smoke.tdm to run.
+export fn run(): void {
+  area("routes", () => {
+    eq(Routes.application("1"), "/applications/1", "application");
+    eq(Routes.applicationCommands("1"), "/applications/1/commands", "global commands");
+    eq(Routes.applicationCommand("1", "2"), "/applications/1/commands/2", "one command");
+    eq(Routes.applicationGuildCommands("1", "3"),
+      "/applications/1/guilds/3/commands", "guild commands");
+    eq(Routes.applicationGuildCommand("1", "3", "2"),
+      "/applications/1/guilds/3/commands/2", "one guild command");
+
+    eq(Routes.channel("1"), "/channels/1", "channel");
+    eq(Routes.channelMessages("1"), "/channels/1/messages", "messages");
+    eq(Routes.channelMessage("1", "2"), "/channels/1/messages/2", "one message");
+    eq(Routes.channelMessageReaction("1", "2", "%F0%9F%91%8D", "@me"),
+      "/channels/1/messages/2/reactions/%F0%9F%91%8D/@me", "a reaction by me");
+    eq(Routes.channelTyping("1"), "/channels/1/typing", "typing");
+    eq(Routes.channelPins("1"), "/channels/1/pins", "pins");
+    eq(Routes.channelThreadMembers("1"), "/channels/1/thread-members", "thread members");
+
+    eq(Routes.guild("1"), "/guilds/1", "guild");
+    eq(Routes.guildMember("1", "2"), "/guilds/1/members/2", "member");
+    eq(Routes.guildMemberRole("1", "2", "3"), "/guilds/1/members/2/roles/3", "member role");
+    eq(Routes.guildBan("1", "2"), "/guilds/1/bans/2", "ban");
+    eq(Routes.guildAuditLogs("1"), "/guilds/1/audit-logs", "audit logs");
+
+    eq(Routes.webhook("1"), "/webhooks/1", "a webhook with no token");
+    eq(Routes.webhook("1", "t"), "/webhooks/1/t", "a webhook with a token");
+    eq(Routes.webhookMessage("1", "t", "2"), "/webhooks/1/t/messages/2", "a webhook message");
+    eq(Routes.webhookOriginal("1", "t"), "/webhooks/1/t/messages/@original",
+      "the original webhook message");
+
+    eq(Routes.interactionCallback("1", "t"), "/interactions/1/t/callback",
+      "the interaction callback");
+    eq(Routes.user("@me"), "/users/@me", "the current user");
+    eq(Routes.userDM(), "/users/@me/channels", "open a DM");
+    eq(Routes.gateway(), "/gateway", "gateway");
+    eq(Routes.gatewayBot(), "/gateway/bot", "gateway bot");
+  });
+
+  area("client", () => {
+    const rest = new REST();
+    eq(rest.token, "", "no token by default");
+    eq(rest.version, "10", "API version 10");
+    eq(rest.base, "https://discord.com/api", "the API base");
+    check(rest.userAgent.startsWith("DiscordBot ("), "a DiscordBot user agent");
+    eq(rest.lastStatus, 0, "no request has been made");
+
+    const withToken = new REST("abc");
+    eq(withToken.token, "abc", "the constructor takes a token");
+    eq(withToken.setToken("def"), withToken, "setToken chains");
+    eq(withToken.token, "def", "setToken sets it");
+  });
+}
