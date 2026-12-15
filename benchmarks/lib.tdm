@@ -187,6 +187,14 @@ export fn main(): void {
   // crash is reported to the tandem crew with the payload; benchmarks/dispatch.tdm
   // is the small program that reproduces it.
 
+  // Allocating an empty collection: every member, channel and guild holds at
+  // least one, so its cost is paid per structure built.
+  measure("collection-new", 100000, () => {
+    for (let i = 0; i < 100000; i++) {
+      const fresh = new Collection();
+    }
+  });
+
   // The caches: guild members at 1k and 10k always, 100k only when asked
   // (`./benchmarks/run.sh full`), because a has() that scans makes 100k
   // quadratic and a baseline that never finishes reports nothing.

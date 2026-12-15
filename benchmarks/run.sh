@@ -13,7 +13,7 @@ echo "# load before: $(cut -d' ' -f1-3 /proc/loadavg)"
 echo "# cores: $(nproc)nproc, reps per bench: 5 (min and median reported)"
 if [ "$mode" = "interactions" ]; then
   # one row per process: the runtime does not survive all four in one program
-  for m in parse resolve emit dispatch; do
+  for m in parse user member resolve emit dispatch; do
     flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 300 \"$tandem_bin\" run benchmarks/interactions.tdm -- $m"
   done
   echo "# load after: $(cut -d' ' -f1-3 /proc/loadavg)"
