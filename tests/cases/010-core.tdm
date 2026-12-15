@@ -232,4 +232,29 @@ export async fn run(): void {
     eq(optional(null, "a", 9), 9, "optional on null");
     eq(optional({ a: null }, "a", 9), 9, "optional treats null as absent");
   });
+
+  await area("collection-keys", () => {
+    // "__proto__" is a normal own key in Tandem, so a plain object can back a
+    // collection without a prefix. If the runtime ever adopts JavaScript's
+    // prototype setter, this area fails and the storage needs a prefix.
+    const c = new Collection();
+    c.set("__proto__", "kept");
+    eq(c.size, 1, "size counts the key");
+    eq(c.has("__proto__"), true, "has");
+    eq(c.get("__proto__"), "kept", "get returns what was set");
+    eq(c.keys(), ["__proto__"], "keys");
+    eq(c.values(), ["kept"], "values");
+    eq(c.toJSON(), { "__proto__": "kept" }, "toJSON");
+    eq(c.delete("__proto__"), true, "delete");
+    eq(c.has("__proto__"), false, "deleted");
+    eq(c.get("__proto__"), undefined, "deleted reads undefined");
+    eq(c.size, 0, "size after delete");
+
+    const nested = new Collection();
+    nested.set("constructor", 1);
+    nested.set("__proto__", 2);
+    eq(nested.size, 2, "prototype-ish names are ordinary keys");
+    eq(nested.get("constructor"), 1, "constructor keeps its own value");
+    eq(nested.get("__proto__"), 2, "and so does __proto__");
+  });
 }

@@ -168,6 +168,22 @@ export async fn run(): void {
     });
     eq(fake.body().data.flags, 64, "whisper sets the ephemeral flag");
 
+    // The same options object is what a bot reuses for the next reply, so a
+    // quiet reply must copy it rather than mark up the caller's object.
+    fake.reset();
+    fake.answer(200, "{}");
+    const reused: any = { content: "shared" };
+    client.mount(slash("quiet3", "Only you, copied")
+      .handles((ctx: any) => { ctx.whisper(reused); }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "t", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "quiet3", type: 1, options: [] },
+    });
+    eq(fake.body().data.flags, 64, "a quiet reply of an object is ephemeral");
+    eq(reused, { content: "shared" }, "and the caller's object is untouched");
+
     fake.reset();
     fake.answer(200, "{}");
     client.mount(slash("quiet2", "Only you, twice")

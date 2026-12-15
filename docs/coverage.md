@@ -14,9 +14,10 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the transport seam: see the count below. Rows fully tested went 13 -> 58
-when the suite was split, and the network path joined them when REST and the
-gateway became injectable.
+after the permission wave: 84 full, 12 partial, 27 not at all. Rows fully tested
+went 13 -> 58 when the suite was split, the network path joined them when REST
+and the gateway became injectable, and the guild-member permission math joined
+them here.
 
 ## A. Command vocabulary
 
@@ -157,7 +158,7 @@ nothing today.
 | # | item | documented | implemented | tested | note |
 | --- | --- | --- | --- | --- | --- |
 | G1 | `User` (+ `createDM`, `send`, `avatarURL`) | yes | yes | no | |
-| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | no | |
+| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | part | roles, `permissions` and `permissionsIn` |
 | G3 | `Role` | yes | yes | no | |
 | G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | no | |
 | G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | no | |
@@ -169,8 +170,8 @@ nothing today.
 | G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | no | |
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | no | yes | no | implemented, undocumented |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
-| G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | no | channel overwrite math untested |
-| G15 | `Collection` | yes | yes | yes | 9 of 22 methods |
+| G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
+| G15 | `Collection` | yes | yes | yes | 21 of 23 methods; `sort` by key and the `Raw` helpers are not covered |
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | no | only via `PermissionsBitField` |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | 3 of 16 formatters |
 | G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
