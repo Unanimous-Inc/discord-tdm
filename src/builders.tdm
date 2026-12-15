@@ -527,6 +527,18 @@ export fn messageCommand(name: string): ContextCommand {
 
 export fn embed(): Embed { return new Embed(); }
 
+// A component in a payload has to be a builder or an object with a type. A bare
+// string there is a caller's mistake, and it used to surface from deep inside
+// applyComponentFlags as "cannot read property of string".
+export fn checkComponent(c: any): any {
+  if (c instanceof Builder) { return c.toJSON(); }
+  if (c === null || c === undefined || typeof c !== "object") {
+    throw "components must be rows(...), builders, or component objects - got " +
+      typeof c;
+  }
+  return c;
+}
+
 export fn row(...components: any[]): Row {
   return new Row().add(...components);
 }

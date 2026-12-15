@@ -1,0 +1,205 @@
+// Two interaction flows end to end, through the fake transport: what a bot
+// sends when it opens a select or a modal, and what it does with the answer.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/125-flows.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import * as b from "../../src/builders.tdm";
+import { slash, required } from "../../src/builders.tdm";
+
+const GUILD: string = "987654321098765432";
+const CHANNEL: string = "333333333333333333";
+const USER: string = "444444444444444444";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  fake.always(200, "{}");
+  return { client: client, fake: fake };
+}
+
+fn userFrame(): any {
+  return { id: USER, username: "arti", discriminator: "0", global_name: "Arti" };
+}
+
+// A click on one of the buttons of a message.
+fn clickFrame(customId: string): any {
+  return {
+    id: "1174109840999087001", application_id: "222222222222222222",
+    token: "t", type: 3, channel_id: CHANNEL, guild_id: GUILD,
+    data: { custom_id: customId, component_type: 2 },
+    message: { id: "910000000000000009" }, user: userFrame(),
+  };
+}
+
+// A select menu choosing `values`.
+fn pickFrame(customId: string, values: string[]): any {
+  return {
+    id: "1174109840999087002", application_id: "222222222222222222",
+    token: "t", type: 3, channel_id: CHANNEL, guild_id: GUILD,
+    data: { custom_id: customId, component_type: 3, values: values },
+    message: { id: "910000000000000009" }, user: userFrame(),
+  };
+}
+
+// A command invocation, so a handler can answer with a modal.
+fn cmdFrame(name: string, options: any = []): any {
+  return {
+    id: "1174109840999087003", application_id: "222222222222222222",
+    token: "t", type: 2, channel_id: CHANNEL, guild_id: GUILD,
+    data: { id: "555555555555555555", name: name, type: 1, options: options },
+    user: userFrame(),
+  };
+}
+
+// A submitted modal, with the text the person typed.
+fn submitFrame(customId: string, fields: any): any {
+  const rows: any[] = [];
+  for (const id of Object.keys(fields)) {
+    rows.push({ type: 1, components: [
+      { type: 4, custom_id: id, value: fields[id] },
+    ] });
+  }
+  return {
+    id: "1174109840999087004", application_id: "222222222222222222",
+    token: "t", type: 5, channel_id: CHANNEL, guild_id: GUILD,
+    data: { custom_id: customId, components: rows },
+    message: { id: "910000000000000009" }, user: userFrame(),
+  };
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("select-menu", () => {
+    const wire = wired();
+    const fake = wire.fake;
+    let os: string[] = [];
+
+    wire.client.mount(slash("pick", "Pick an engine")
+      .text("host", "Where to run", required)
+      .handles((ctx: any) => {
+        ctx.reply({ content: "Choose", components: [
+          b.row(b.menu("engine").placeholder("Engine").option("Node", "node")
+            .option("Tandem", "tdm")),
+        ] });
+      }));
+    wire.client.whenMenu("engine", (ctx: any) => {
+      for (const v of ctx.values) { os.push(v); }
+      ctx.reply("You picked " + ctx.values.join(", "));
+    });
+
+    wire.client._dispatch("INTERACTION_CREATE", cmdFrame("pick", [
+      { name: "host", type: 3, value: "box" },
+    ]));
+    eq(fake.count, 1, "opening a menu answers once");
+    eq(fake.body().type, 4, "with a message");
+    const row: any = fake.body().data.components[0];
+    eq(row.type, 1, "a component row");
+    eq(row.components[0].type, 3, "holding a string select");
+    eq(row.components[0].custom_id, "engine", "with the id the handler named");
+    eq(row.components[0].options.length, 2, "and its options");
+
+    fake.reset();
+    fake.always(200, "{}");
+    wire.client._dispatch("INTERACTION_CREATE", pickFrame("engine", ["tdm"]));
+    eq(os, ["tdm"], "the handler receives the selected values");
+    eq(fake.count, 1, "and answers the interaction");
+    eq(fake.body().data.content, "You picked tdm",
+      "with the values it read back");
+
+    // A multi-select carries more than one value, in the order given.
+    os = [];
+    fake.reset();
+    wire.client._dispatch("INTERACTION_CREATE", pickFrame("engine", ["node", "tdm"]));
+    eq(os, ["node", "tdm"], "a multi-select hands over every value");
+  });
+
+  await area("modal", () => {
+    const wire = wired();
+    const fake = wire.fake;
+
+    wire.client.mount(slash("rename", "Rename the thing")
+      .handles((ctx: any) => {
+        ctx.form(b.form("rename-form", "Rename").input(b.input("to", "New name")));
+      }));
+    wire.client.whenForm("rename-form", (ctx: any) => {
+      ctx.reply("Renamed to " + ctx.value("to"));
+    });
+
+    wire.client._dispatch("INTERACTION_CREATE", cmdFrame("rename"));
+    eq(fake.count, 1, "opening a modal answers once");
+    eq(fake.body().type, 9, "with a modal response, not a message");
+    eq(fake.body().data.custom_id, "rename-form", "carrying the form's id");
+    eq(fake.body().data.components[0].components[0].custom_id, "to",
+      "and its text input");
+
+    fake.reset();
+    fake.always(200, "{}");
+    wire.client._dispatch("INTERACTION_CREATE", submitFrame("rename-form", { to: "Widget" }));
+    eq(fake.count, 1, "a submitted modal is answered once");
+    eq(fake.body().type, 4, "with a message");
+    eq(fake.body().data.content, "Renamed to Widget",
+      "built from the text the person typed");
+
+    // Values the form did not ask for read as empty strings, not as a crash.
+    fake.reset();
+    wire.client.whenForm("rename-form2", (ctx: any) => {
+      ctx.reply("[" + ctx.value("missing") + "]");
+    });
+    wire.client._dispatch("INTERACTION_CREATE", submitFrame("rename-form2", {}));
+    eq(fake.body().data.content, "[]", "a missing field is an empty string");
+  });
+
+  await area("menu-state", () => {
+    const wire = wired();
+    const fake = wire.fake;
+    let seen: string = "";
+
+    // The message a component is attached to is on the interaction, so a
+    // handler can edit the message it came from without a second fetch.
+    wire.client.whenComponent("swap", (ctx: any) => {
+      seen = String(ctx.message.id) + "/" + String(ctx.component.custom_id);
+      ctx.swap({ content: "swapped", components: [] });
+    });
+
+    wire.client._dispatch("INTERACTION_CREATE", {
+      id: "1174109840999087005", application_id: "222222222222222222",
+      token: "t", type: 3, channel_id: CHANNEL, guild_id: GUILD,
+      data: { custom_id: "swap", component_type: 2 },
+      message: { id: "910000000000000009", components: [
+        { type: 1, components: [{ type: 2, custom_id: "swap", label: "Swap" }] },
+      ] },
+      user: userFrame(),
+    });
+    eq(seen, "910000000000000009/swap", "the handler sees its message and component");
+    eq(fake.body().type, 7, "swap is an update-message response");
+    eq(fake.body().data.content, "swapped", "with the new content");
+
+    // A component that is a bare string is refused with a message naming the
+    // mistake, not with "cannot read property of string" from inside the
+    // payload builder.
+    fake.reset();
+    wire.client.whenComponent("bad", (ctx: any) => {
+      try {
+        ctx.reply({ content: "x", components: ["not a row"] });
+        eq("no throw", "a throw", "a string component is refused");
+      } catch (e) {
+        check(String(e).indexOf("components must be") >= 0,
+          "the refusal says what a component has to be: " + String(e));
+      }
+    });
+    wire.client._dispatch("INTERACTION_CREATE", clickFrame("bad"));
+
+    // A button on a message with no components still answers without crashing.
+    fake.reset();
+    wire.client.whenComponent("lonely", (ctx: any) => {
+      eq(ctx.component, null, "a component that is not on the message is null");
+      ctx.whisper("ok");
+    });
+    wire.client._dispatch("INTERACTION_CREATE", clickFrame("lonely"));
+    eq(fake.body().data.flags, 64, "and the reply is still ephemeral");
+  });
+}

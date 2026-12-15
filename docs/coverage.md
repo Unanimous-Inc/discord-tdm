@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the paging wave: 87 full, 18 partial, 20 not at all. Rows fully tested
+after the interaction-flows wave: 87 full, 19 partial, 19 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -168,7 +168,7 @@ nothing today.
 | G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read only |
 | G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only via components |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | part | invite url/expiry, webhook url; `Presence`/`Activity` not covered |
-| G10 | `ApplicationCommand` | yes | yes | no | |
+| G10 | `ApplicationCommand` | yes | yes | part | select-menu and modal-submit flows end to end; the structure itself only via the registry |
 | G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | no | |
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | no | yes | no | implemented, undocumented |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |

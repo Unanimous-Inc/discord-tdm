@@ -3,6 +3,7 @@
 import { User, GuildMember, messageFiles, applyComponentFlags } from "./structures.tdm";
 import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
 import { hasKey, optional, bitOr } from "./core.tdm";
+import { checkComponent } from "./builders.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
 export fn interactionPayload(options: any): any {
@@ -24,7 +25,7 @@ export fn interactionPayload(options: any): any {
   }
   if (hasKey(options, "components")) {
     const rows: any[] = [];
-    for (const c of options.components) { rows.push(c instanceof Builder ? c.toJSON() : c); }
+    for (const c of options.components) { rows.push(checkComponent(c)); }
     data.components = rows;
   }
   if (hasKey(options, "tts")) { data.tts = options.tts; }
@@ -447,10 +448,16 @@ export class MessageComponentInteraction extends Interaction {
     this.componentType = optional(data.data, "component_type", 0);
   }
 
+  // The message a component sits on can arrive without its components (a
+  // partial message, or a payload that only carries an id), and iterating a
+  // missing array is a runtime type error that ends the process rather than
+  // answering null.
   get component(): any {
     if (this.message === null || this.message === undefined) { return null; }
-    for (const row of this.message.components) {
-      for (const c of row.components) {
+    const rows: any = optional(this.message, "components", null);
+    if (rows === null) { return null; }
+    for (const row of rows) {
+      for (const c of optional(row, "components", [])) {
         if (c.custom_id === this.customId) { return c; }
       }
     }
