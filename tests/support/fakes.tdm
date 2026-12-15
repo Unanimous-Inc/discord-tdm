@@ -80,6 +80,7 @@ export class FakeSocket {
   script: string[] = [];
   sentFrames: string[] = [];
   connects: string[] = [];
+  connectTimes: number[] = [];
   closed: any[] = [];
   open: boolean = false;
   handle: number = 0;
@@ -95,6 +96,7 @@ export class FakeSocket {
 
   connect(url: string): number {
     this.connects.push(url);
+    this.connectTimes.push(Date.now());
     this.open = true;
     this.handle++;
     this.next = 0;
@@ -143,6 +145,7 @@ export class FakeSocket {
   reset(): void {
     this.sentFrames = [];
     this.connects = [];
+    this.connectTimes = [];
     this.closed = [];
     this.open = false;
     this.handle = 0;

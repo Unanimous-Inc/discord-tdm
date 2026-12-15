@@ -182,7 +182,9 @@ bot.shards.stop();                   // all
 ```
 
 `split(auto)` asks `/gateway/bot` for the recommended count and
-`max_concurrency`; startup spaces IDENTIFY calls 5 seconds per bucket.
+`max_concurrency`; startup spaces IDENTIFY calls 5 seconds per bucket, where
+shard `i` belongs to bucket `i % max_concurrency`. `bot.shards.identifySpacing`
+changes that interval, which a test or a local gateway wants small.
 `ready` fires once when every shard is ready; `shardReady` fires per shard.
 
 ### Inside a handler

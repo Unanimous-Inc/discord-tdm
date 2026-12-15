@@ -216,6 +216,10 @@ export class Shards {
   list: Shard[] = [];
   count: number = 0;
   maxConcurrency: number = 1;
+  // Discord lets one IDENTIFY per bucket through every 5 seconds, so shard i
+  // waits floor(i / maxConcurrency) * 5s before it connects. A number here is
+  // for tests and for a local gateway, which has no such bucket.
+  identifySpacing: number = 5000;
   manager: ShardingManager | null = null;
 
   constructor(bot: any) { this.bot = bot; }
@@ -270,15 +274,18 @@ export class Shards {
       return;
     }
 
+    // Start the buckets on schedule. Waiting here, before the shard is
+    // started, is what spaces the IDENTIFY calls: pushing the promise and then
+    // delaying afterwards would have started every shard at once.
     const tasks: any[] = [];
+    const began = Date.now();
     for (let i = 0; i < count; i++) {
+      const due = Math.floor(i / this.maxConcurrency) * this.identifySpacing;
+      const waited = Date.now() - began;
+      if (waited < due) { await delay(due - waited); }
       const shard = new Shard(this, i);
       this.list.push(shard);
       tasks.push(shard.start());
-      const next = i + 1;
-      if (next < count && next % this.maxConcurrency === 0) {
-        await delay(5000);
-      }
     }
     await Promise.allSettled(tasks);
   }
