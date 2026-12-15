@@ -1,0 +1,171 @@
+// The acceptance test: examples/ticket-bot.tdm, driven entirely through the
+// fake transports. If a program a person would plausibly write cannot be
+// expressed, this is where it shows up.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/100-example.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest, FakeSocket } from "../support/fakes.tdm";
+import { build } from "../../examples/ticket-bot.tdm";
+
+fn hello(beat: number): string {
+  return JSON.stringify({ op: 10, d: { heartbeat_interval: beat } });
+}
+
+fn ready(session: string, seq: number): string {
+  return JSON.stringify({
+    op: 0, t: "READY", s: seq,
+    d: { session_id: session, resume_gateway_url: "wss://resume.test",
+      user: { id: "1", username: "ticketbot" }, application: { id: "2" },
+      guilds: [] },
+  });
+}
+
+fn wired(): any {
+  const bot: any = build();
+  const rest = new FakeRest();
+  bot.rest.withTransport(rest);
+  const socket = new FakeSocket([hello(2000), ready("s", 1)]);
+  bot.gatewaySocket = socket;
+  bot.shards.identifySpacing = 5;
+  return { bot: bot, rest: rest, socket: socket };
+}
+
+fn command(bot: any, name: string, options: any[]): void {
+  bot._dispatch("INTERACTION_CREATE", {
+    id: "1", application_id: "2", token: "tok", type: 2,
+    channel_id: "3", guild_id: "",
+    user: { id: "4", username: "arti" },
+    data: { id: "5", name: name, type: 1, options: options },
+  });
+}
+
+fn component(bot: any, customId: string, kind: number, values: any[] = []): void {
+  bot._dispatch("INTERACTION_CREATE", {
+    id: "1", application_id: "2", token: "tok", type: 3,
+    channel_id: "3", guild_id: "",
+    user: { id: "4", username: "arti" },
+    data: { custom_id: customId, component_type: kind, values: values },
+  });
+}
+
+export async fn run(): void {
+  await area("sharded-boot", async () => {
+    const wire: any = wired();
+    setTimeout(() => { wire.bot.destroy(); }, 120);
+    await wire.bot.shards.spawn();
+
+    eq(wire.bot.shards.list.length, 2, "the example runs two shards");
+    check(wire.socket.connectTimes.length >= 2, "each one connected");
+    check(wire.socket.connectTimes[1] - wire.socket.connectTimes[0] >= 3,
+      "and the second waited for its bucket");
+    const frames: any[] = wire.socket.sent();
+    let shards = "";
+    for (const frame of frames) {
+      if (frame.op === 2) { shards += String(frame.d.shard) + " "; }
+    }
+    check(shards.indexOf("0,2") >= 0, "one identify names shard 0 of 2, got " + shards);
+    check(shards.indexOf("1,2") >= 0, "the other names shard 1 of 2");
+  });
+
+  await area("ticket-open", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    command(wire.bot, "ticket", [
+      { name: "open", type: 1, options: [
+        { name: "subject", type: 3, value: "bug" },
+      ] },
+    ]);
+    eq(wire.rest.count, 1, "the command answered once");
+    eq(wire.rest.body().data.content, "Ticket opened: bug", "with the subject");
+    const buttons = wire.rest.body().data.components[0].components;
+    eq(buttons[0].custom_id, "ticket:close", "a close button");
+    eq(buttons[0].style, 4, "in the danger style");
+    eq(buttons[1].custom_id, "ticket:watching", "and a watch button");
+  });
+
+  await area("ticket-close-opens-a-modal", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    command(wire.bot, "ticket", [
+      { name: "close", type: 1, options: [{ name: "number", type: 4, value: 7 }] },
+    ]);
+    const body: any = wire.rest.body();
+    eq(body.type, 9, "the close subcommand opens a modal");
+    eq(body.data.custom_id, "ticket:reason", "named for the form handler");
+    eq(body.data.components[0].components[0].custom_id, "reason",
+      "with the text input the handler reads");
+  });
+
+  await area("button-and-prefix", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    component(wire.bot, "ticket:close", 2);
+    eq(wire.rest.body().type, 9, "the close button opens the same modal");
+
+    wire.rest.reset();
+    wire.rest.answer(200, "{}");
+    component(wire.bot, "ticket:watching", 2);
+    eq(wire.rest.body().type, 7, "an unlisted ticket: id reaches the prefix handler");
+    eq(wire.rest.body().data.content, "You are watching this ticket", "and updates");
+  });
+
+  await area("priority-menu", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    command(wire.bot, "priority", []);
+    const menuJson: any = wire.rest.body().data.components[0].components[0];
+    eq(menuJson.custom_id, "ticket:priority", "the command sends a select menu");
+    eq(menuJson.options.length, 3, "with the three priorities");
+    eq(menuJson.options[2].value, "high", "and their values");
+
+    wire.rest.reset();
+    wire.rest.answer(200, "{}");
+    component(wire.bot, "ticket:priority", 3, ["high"]);
+    eq(wire.rest.body().type, 7, "choosing one updates the message");
+    eq(wire.rest.body().data.content, "Priority set to high", "with the choice");
+  });
+
+  await area("modal-submit", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    wire.bot._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "tok", type: 5,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { custom_id: "ticket:reason", components: [
+        { type: 1, components: [{ type: 4, custom_id: "reason", value: "spam" }] },
+      ] },
+    });
+    eq(wire.rest.body().data.content, "Closed: spam", "the modal answer is replied to");
+  });
+
+  await area("poll-and-whisper", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, "{}");
+    command(wire.bot, "poll", [
+      { name: "question", type: 3, value: "Ship it?" },
+    ]);
+    eq(wire.rest.body().data.poll.question.text, "Ship it?", "the poll question");
+    eq(wire.rest.body().data.poll.answers.length, 2, "two answers");
+    eq(wire.rest.body().data.poll.duration, 24, "lasting a day");
+
+    wire.rest.reset();
+    wire.rest.answer(200, "{}");
+    command(wire.bot, "whisper", []);
+    eq(wire.rest.body().data.flags, 64, "the whisper command is ephemeral");
+  });
+
+  await area("hears", () => {
+    const wire: any = wired();
+    wire.rest.answer(200, JSON.stringify({ id: "10", channel_id: "3",
+      author: { id: "1", username: "ticketbot" }, content: "hello there" }));
+    wire.bot._dispatch("MESSAGE_CREATE", {
+      id: "9", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" },
+      content: "!say hello there", type: 0,
+    });
+    eq(wire.rest.count, 1, "the message was answered");
+    eq(wire.rest.body().content, "hello there", "with what followed the trigger");
+  });
+}

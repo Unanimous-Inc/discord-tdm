@@ -253,6 +253,46 @@ export async fn run(): void {
     ], "pick() sends its choices");
   });
 
+  await area("dispatch-once", () => {
+    const client: any = new Client(0);
+    const fake = new FakeRest();
+    client.rest.withTransport(fake);
+
+    let messages = 0;
+    let byName = 0;
+    let last: any = null;
+    client.whenMessage((message: any) => { messages++; last = message; });
+    client.when("messageCreate", (message: any) => { byName++; });
+    client._dispatch("MESSAGE_CREATE", {
+      id: "9", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" }, content: "hello", type: 0,
+    });
+    eq(messages, 1, "a message handler fires exactly once");
+    eq(byName, 1, "and so does a handler registered by event name");
+    eq(last.content, "hello", "with a Message structure, not the raw payload");
+    eq(last.author.username, "arti", "whose fields are structures too");
+
+    let typed = 0;
+    client.when("typingStart", (raw: any) => {
+      typed++;
+      eq(raw.channel_id, "3", "an event with no structure gets the raw payload");
+    });
+    client._dispatch("TYPING_START", { channel_id: "3", user_id: "4" });
+    eq(typed, 1, "an unclaimed event is emitted once");
+
+    let heard = 0;
+    client.hears("!ping", (message: any) => { heard++; });
+    client._dispatch("MESSAGE_CREATE", {
+      id: "9", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" }, content: "!ping", type: 0,
+    });
+    client._dispatch("MESSAGE_CREATE", {
+      id: "9", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" }, content: "nope", type: 0,
+    });
+    eq(heard, 1, "hears answers the trigger once and ignores the rest");
+  });
+
   await area("v2-and-poll", () => {
     const client: any = new Client(0);
     const fake = new FakeRest();

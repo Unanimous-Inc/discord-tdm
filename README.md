@@ -239,6 +239,10 @@ bot.whenForm("rename", (ctx: any) => ctx.reply("hello " + ctx.value("name")));
 
 ### Events
 
+`bot.when(name, ...)` hands a handler the structure the library models for that
+event (a `Message`, a `GuildMember`, an `Interaction`) and the payload Discord
+sent for events it does not model yet. A handler fires once per event.
+
 ```tandem
 bot.when("messageCreate", (message: Message) => { ... });
 bot.whenReady(() => ...);
@@ -254,6 +258,18 @@ bot.whenComponent("id", (interaction: any) => ...);
 bot.whenComponentStarts("ticket:", (interaction: any) => ...);
 bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
+```
+
+## An example bot
+
+`examples/ticket-bot.tdm` is a complete one: subcommands, a button, a select
+menu, a modal, a poll and two shards. It exports `build()` so its handlers can
+be driven with no token, and `tests/cases/100-example.tdm` does exactly that
+through the fake transports - if a program a person would plausibly write
+cannot be expressed, that test is where it shows up.
+
+```sh
+DISCORD_TOKEN=... ../tandem/bin/tandem run examples/ticket-bot.tdm
 ```
 
 ## Testing a bot without Discord

@@ -47,6 +47,13 @@ export fn show(value: any): string {
   return JSON.stringify(canon(plain));
 }
 
+// Records a failure that happened outside an area, such as a runtime type
+// error, which Tandem does not let a program catch.
+export fn fail(label: string): void {
+  failed++;
+  failures.push(label);
+}
+
 export fn check(ok: boolean, label: string): void {
   if (ok) { passed++; return; }
   failed++;

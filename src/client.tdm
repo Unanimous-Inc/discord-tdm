@@ -469,7 +469,6 @@ export class Client extends Emitter {
   _dispatch(rawEvent: string, data: any): void {
     const event = camelEvent(rawEvent);
     this.emit(Events.Raw, rawEvent, data);
-    this.emit(event, data);
 
     if (event === "guildCreate") {
       const guild = new Guild(this, data);
@@ -602,6 +601,12 @@ export class Client extends Emitter {
 
     if (event === "typingStart") { this.emit(Events.TypingStart, data); return; }
     if (event === "voiceStateUpdate") { this.emit(Events.VoiceStateUpdate, data); return; }
+
+    // Nothing above claimed this event, so it goes out as the payload Discord
+    // sent. Every branch returns, and that matters: emitting the raw payload at
+    // the top as well made every handler below fire twice, once with the raw
+    // object and once with the structure built from it.
+    this.emit(event, data);
   }
 
   // ---- lifecycle ----------------------------------------------------------
