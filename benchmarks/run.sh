@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs the library benchmark under the shared heavy lock and prints the load
+# average before and after, because a number without it is not a measurement on
+# this box.
+#
+#   ./benchmarks/run.sh
+set -u
+cd "$(dirname "$0")/.." || exit 1
+tandem_bin=${TANDEM:-../tandem/bin/tandem}
+mode=${1:-quick}
+
+echo "# load before: $(cut -d' ' -f1-3 /proc/loadavg)"
+echo "# cores: $(nproc)nproc, reps per bench: 5 (min and median reported)"
+flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 900 \"$tandem_bin\" run benchmarks/lib.tdm -- $mode"
+rc=$?
+echo "# load after: $(cut -d' ' -f1-3 /proc/loadavg)"
+exit $rc

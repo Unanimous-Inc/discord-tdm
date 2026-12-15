@@ -1,0 +1,49 @@
+// The dispatcher alone, in a program small enough that the runtime survives it.
+//
+//   ../tandem/bin/tandem run benchmarks/dispatch.tdm
+//
+// A 4 KB MESSAGE_CREATE, JSON.parsed once, dispatched N times through a bot
+// with one handler. This is the per-frame cost a busy bot pays: decode the
+// event name, build User/GuildMember/Message, route.
+import { Client } from "../src/client.tdm";
+import { FakeRest } from "../tests/support/fakes.tdm";
+
+const iters: number = 2000;
+const reps: number = 5;
+
+const frame: string = JSON.stringify({
+  id: "1174109840999087623", channel_id: "1234567890123456789",
+  guild_id: "987654321098765432",
+  author: { id: "1174109840999087000", username: "someone", discriminator: "0",
+    global_name: "Someone", avatar: "a_1234567890abcdef", bot: false },
+  member: { nick: "someone", roles: ["111", "222"], joined_at: "2023-01-01T00:00:00.000Z",
+    deaf: false, mute: false,
+    user: { id: "1174109840999087000", username: "someone", discriminator: "0" } },
+  content: "a message with some text in it, long enough to matter but not huge",
+  timestamp: "2024-01-01T12:34:56.789000+00:00",
+  embeds: [{ title: "Status", description: "All systems nominal",
+    fields: [{ name: "a", value: "b", inline: true }] }],
+  reactions: [{ count: 3, me: false, emoji: { id: null, name: "wave" } }],
+  attachments: [], mentions: [], mention_roles: [], pinned: false, type: 0,
+  flags: 0, components: [],
+});
+
+const bot: any = new Client(0);
+bot.rest.withTransport(new FakeRest());
+let delivered = 0;
+bot.whenMessage((message: any) => { delivered++; });
+const parsed: any = JSON.parse(frame);
+
+const samples: number[] = [];
+for (let r = 0; r < reps; r++) {
+  const started = Date.now();
+  for (let i = 0; i < iters; i++) { bot._dispatch("MESSAGE_CREATE", parsed); }
+  samples.push(Date.now() - started);
+}
+samples.sort((a: any, b: any) => Number(a) - Number(b));
+const best: number = samples[0];
+const perOp: number = best * 1000 / iters;
+process.stdout.write("bench,dispatch-message,iters=" + String(iters) + ",min_us=" +
+  perOp.toFixed(3) + ",median_us=" + (samples[2] * 1000 / iters).toFixed(3) +
+  ",ops_per_sec=" + String(Math.floor(1000000 / perOp)) + "\n");
+process.stdout.write("delivered," + String(delivered) + "\n");

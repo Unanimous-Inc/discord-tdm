@@ -14,14 +14,20 @@ import {
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 
-// SCREAMING_SNAKE gateway event -> camelCase discord.js event.
+// SCREAMING_SNAKE gateway event -> camelCase discord.js event. Memoised: the
+// set of gateway events is small and fixed, and every frame goes through here.
+const camelCache: any = {};
+
 export fn camelEvent(raw: string): string {
+  const cached = camelCache[raw];
+  if (cached !== undefined) { return cached; }
   const parts = raw.toLowerCase().split("_");
   let out = parts[0];
   for (let i = 1; i < parts.length; i++) {
     const p = parts[i];
     out += p.charAt(0).toUpperCase() + p.slice(1);
   }
+  camelCache[raw] = out;
   return out;
 }
 
