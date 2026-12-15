@@ -2,11 +2,12 @@
 //
 //   ../tandem/bin/tandem run tests/cases/020-permissions.tdm
 
-import { area, check, eq } from "../support/harness.tdm";
+import { area, check, eq, show } from "../support/harness.tdm";
 import { PermissionsBitField, PermissionOverwrites, computePermissions }
   from "../../src/permissions.tdm";
+import { Guild, GuildMember } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
-import { BitField } from "../../src/core.tdm";
+import { BitField, Collection } from "../../src/core.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -117,5 +118,105 @@ export async fn run(): void {
       "a member allow wins over the @everyone deny");
     eq(computePermissions(PermissionFlagsBits.Administrator, everyone, undefined),
       PermissionsBitField.All, "administrator sees every channel");
+  });
+
+  // A member holding two roles, each granting SendMessages. Discord's bits are
+  // a mask, not a sum: adding two 2048s carries into 4096 (SendTTSMessages), so
+  // the old arithmetic gave a member a permission nobody granted them and took
+  // away the one they did have.
+  await area("guild-member-roles", () => {
+    const client: any = { guilds: new Collection() };
+    const guild = new Guild(client, {
+      id: "900000000000000001", name: "g", roles: [
+        { id: "900000000000000001", name: "@everyone", color: 0, hoist: false, managed: false, mentionable: false,
+          position: 0, permissions: String(PermissionFlagsBits.ViewChannel) },
+        { id: "900000000000000002", name: "a", color: 0, hoist: false, managed: false, mentionable: false, position: 1,
+          permissions: String(PermissionFlagsBits.SendMessages) },
+        { id: "900000000000000003", name: "b", color: 0, hoist: false, managed: false, mentionable: false, position: 2,
+          permissions: String(PermissionFlagsBits.SendMessages) },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+    const member = new GuildMember(client, guild.id, {
+      user: { id: "900000000000000009", username: "u" },
+      roles: ["900000000000000002", "900000000000000003"],
+      joined_at: "2024-01-01T00:00:00.000000+00:00",
+    });
+
+    eq(member.permissions.has(PermissionFlagsBits.SendMessages), true,
+      "two roles granting a permission grant it");
+    eq(member.permissions.has(PermissionFlagsBits.SendTTSMessages), false,
+      "two identical role bits do not carry into the next permission");
+    eq(member.permissions.has(PermissionFlagsBits.ViewChannel), true,
+      "the @everyone role still counts");
+    eq(member.permissions.bitfield,
+      PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages,
+      "the field is the union of @everyone and both roles");
+
+    eq(guild.ownerId, "", "the guild has no owner in this fixture");
+    const owned = new GuildMember(client, guild.id, {
+      user: { id: "900000000000000010", username: "o" }, roles: [],
+    });
+    eq(owned.permissions.has(PermissionFlagsBits.ViewChannel), true,
+      "a member with no roles keeps @everyone");
+    eq(owned.permissions.has(PermissionFlagsBits.BanMembers), false,
+      "a member with no roles has nothing else");
+  });
+
+  await area("guild-member-channel", () => {
+    const client: any = { guilds: new Collection() };
+    const guild = new Guild(client, {
+      id: "900000000000000001", name: "g", roles: [
+        { id: "900000000000000001", name: "@everyone", color: 0, hoist: false, managed: false, mentionable: false,
+          position: 0, permissions: String(PermissionFlagsBits.ViewChannel) },
+        { id: "900000000000000002", name: "a", color: 0, hoist: false, managed: false, mentionable: false, position: 1,
+          permissions: String(PermissionFlagsBits.SendMessages) },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+    const member = new GuildMember(client, guild.id, {
+      user: { id: "900000000000000009", username: "u" },
+      roles: ["900000000000000002"],
+    });
+    const plain: any = { id: "900000000000000100", permissionOverwrites: [] };
+    eq(member.permissionsIn(plain).bitfield, member.permissions.bitfield,
+      "a channel with no overwrites grants exactly the guild permissions");
+
+    const shut: any = { id: "900000000000000101", permissionOverwrites: [
+      new PermissionOverwrites({ id: guild.id, type: 0, allow: "0",
+        deny: String(PermissionFlagsBits.SendMessages) }),
+    ] };
+    eq(member.permissionsIn(shut).has(PermissionFlagsBits.SendMessages), false,
+      "an @everyone deny removes the permission");
+    eq(member.permissionsIn(shut).has(PermissionFlagsBits.ViewChannel), true,
+      "and leaves the rest alone");
+
+    const roleAllow: any = { id: "900000000000000102", permissionOverwrites: [
+      new PermissionOverwrites({ id: guild.id, type: 0, allow: "0",
+        deny: String(PermissionFlagsBits.SendMessages) }),
+      new PermissionOverwrites({ id: "900000000000000002", type: 0,
+        allow: String(PermissionFlagsBits.SendMessages), deny: "0" }),
+    ] };
+    eq(member.permissionsIn(roleAllow).has(PermissionFlagsBits.SendMessages), true,
+      "a role allow wins over the @everyone deny");
+
+    // An allow for a bit the member already holds must leave the field alone.
+    // Subtracting and adding carries 1024 + 1024 into 2048 (SendTTSMessages).
+    const alreadyAllowed: any = { id: "900000000000000103", permissionOverwrites: [
+      new PermissionOverwrites({ id: guild.id, type: 0,
+        allow: String(PermissionFlagsBits.ViewChannel), deny: "0" }),
+    ] };
+    eq(member.permissionsIn(alreadyAllowed).bitfield,
+      PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessages,
+      "an allow for a permission already held changes nothing");
+
+    const memberDeny: any = { id: "900000000000000104", permissionOverwrites: [
+      new PermissionOverwrites({ id: member.id, type: 1, allow: "0",
+        deny: String(PermissionFlagsBits.SendMessages) }),
+    ] };
+    eq(member.permissionsIn(memberDeny).has(PermissionFlagsBits.SendMessages), false,
+      "a member deny is applied last");
+    eq(member.permissionsIn(memberDeny).bitfield, PermissionFlagsBits.ViewChannel,
+      "and the result is a mask, not a running total");
   });
 }

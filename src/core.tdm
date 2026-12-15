@@ -79,6 +79,8 @@ export fn optional(obj: any, key: string, fallback: any = null): any {
 // ---- Collection -----------------------------------------------------------
 // An insertion-ordered map of string keys.
 
+// Tandem stores "__proto__" as an ordinary own key - it has no prototype
+// setter - so a plain object is safe to key directly. 010-core pins that.
 // An insertion-ordered map of string keys. `seen` is what makes has() a hash
 // lookup: with order.indexOf it was a scan, so filling a guild's member cache
 // was quadratic in members (41 us per set at 10,000 against 3 us at 1,000).

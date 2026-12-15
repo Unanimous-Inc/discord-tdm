@@ -40,6 +40,16 @@ export fn interactionPayload(options: any): any {
   return applyComponentFlags(data);
 }
 
+// A shallow copy with the ephemeral flag set. A quiet reply must not leave
+// `ephemeral: true` on the object the caller handed in: the same options object
+// is reused for the next, public reply more often than not.
+fn withEphemeral(options: any): any {
+  const out: any = {};
+  for (const key of Object.keys(options)) { out[key] = options[key]; }
+  out.ephemeral = true;
+  return out;
+}
+
 export class Interaction {
   client: any;
   raw: any;
@@ -210,8 +220,7 @@ export class Interaction {
     if (typeof options === "string") {
       return this.reply({ content: options, ephemeral: true });
     }
-    options.ephemeral = true;
-    return this.reply(options);
+    return this.reply(withEphemeral(options));
   }
 
   whisper(options: any): any { return this.say(options, true); }
@@ -228,8 +237,7 @@ export class Interaction {
     if (typeof options === "string") {
       return this.followUp({ content: options, ephemeral: true });
     }
-    options.ephemeral = true;
-    return this.followUp(options);
+    return this.followUp(withEphemeral(options));
   }
 
   drop(): any { return this.deleteReply(); }

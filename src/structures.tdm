@@ -5,7 +5,7 @@
 // methods that create a different structure return it too.
 
 import { Routes, REST } from "./rest.tdm";
-import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr }
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr, bitRemove }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
@@ -350,7 +350,7 @@ export class GuildMember {
       ? 0 : guild.roles.get(guild.id).permissions.bitfield;
     for (const roleId of this.roles.keys()) {
       const role: any = guild.roles.get(roleId);
-      if (role !== undefined) { bits = bits + role.permissions.bitfield; }
+      if (role !== undefined) { bits = bitOr(bits, role.permissions.bitfield); }
     }
     return new PermissionsBitField(bits);
   }
@@ -358,10 +358,6 @@ export class GuildMember {
   permissionsIn(channel: any): PermissionsBitField {
     const guild: any = this.guild;
     let base = this.permissions.bitfield;
-    if (guild !== undefined) {
-      const everyone: any = guild.roles.get(guild.id);
-      if (everyone !== undefined) { base = base + everyone.permissions.bitfield; }
-    }
     const overwrites: PermissionOverwrites[] = channel.permissionOverwrites;
     let everyoneOw: PermissionOverwrites | undefined = undefined;
     let memberOw: PermissionOverwrites | undefined = undefined;
@@ -371,17 +367,17 @@ export class GuildMember {
     }
     let out = base;
     if (everyoneOw !== undefined) {
-      out = out - everyoneOw.deny.bitfield + everyoneOw.allow.bitfield;
+      out = bitOr(bitRemove(out, everyoneOw.deny.bitfield), everyoneOw.allow.bitfield);
     }
     for (const roleId of this.roles.keys()) {
       for (const ow of overwrites) {
         if (ow.type === 0 && ow.id === roleId) {
-          out = out - ow.deny.bitfield + ow.allow.bitfield;
+          out = bitOr(bitRemove(out, ow.deny.bitfield), ow.allow.bitfield);
         }
       }
     }
     if (memberOw !== undefined) {
-      out = out - memberOw.deny.bitfield + memberOw.allow.bitfield;
+      out = bitOr(bitRemove(out, memberOw.deny.bitfield), memberOw.allow.bitfield);
     }
     return new PermissionsBitField(out);
   }
