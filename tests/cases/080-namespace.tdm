@@ -8,8 +8,8 @@ import { Discord, Bot, Client, Commands } from "../../src/client.tdm";
 import { all } from "../fixtures/commands/all.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("statics", () => {
+export async fn run(): void {
+  await area("statics", () => {
     check(Discord.Bot === Bot, "Discord.Bot is the Bot class");
     check(Discord.Client === Client, "Discord.Client is the Client class");
     eq(Discord.Intents.Guilds, 1, "Discord.Intents.Guilds");
@@ -33,7 +33,7 @@ export fn run(): void {
     eq(Discord.container(Discord.display("x")).toJSON().type, 17, "Discord.container");
   });
 
-  area("bags", () => {
+  await area("bags", () => {
     eq(all.length, 3, "the generated index holds every command file");
     eq(all[0].toJSON().name, "echo", "the first command in the index");
     eq(all[1].toJSON().name, "ping", "the second command in the index");
@@ -49,7 +49,7 @@ export fn run(): void {
     eq(merged.all()[1].toJSON().name, "ping", "merge keeps the second bag's order");
   });
 
-  area("mount", () => {
+  await area("mount", () => {
     const bot: any = new Bot();
     bot.mount(new Commands().addAll(all));
     eq(bot.commands.entries.length, 3, "mount takes a bag");

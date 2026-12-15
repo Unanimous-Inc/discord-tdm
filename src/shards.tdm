@@ -39,7 +39,7 @@ export class Shard {
   async start(): void {
     this.status = "connecting";
     const gw = new Gateway(this.bot.token, this.bot.intents, this.id, this.count,
-                           this.bot.presence);
+                           this.bot.presence, this.bot.gatewaySocket);
     this.gateway = gw;
     gw.on("dispatch", (t: string, d: any) => this.onDispatch(t, d));
     gw.on("debug", (message: string) => this.bot.emit(Events.Debug, message));

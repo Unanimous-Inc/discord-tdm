@@ -117,6 +117,11 @@ channel.send(container(display("Status"), separator(),
 channel.send({ poll: poll("Best?").answer("A").answer("B").lasting(24) });
 ```
 
+A message built from Components V2 carries the `IsComponentsV2` flag for you,
+because Discord only renders them with it. Discord also refuses `content`,
+`embeds` and `poll` in the same message as those components, so mixing them is
+an error that says which one to remove; put the text inside `display(...)`.
+
 A standalone webhook needs only an id and a token:
 
 ```tandem
@@ -248,6 +253,39 @@ bot.whenComponentStarts("ticket:", (interaction: any) => ...);
 bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
+
+## Testing a bot without Discord
+
+Two objects sit between the library and the network, and both are replaceable:
+`REST` sends through a `RestTransport` (`send(method, url, headers, body)`) and
+the gateway talks through a `SocketTransport` (`connect`, `recv`, `send`,
+`close`, `isOpen`). The real ones are `HttpTransport` and `WsSocket`, the
+defaults, so nothing changes for a running bot:
+
+```tandem
+bot.rest.withTransport(fake);   // { send(method, url, headers, body) -> {status, headers, body} }
+bot.gatewaySocket = fakeSocket; // { connect, recv, send, close, isOpen }
+```
+
+A fake that records what it was asked lets a test assert on the wire rather
+than on an internal call, and drive a whole dispatch with no token:
+
+```tandem
+const bot = new Discord.Bot().intends(Guilds);
+bot.rest.withTransport(fake);
+bot.mount(slash("echo", "Says it back")
+  .text("text", "What to say", required)
+  .handles((ctx) => ctx.say(ctx.text("text"))));
+
+bot._dispatch("INTERACTION_CREATE", rawPayload);  // or from a fake gateway
+// fake.last: POST /interactions/<id>/<token>/callback, body {type: 4, data: ...}
+```
+
+`tests/support/fakes.tdm` is such a pair: `FakeRest` queues answers and records
+every request, `FakeSocket` replays a script of gateway frames and records every
+frame sent. `tests/cases/090-transport.tdm` and `095-gateway.tdm` use them to
+pin the request shapes, the ephemeral flag, deferred replies, follow-ups,
+registration on READY, identify, resume, heartbeat and zombie detection.
 
 ## Layout
 

@@ -1,0 +1,309 @@
+// The transport seam: what actually leaves the process. Every assertion here
+// is on a request the fake recorded - method, url, headers, body - or on the
+// interaction flow that produced it.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/090-transport.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest, reply } from "../support/fakes.tdm";
+import { REST, Routes } from "../../src/rest.tdm";
+import { Client } from "../../src/client.tdm";
+import { slash, button, required, container, display, separator, poll }
+  from "../../src/builders.tdm";
+import { DiscordAPIError, HTTPError, RateLimitError } from "../../src/core.tdm";
+
+fn wired(token: string = "BOT-TOKEN"): any {
+  const fake = new FakeRest();
+  const rest = new REST(token).withTransport(fake);
+  return { rest: rest, fake: fake };
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("request-shape", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ id: "42", username: "arti" }));
+    const user: any = wire.rest.get(Routes.user("@me"));
+
+    eq(user.username, "arti", "the parsed body comes back");
+    eq(wire.fake.count, 1, "one request left the process");
+    eq(wire.fake.last.method, "GET", "method");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/users/@me",
+      "url is base + version + path");
+    eq(wire.fake.header(-1, "authorization"), "Bot BOT-TOKEN",
+      "the bot token is the authorization header");
+    check(wire.fake.header(-1, "user-agent").startsWith("DiscordBot ("),
+      "a user agent goes with it");
+    eq(wire.fake.last.body, null, "a GET has no body");
+
+    wire.fake.answer(200, JSON.stringify({ id: "7" }));
+    wire.rest.post(Routes.channelMessages("9"), { body: { content: "hi" } });
+    eq(wire.fake.last.method, "POST", "post");
+    eq(wire.fake.header(-1, "content-type"), "application/json", "json content type");
+    eq(wire.fake.body(), { content: "hi" }, "the body is the payload");
+
+    wire.fake.answer(200, "{}");
+    wire.rest.patch(Routes.channelMessage("9", "7"), { body: { content: "x" } });
+    eq(wire.fake.last.method, "PATCH", "patch");
+
+    wire.fake.answer(204, "");
+    const gone: any = wire.rest.delete(Routes.channelMessage("9", "7"));
+    eq(wire.fake.last.method, "DELETE", "delete");
+    eq(gone, null, "204 with no body reads null");
+
+    wire.fake.answer(200, "{}");
+    wire.rest.get(Routes.channelMessages("9"), { query: "limit=50" });
+    eq(wire.fake.last.url, "https://discord.com/api/v10/channels/9/messages?limit=50",
+      "a query is appended");
+
+    wire.fake.answer(200, "{}");
+    wire.rest.delete(Routes.channelMessage("9", "7"), { reason: "spam bot" });
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "spam%20bot",
+      "an audit reason is url encoded into its own header");
+
+    wire.fake.answer(200, "{}");
+    wire.rest.get(Routes.user("@me"), { auth: false });
+    eq(wire.fake.header(-1, "authorization"), "",
+      "auth: false sends no token");
+  });
+
+  await area("errors", () => {
+    const wire: any = wired();
+
+    wire.fake.answer(429, JSON.stringify({ retry_after: 1.5, global: true }),
+      { "x-ratelimit-bucket": "abc" });
+    let limited: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    } catch (e) {
+      limited = e;
+    }
+    check(limited instanceof RateLimitError, "429 raises RateLimitError");
+    eq(limited.retryAfter, 1500, "retry_after is converted to milliseconds");
+    eq(limited.global, true, "a global limit is reported");
+    eq(limited.bucket, "abc", "the bucket comes from the headers");
+    eq(wire.rest.lastStatus, 429, "the last status is recorded even on failure");
+
+    wire.fake.answer(400, JSON.stringify({ code: 50035, message: "Invalid Form Body" }));
+    let bad: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: {} });
+    } catch (e) {
+      bad = e;
+    }
+    check(bad instanceof DiscordAPIError, "a 400 with json raises DiscordAPIError");
+    eq(bad.code, 50035, "the Discord error code");
+    eq(bad.status, 400, "the status");
+    eq(bad.path, "/channels/9/messages", "the path");
+
+    wire.fake.answer(502, "<html>bad gateway</html>");
+    let body: any = null;
+    try {
+      wire.rest.get(Routes.gatewayBot());
+    } catch (e) {
+      body = e;
+    }
+    check(body instanceof HTTPError, "a body that is not json raises HTTPError");
+  });
+
+  await area("multipart", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ id: "1" }));
+    wire.rest.post(Routes.channelMessages("9"), {
+      body: { content: "look" },
+      files: [{ name: "a.txt", data: "hello" }],
+    });
+    const type = wire.fake.header(-1, "content-type");
+    check(type.startsWith("multipart/form-data; boundary="),
+      "a file upload is multipart with a boundary, got " + type);
+    check(wire.fake.last.body.indexOf("name=\"payload_json\"") > 0,
+      "the payload travels as payload_json");
+    check(wire.fake.last.body.indexOf("filename=\"a.txt\"") > 0,
+      "the file keeps its name");
+    check(wire.fake.last.body.indexOf("hello") > 0, "the file bytes are in the body");
+  });
+
+  await area("command-reply", () => {
+    const client: any = new Client(0);
+    const fake = new FakeRest();
+    client.rest.withTransport(fake);
+    client.mount(slash("echo", "Says it back")
+      .text("text", "What to say", required)
+      .handles((ctx: any) => { ctx.say(ctx.text("text")); }));
+
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111",
+      application_id: "222222222222222222",
+      token: "interaction-token",
+      type: 2,
+      channel_id: "333333333333333333",
+      guild_id: "",
+      user: { id: "444444444444444444", username: "arti" },
+      data: { id: "5", name: "echo", type: 1,
+        options: [{ name: "text", type: 3, value: "hello" }] },
+    });
+
+    eq(fake.count, 1, "the handler replied once");
+    eq(fake.last.method, "POST", "a reply is a POST");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/interactions/111111111111111111/interaction-token/callback",
+      "it goes to the interaction callback route");
+    eq(fake.header(-1, "authorization"), "",
+      "an interaction is answered with its token, not the bot token");
+    eq(fake.body(), {
+      type: 4,
+      data: { content: "hello" },
+    }, "type 4 with the content");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client.mount(slash("quiet", "Only you")
+      .handles((ctx: any) => { ctx.whisper("psst"); }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "t", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "quiet", type: 1, options: [] },
+    });
+    eq(fake.body().data.flags, 64, "whisper sets the ephemeral flag");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client.mount(slash("slow", "Thinks first")
+      .handles((ctx: any) => { ctx.think(); }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "t", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "slow", type: 1, options: [] },
+    });
+    eq(fake.body().type, 5, "think() defers");
+  });
+
+  await area("component-and-modal", () => {
+    const client: any = new Client(0);
+    const fake = new FakeRest();
+    client.rest.withTransport(fake);
+    client.whenButton("ok", (ctx: any) => { ctx.swap({ content: "swapped" }); });
+    client.whenComponentStarts("page:", (ctx: any) => { ctx.update({ content: "p" }); });
+    client.whenForm("rename", (ctx: any) => { ctx.reply("hi " + ctx.value("name")); });
+    client.whenTyping("echo", (ctx: any) => { ctx.pick(["a", "b"]); });
+
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 3,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { custom_id: "ok", component_type: 2 },
+    });
+    eq(fake.body().type, 7, "a button that replaces the message answers type 7");
+    eq(fake.body().data.content, "swapped", "with the new content");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 3,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { custom_id: "page:2", component_type: 3, values: ["2"] },
+    });
+    eq(fake.count, 1, "a custom_id prefix handler runs");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 5,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { custom_id: "rename", components: [
+        { type: 1, components: [{ type: 4, custom_id: "name", value: "abc" }] },
+      ] },
+    });
+    eq(fake.body().data.content, "hi abc", "a modal handler reads its field");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 4,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { name: "echo", options: [
+        { name: "text", type: 3, value: "h", focused: true },
+      ] },
+    });
+    eq(fake.body().type, 8, "autocomplete answers type 8");
+    eq(fake.body().data.choices, [
+      { name: "a", value: "a" }, { name: "b", value: "b" },
+    ], "pick() sends its choices");
+  });
+
+  await area("v2-and-poll", () => {
+    const client: any = new Client(0);
+    const fake = new FakeRest();
+    client.rest.withTransport(fake);
+    client.mount(slash("status", "Shows status")
+      .handles((ctx: any) => { ctx.reply(container(display("All good"), separator())); }));
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 2,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "status", type: 1, options: [] },
+    });
+    eq(fake.body().data.flags, 32768, "a V2 reply sends the components flag");
+    eq(fake.body().data.components[0].type, 17, "with the container as a component");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    client.mount(slash("vote", "Starts a poll")
+      .handles((ctx: any) => {
+        ctx.reply({ poll: poll("Best?").answer("A").answer("B").lasting(24) });
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 2,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "vote", type: 1, options: [] },
+    });
+    eq(fake.body().data.poll, {
+      question: { text: "Best?" },
+      answers: [{ poll_media: { text: "A" } }, { poll_media: { text: "B" } }],
+      duration: 24,
+    }, "a poll travels as the poll key of the message");
+  });
+
+  await area("follow-ups", () => {
+    const client: any = new Client(0);
+    const fake = new FakeRest();
+    client.rest.withTransport(fake);
+    client.mount(slash("note", "Multi step").handles((ctx: any) => {
+      ctx.think();
+      ctx.edit("done");
+      ctx.follow("one more");
+      ctx.drop();
+    }));
+
+    fake.answer(200, "{}");
+    fake.answer(200, "{}");
+    fake.answer(200, "{}");
+    fake.answer(204, "");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 2,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "note", type: 1, options: [] },
+    });
+
+    eq(fake.count, 4, "defer, edit, follow and drop are four requests");
+    eq(fake.at(0).method, "POST", "defer is a POST to the callback");
+    eq(fake.at(1).method, "PATCH", "edit patches the original message");
+    eq(fake.at(1).url,
+      "https://discord.com/api/v10/webhooks/2/t/messages/@original",
+      "the original message route");
+    eq(fake.body(1), { content: "done" }, "the edit carries the new content");
+    eq(fake.at(2).url, "https://discord.com/api/v10/webhooks/2/t?wait=true",
+      "a follow-up asks for the message back");
+    eq(fake.at(3).method, "DELETE", "drop deletes the original");
+  });
+}

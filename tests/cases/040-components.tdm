@@ -13,8 +13,8 @@ import { messagePayload, messageFiles } from "../../src/structures.tdm";
 import { ComponentType, ButtonStyle, TextInputStyle } from "../../src/constants.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("embed", () => {
+export async fn run(): void {
+  await area("embed", () => {
     const json = embed()
       .title("Status")
       .about("All systems go")
@@ -53,7 +53,7 @@ export fn run(): void {
     eq(copy.toJSON().title, "t", "Embed.from copies a builder");
   });
 
-  area("buttons", () => {
+  await area("buttons", () => {
     eq(row(button("ok", "OK", success)).toJSON(), {
       type: ComponentType.ActionRow,
       components: [{ type: ComponentType.Button, custom_id: "ok", label: "OK", style: 3 }],
@@ -80,7 +80,7 @@ export fn run(): void {
     eq(row1.toJSON().components.length, 2, "a row holds several components");
   });
 
-  area("menus", () => {
+  await area("menus", () => {
     eq(menu("pick").placeholder("Choose").option("One", "1", "The first").toJSON(), {
       type: ComponentType.StringSelect,
       custom_id: "pick",
@@ -104,7 +104,7 @@ export fn run(): void {
        { label: "b", value: "2", description: "why" }], "options takes strings and objects");
   });
 
-  area("forms", () => {
+  await area("forms", () => {
     const field = input("name", "New name").placeholder("...").limits(1, 32);
     eq(field.toJSON(), {
       type: ComponentType.TextInput,
@@ -129,7 +129,7 @@ export fn run(): void {
     }, "a form wraps inputs in action rows");
   });
 
-  area("components-v2", () => {
+  await area("components-v2", () => {
     const view = container(display("Status"), separator(),
       section("All good").accessory(thumb("https://example.test/i.png")));
     eq(view.toJSON(), {
@@ -158,7 +158,7 @@ export fn run(): void {
     }, "a file component");
   });
 
-  area("polls", () => {
+  await area("polls", () => {
     eq(poll("Best?").answer("A").answer("B", "wave").lasting(24).multi().layout(1)
       .toJSON(), {
       question: { text: "Best?" },
@@ -173,7 +173,37 @@ export fn run(): void {
     eq(poll("q").asking("r").toJSON().question.text, "r", "asking replaces the question");
   });
 
-  area("payload", () => {
+  await area("component-flags", () => {
+    const view = messagePayload(container(display("hi")));
+    eq(view.flags, 32768, "a V2 payload carries the IsComponentsV2 flag");
+    eq(messagePayload(row(button("b", "B"))).flags, undefined,
+      "an action row needs no flag");
+    eq(messagePayload({ content: "x", components: [row(button("b", "B"))],
+      flags: 4096 }).flags, 4096, "an existing flag is left alone without V2");
+    eq(messagePayload({ components: [container(display("y"))],
+      flags: 4096 }).flags, 4096 + 32768, "the V2 flag is added to one already there");
+
+    let mixed = "";
+    try {
+      messagePayload({ content: "x", components: [container(display("y"))] });
+    } catch (e) {
+      mixed = String(e);
+    }
+    check(mixed.indexOf("components V2 cannot be sent with content") >= 0,
+      "mixing content with V2 components is refused, got " + mixed);
+
+    let withEmbed = "";
+    try {
+      messagePayload({ embeds: [embed().title("t")],
+        components: [container(display("y"))] });
+    } catch (e) {
+      withEmbed = String(e);
+    }
+    check(withEmbed.indexOf("components V2") >= 0,
+      "and so is mixing an embed with them");
+  });
+
+  await area("payload", () => {
     eq(messagePayload("hi"), { content: "hi" }, "a string is content");
     eq(messagePayload(embed().title("t")), { embeds: [{ title: "t" }] },
       "an embed becomes one embed");

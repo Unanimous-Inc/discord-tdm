@@ -9,8 +9,8 @@ import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { BitField } from "../../src/core.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("bitfield", () => {
+export async fn run(): void {
+  await area("bitfield", () => {
     const perms = new PermissionsBitField(
       PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel);
     eq(perms.has(PermissionFlagsBits.SendMessages), true, "has a set permission");
@@ -33,7 +33,7 @@ export fn run(): void {
       "administrator implies nothing with checkAdmin false");
   });
 
-  area("resolve", () => {
+  await area("resolve", () => {
     eq(PermissionsBitField.resolve("SendMessages"), 2048, "resolve a permission name");
     eq(PermissionsBitField.resolve("2048"), 2048, "resolve a decimal string");
     eq(PermissionsBitField.resolve(2048), 2048, "resolve a number");
@@ -46,7 +46,7 @@ export fn run(): void {
     eq(new PermissionsBitField().bitfield, 0, "an empty field is zero");
   });
 
-  area("names", () => {
+  await area("names", () => {
     eq(PermissionsBitField.toName(PermissionFlagsBits.SendMessages), ["SendMessages"],
       "one bit to one name");
     eq(PermissionsBitField.toName(
@@ -67,7 +67,7 @@ export fn run(): void {
       ["UseExternalApps"], "the very highest bit has a name");
   });
 
-  area("missing", () => {
+  await area("missing", () => {
     const have = new PermissionsBitField(PermissionFlagsBits.SendMessages);
     eq(have.missing(PermissionFlagsBits.SendMessages), [],
       "nothing is missing when the bit is set");
@@ -79,7 +79,7 @@ export fn run(): void {
       "missing does not grant administrator");
   });
 
-  area("overwrites", () => {
+  await area("overwrites", () => {
     const overwrite = new PermissionOverwrites({
       id: "123456789012345678",
       type: 0,
@@ -98,7 +98,7 @@ export fn run(): void {
     }, "toJSON sends bit strings, as the API wants");
   });
 
-  area("channel-math", () => {
+  await area("channel-math", () => {
     const everyone = new PermissionOverwrites({
       id: "900000000000000001", type: 0,
       allow: "0", deny: String(PermissionFlagsBits.SendMessages),

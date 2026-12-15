@@ -64,13 +64,15 @@ export fn eq(actual: any, expected: any, label: string): void {
 }
 
 // Runs `body`, counts the area, and prints its line. A throw inside the body
-// fails the area instead of hiding every area after it.
-export fn area(name: string, body: () => void): void {
+// fails the area instead of hiding every area after it. The body may be async:
+// gateway and transport tests await a fake, and the count still lands in the
+// right area because the await happens before the lines are printed.
+export async fn area(name: string, body: any): void {
   const beforePass = passed;
   const beforeFail = failed;
   current = name;
   try {
-    body();
+    await body();
   } catch (e) {
     failed++;
     failures.push(name + ": threw " + show(e));

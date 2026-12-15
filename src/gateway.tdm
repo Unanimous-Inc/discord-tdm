@@ -4,12 +4,34 @@ import { Emitter, optional } from "./core.tdm";
 
 const GATEWAY_URL: string = "wss://gateway.discord.gg/?v=10&encoding=json";
 
+// The one place the gateway touches a socket. A test hands in an object with
+// these five calls instead of opening a connection, so identify, resume,
+// heartbeat and close can be asserted on the frames that would have been sent.
+export interface SocketTransport {
+  connect(url: string): number;
+  recv(handle: number): string;
+  send(handle: number, text: string): void;
+  close(handle: number, code: number, reason: string): void;
+  isOpen(handle: number): boolean;
+}
+
+export class WsSocket implements SocketTransport {
+  connect(url: string): number { return ws.connect(url); }
+  recv(handle: number): string { return ws.recv(handle); }
+  send(handle: number, text: string): void { ws.send(handle, text); }
+  close(handle: number, code: number, reason: string): void {
+    ws.close(handle, code, reason);
+  }
+  isOpen(handle: number): boolean { return ws.isOpen(handle); }
+}
+
 export class Gateway extends Emitter {
   token: string;
   intents: number;
   shardId: number;
   shardCount: number;
   presence: any;
+  socket: any;
 
   sock: number = -1;
   sequence: number | null = null;
@@ -25,8 +47,10 @@ export class Gateway extends Emitter {
   heartbeatSent: number = 0;
 
   constructor(token: string, intents: number = 0, shardId: number = 0,
-              shardCount: number = 1, presence: any = null) {
+              shardCount: number = 1, presence: any = null,
+              socket: any = null) {
     super();
+    this.socket = socket === null ? new WsSocket() : socket;
     this.token = token;
     this.intents = intents;
     this.shardId = shardId;
@@ -35,11 +59,11 @@ export class Gateway extends Emitter {
   }
 
   private send(op: number, d: any): void {
-    ws.send(this.sock, JSON.stringify({ op: op, d: d }));
+    this.socket.send(this.sock, JSON.stringify({ op: op, d: d }));
   }
 
   private recv(): any {
-    const text = ws.recv(this.sock);
+    const text = this.socket.recv(this.sock);
     if (text === "") { return null; } // the peer closed
     return JSON.parse(text);
   }
@@ -69,13 +93,13 @@ export class Gateway extends Emitter {
 
   // One coroutine per connection; `gen` stops it when the socket is replaced.
   async heartbeat(gen: number): void {
-    while (this.generation === gen && ws.isOpen(this.sock)) {
+    while (this.generation === gen && this.socket.isOpen(this.sock)) {
       await delay(this.heartbeatMs);
-      if (this.generation !== gen || !ws.isOpen(this.sock)) { return; }
+      if (this.generation !== gen || !this.socket.isOpen(this.sock)) { return; }
       if (!this.acked) {
         // No ACK since the last beat: the connection is a zombie.
         this.emit("debug", "heartbeat not acknowledged, reconnecting");
-        ws.close(this.sock, 4000, "zombie connection");
+        this.socket.close(this.sock, 4000, "zombie connection");
         return;
       }
       this.acked = false;
@@ -113,13 +137,13 @@ export class Gateway extends Emitter {
         : this.resumeUrl + "/?v=10&encoding=json";
 
       this.emit("debug", "connecting to " + url);
-      this.sock = ws.connect(url);
+      this.sock = this.socket.connect(url);
 
       const hello: any = this.recv();
       if (hello === null || hello.op !== 10) {
         this.emit("debug", "no HELLO from the gateway");
         this.generation++;
-        ws.close(this.sock);
+        this.socket.close(this.sock, 1000, "no hello");
         await this.backoff();
         continue;
       }
@@ -129,7 +153,7 @@ export class Gateway extends Emitter {
       this.heartbeat(gen);
       if (this.sessionId === "") { this.identify(); } else { this.resume(); }
 
-      while (this.running && ws.isOpen(this.sock)) {
+      while (this.running && this.socket.isOpen(this.sock)) {
         const payload: any = this.recv();
         if (payload === null) { break; }
         if (payload.op === 1) {          // the server asks for a beat now
@@ -152,7 +176,9 @@ export class Gateway extends Emitter {
 
       this.generation++; // stop this connection's heartbeat
       this.connected = false;
-      if (ws.isOpen(this.sock)) { ws.close(this.sock, 1000, "reconnecting"); }
+      if (this.socket.isOpen(this.sock)) {
+        this.socket.close(this.sock, 1000, "reconnecting");
+      }
       this.emit("close");
       if (this.running) { await this.backoff(); }
     }
@@ -168,18 +194,18 @@ export class Gateway extends Emitter {
   stop(): void {
     this.running = false;
     this.generation++;
-    if (this.sock >= 0 && ws.isOpen(this.sock)) {
-      ws.close(this.sock, 1000, "client shutdown");
+    if (this.sock >= 0 && this.socket.isOpen(this.sock)) {
+      this.socket.close(this.sock, 1000, "client shutdown");
     }
   }
 
   // Keep running, but drop this socket and resume on a fresh one.
   reconnect(): void {
     this.generation++;
-    if (this.sock >= 0 && ws.isOpen(this.sock)) {
-      ws.close(this.sock, 4000, "manual reconnect");
+    if (this.sock >= 0 && this.socket.isOpen(this.sock)) {
+      this.socket.close(this.sock, 4000, "manual reconnect");
     }
   }
 
-  isOpen(): boolean { return this.sock >= 0 && ws.isOpen(this.sock); }
+  isOpen(): boolean { return this.sock >= 0 && this.socket.isOpen(this.sock); }
 }

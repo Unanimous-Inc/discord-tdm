@@ -1,0 +1,151 @@
+// Fake transports: what a test hands to REST.withTransport() and to
+// Client.gatewaySocket. They record the exact wire shape - method, url,
+// headers, body, and every frame sent - so an assertion is about what would
+// have left the process, not about an internal function call.
+
+// A queued HTTP answer.
+export fn reply(status: number = 200, body: string = "",
+                headers: any = null): any {
+  return {
+    status: status,
+    body: body,
+    headers: headers === null ? {} : headers,
+  };
+}
+
+export class FakeRest {
+  requests: any[] = [];
+  answers: any[] = [];
+  next: number = 0;
+  fallback: any = null;
+
+  // queues an answer for the next request
+  answer(status: number, body: string = "", headers: any = null): FakeRest {
+    this.answers.push(reply(status, body, headers));
+    return this;
+  }
+
+  always(status: number, body: string = "", headers: any = null): FakeRest {
+    this.fallback = reply(status, body, headers);
+    return this;
+  }
+
+  send(method: string, url: string, headers: Record<string, string>,
+       body: string | null): any {
+    this.requests.push({
+      method: method, url: url, headers: headers, body: body,
+    });
+    if (this.next < this.answers.length) {
+      const res = this.answers[this.next];
+      this.next++;
+      return res;
+    }
+    if (this.fallback !== null) { return this.fallback; }
+    return reply(204, "");
+  }
+
+  get count(): number { return this.requests.length; }
+
+  at(index: number): any { return this.requests[index]; }
+
+  get last(): any {
+    return this.requests[this.requests.length - 1];
+  }
+
+  // the parsed body of request `index`
+  body(index: number = -1): any {
+    const request = index < 0 ? this.last : this.requests[index];
+    if (request.body === null) { return null; }
+    return JSON.parse(request.body);
+  }
+
+  header(index: number, name: string): string {
+    const request = index < 0 ? this.last : this.requests[index];
+    const value = request.headers[name];
+    return value === undefined ? "" : value;
+  }
+
+  reset(): void {
+    this.requests = [];
+    this.answers = [];
+    this.next = 0;
+    this.fallback = null;
+  }
+}
+
+// A scripted socket: `script` holds the frames to hand out on each connection,
+// replayed from the start whenever connect() is called. An exhausted script
+// reads as a closed connection, which is how the gateway loop ends.
+export class FakeSocket {
+  script: string[] = [];
+  sentFrames: string[] = [];
+  connects: string[] = [];
+  closed: any[] = [];
+  open: boolean = false;
+  handle: number = 0;
+  next: number = 0;
+
+  constructor(frames: string[] = []) { this.script = frames; }
+
+  play(frames: string[]): FakeSocket {
+    this.script = frames;
+    this.next = 0;
+    return this;
+  }
+
+  connect(url: string): number {
+    this.connects.push(url);
+    this.open = true;
+    this.handle++;
+    this.next = 0;
+    return this.handle;
+  }
+
+  recv(handle: number): string {
+    if (this.next >= this.script.length) { return ""; }
+    const frame = this.script[this.next];
+    this.next++;
+    return frame;
+  }
+
+  send(handle: number, text: string): void {
+    this.sentFrames.push(text);
+  }
+
+  close(handle: number, code: number, reason: string): void {
+    this.open = false;
+    this.closed.push({ code: code, reason: reason });
+  }
+
+  isOpen(handle: number): boolean { return this.open; }
+
+  // the sent frames as payloads
+  sent(): any[] {
+    const out: any[] = [];
+    for (const frame of this.sentFrames) { out.push(JSON.parse(frame)); }
+    return out;
+  }
+
+  // the first sent payload with this op, or null
+  op(code: number): any {
+    for (const payload of this.sent()) {
+      if (payload.op === code) { return payload; }
+    }
+    return null;
+  }
+
+  count(code: number): number {
+    let n = 0;
+    for (const payload of this.sent()) { if (payload.op === code) { n++; } }
+    return n;
+  }
+
+  reset(): void {
+    this.sentFrames = [];
+    this.connects = [];
+    this.closed = [];
+    this.open = false;
+    this.handle = 0;
+    this.next = 0;
+  }
+}

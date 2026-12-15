@@ -11,8 +11,8 @@ import {
 } from "../../src/core.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("collection", () => {
+export async fn run(): void {
+  await area("collection", () => {
     const c = new Collection();
     eq(c.size, 0, "a new collection is empty");
     eq(c.get("nope"), undefined, "a missing key reads undefined");
@@ -68,7 +68,7 @@ export fn run(): void {
     check(c.random() === undefined, "random of an empty collection is undefined");
   });
 
-  area("bits", () => {
+  await area("bits", () => {
     eq(bitOr(4, 1), 5, "bitOr");
     eq(bitOr(0, 0), 0, "bitOr of nothing");
     eq(bitAnd(7, 3), 3, "bitAnd");
@@ -94,7 +94,7 @@ export fn run(): void {
     eq(field.serialize(), { 2: true, 4: true }, "serialize keys by bit");
   });
 
-  area("emitter", () => {
+  await area("emitter", () => {
     const emitter = new Emitter();
     let count = 0;
     const handler = () => { count++; };
@@ -121,7 +121,7 @@ export fn run(): void {
     eq(once, 1, "once fires one time");
   });
 
-  area("snowflakes", () => {
+  await area("snowflakes", () => {
     const at = 1700000000000;
     const id = SnowflakeUtil.generate(at);
     check(Number(id) > 0, "generate returns digits");
@@ -142,7 +142,7 @@ export fn run(): void {
     }, "decompose reads the worker, process and increment fields");
   });
 
-  area("errors", () => {
+  await area("errors", () => {
     const api = new DiscordAPIError({ code: 50035, message: "Invalid Form Body" },
       400, "POST", "/channels/1/messages");
     eq(api.code, 50035, "code");
@@ -164,7 +164,7 @@ export fn run(): void {
       "RateLimitError toString");
   });
 
-  area("formatting", () => {
+  await area("formatting", () => {
     eq(Formatters.userMention("42"), "<@42>", "userMention");
     eq(Formatters.memberMention("42"), "<@!42>", "memberMention");
     eq(Formatters.channelMention("42"), "<#42>", "channelMention");
@@ -191,7 +191,7 @@ export fn run(): void {
     eq(escapeInlineCode("a`b"), "a\\`b", "escapeInlineCode");
   });
 
-  area("colors-and-time", () => {
+  await area("colors-and-time", () => {
     eq(resolveColor("#ff8000"), 16744448, "hex with a hash");
     eq(resolveColor("ff8000"), 16744448, "hex without a hash");
     eq(resolveColor("Blurple"), 0x5865F2, "a named colour");
@@ -212,7 +212,7 @@ export fn run(): void {
     eq(parseTimestamp("2023-01-01T00:00:00"), 1672531200000, "no offset means UTC");
   });
 
-  area("emoji-and-objects", () => {
+  await area("emoji-and-objects", () => {
     const parsed: any = parseEmoji("<:wave:123456789012345678>");
     eq(parsed.name, "wave", "parseEmoji name");
     eq(parsed.id, "123456789012345678", "parseEmoji id");

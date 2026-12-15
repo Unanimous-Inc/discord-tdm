@@ -120,6 +120,22 @@ export const Routes = {
   gatewayBot: (): string => "/gateway/bot",
 };
 
+// The one place a request leaves the library. A test replaces this with an
+// object that records the wire shape instead of opening a socket, so a
+// behaviour can be asserted without a token: what method, which path, which
+// headers and exactly which body would have gone out.
+export interface RestTransport {
+  send(method: string, url: string, headers: Record<string, string>,
+       body: string | null): any;
+}
+
+export class HttpTransport implements RestTransport {
+  send(method: string, url: string, headers: Record<string, string>,
+       body: string | null): any {
+    return http.request(method, url, headers, body);
+  }
+}
+
 let boundaryCounter = 0;
 
 // Builds a multipart/form-data body from JSON payload + files.
@@ -160,11 +176,21 @@ export class REST {
   userAgent: string = "DiscordBot (discord.tdm, 1.0.0)";
   lastStatus: number = 0;
   lastHeaders: any = null;
+  transport: any;
 
-  constructor(token: string = "") { this.token = token; }
+  constructor(token: string = "") {
+    this.token = token;
+    this.transport = new HttpTransport();
+  }
 
   setToken(token: string): REST {
     this.token = token;
+    return this;
+  }
+
+  // Sends requests through `transport` instead of the network.
+  withTransport(transport: any): REST {
+    this.transport = transport;
     return this;
   }
 
@@ -208,7 +234,7 @@ export class REST {
       headers["authorization"] = "Bot " + this.token;
     }
 
-    const res = http.request(method, url, headers, body);
+    const res = this.transport.send(method, url, headers, body);
     this.lastStatus = res.status;
     this.lastHeaders = res.headers;
 

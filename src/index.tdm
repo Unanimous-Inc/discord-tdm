@@ -33,9 +33,9 @@ export {
 export { PermissionsBitField, PermissionOverwrites, computePermissions }
   from "./permissions.tdm";
 
-export { Routes, REST } from "./rest.tdm";
+export { Routes, REST, RestTransport, HttpTransport } from "./rest.tdm";
 
-export { Gateway } from "./gateway.tdm";
+export { Gateway, SocketTransport, WsSocket } from "./gateway.tdm";
 
 export { Shards, Shard, ShardingManager, ShardProcess, auto } from "./shards.tdm";
 
