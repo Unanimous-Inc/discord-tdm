@@ -268,14 +268,20 @@ export class Role {
     return this;
   }
 
+  // Only the fields the answer carries: a partial role object from the API
+  // (or from a test's fake) must not leave every other field undefined, which
+  // in Tandem is a type error rather than a missing value.
   _patch(data: any): void {
     this.raw = data;
-    this.name = data.name;
-    this.color = data.color;
-    this.hoist = data.hoist;
-    this.position = data.position;
-    this.permissions = new PermissionsBitField(Number(data.permissions));
-    this.mentionable = data.mentionable;
+    if (data.name !== undefined) { this.name = data.name; }
+    if (data.color !== undefined) { this.color = data.color; }
+    if (data.hoist !== undefined) { this.hoist = data.hoist; }
+    if (data.position !== undefined) { this.position = data.position; }
+    if (data.permissions !== undefined) {
+      this.permissions = new PermissionsBitField(Number(data.permissions));
+    }
+    if (data.mentionable !== undefined) { this.mentionable = data.mentionable; }
+    if (data.managed !== undefined) { this.managed = data.managed; }
   }
 
   setName(name: string): Role { return this.edit({ name: name }); }
@@ -695,6 +701,10 @@ export class DMChannel extends TextChannel {
     this.recipient = new User(client, hasKey(data, "recipients")
       ? data.recipients[0] : data.recipient);
   }
+
+  // discord.js renders a DM as the recipient's mention, not as a channel
+  // mention: `<@id>` rather than `<#id>`, which points at nothing in a DM.
+  toString(): string { return this.recipient.toString(); }
 }
 
 export class ThreadChannel extends TextChannel {

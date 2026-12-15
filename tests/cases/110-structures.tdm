@@ -1,0 +1,332 @@
+// The structures a bot program touches, driven through the fake transport so
+// every assertion is about what would have left the process.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/110-structures.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("user", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const user = new User(wire.client, userData());
+
+    eq(user.tag, "arti#0", "tag");
+    eq(user.displayName, "Arti", "displayName prefers the global name");
+    eq(user.toString(), "<@1174109840999087000>", "toString mentions");
+    // An "a_" hash is an animated avatar, so the extension is gif; a plain
+    // hash is a png.
+    eq(user.avatarURL(), "https://cdn.discordapp.com/avatars/1174109840999087000/" +
+      "a_1234567890abcdef.gif?size=128", "an animated avatar is a gif");
+    eq(new User(wire.client, userData({ avatar: "1234567890abcdef" })).avatarURL(),
+      "https://cdn.discordapp.com/avatars/1174109840999087000/" +
+      "1234567890abcdef.png?size=128", "a static avatar is a png");
+    check(user.displayAvatarURL({ size: 256 }).indexOf("size=256") > 0,
+      "displayAvatarURL takes a size");
+    const plain = new User(wire.client, userData({ avatar: null, global_name: "" }));
+    eq(plain.displayName, "arti", "displayName falls back to the username");
+    const defaultAvatar = plain.defaultAvatarURL;
+    check(defaultAvatar.indexOf("/embed/avatars/") > 0,
+      "a default avatar is an index, not a hash");
+    eq(user.equals(new User(wire.client, userData())), true, "equals by id");
+    eq(user.equals(new User(wire.client, userData({ id: "5" }))), false,
+      "equals is false for another id");
+
+    // fetch keeps the same object identity, as discord.js does.
+    answered(fake, userData({ username: "renamed" }));
+    const fetched: any = user.fetch();
+    eq(fake.last.method, "GET", "fetch is a GET");
+    eq(fake.last.url, "https://discord.com/api/v10/users/1174109840999087000",
+      "fetch goes to the user route");
+    eq(fetched.username, "renamed", "fetch reads the new fields back");
+
+    answered(fake, { id: "910000000000000009", type: 1, recipients: [userData()] });
+    const dm: any = user.createDM();
+    eq(fake.last.method, "POST", "createDM is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/users/@me/channels",
+      "createDM goes to the DM route");
+    eq(fake.body(), { recipient_id: "1174109840999087000" }, "createDM sends the id");
+    eq(dm.id, "910000000000000009", "createDM returns the channel");
+
+    fake.reset();
+    fake.answer(200, JSON.stringify({
+      id: "910000000000000009", type: 1, recipients: [userData()],
+    }));
+    fake.answer(200, JSON.stringify(messageData("920000000000000009")));
+    const sent: any = user.send("hi");
+    eq(fake.last.method, "POST", "send is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/channels/910000000000000009/messages",
+      "send goes to the DM channel");
+    eq(fake.body(), { content: "hi" }, "send carries the content");
+    eq(sent.content, "hello", "send returns a Message");
+  });
+
+  await area("role", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const role = new Role(wire.client, "900000000000000001", {
+      id: "930000000000000001", name: "Moderator", color: 3447003, hoist: true,
+      position: 3, permissions: String(PermissionFlagsBits.ManageMessages),
+      managed: false, mentionable: true,
+    });
+
+    eq(role.hexColor, "#3498db", "hexColor is a hex string");
+    eq(role.mention, "<@&930000000000000001>", "mention");
+    eq(role.toString(), "<@&930000000000000001>", "toString is the mention");
+    eq(role.permissions.has(PermissionFlagsBits.ManageMessages), true,
+      "the permissions field is a bitfield");
+
+    answered(fake, { id: "930000000000000001", name: "Staff" });
+    role.setName("Staff");
+    eq(role.color, 3447003, "a partial answer keeps the fields it did not carry");
+    eq(fake.last.method, "PATCH", "setName is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/roles/930000000000000001",
+      "setName goes to the role route");
+    eq(fake.body(), { name: "Staff" }, "setName sends the name");
+
+    answered(fake, { id: "930000000000000001", color: 0 });
+    role.setColor(0);
+    eq(fake.body(), { color: 0 }, "setColor sends the colour as a number");
+
+    answered(fake, { id: "930000000000000001" });
+    role.setPermissions(PermissionFlagsBits.BanMembers);
+    eq(fake.body(), { permissions: String(PermissionFlagsBits.BanMembers) },
+      "setPermissions sends the bitfield as a string, as the API wants");
+
+    answered(fake, {});
+    role.delete();
+    eq(fake.last.method, "DELETE", "delete is a DELETE");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/roles/930000000000000001",
+      "delete goes to the role route");
+  });
+
+  await area("guild", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", icon: null, owner_id: "1",
+      member_count: 2,
+      roles: [{ id: "900000000000000001", name: "@everyone", color: 0, hoist: false,
+        position: 0, permissions: "0", managed: false, mentionable: false }],
+      members: [{ user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" }],
+    });
+    wire.client.guilds.set(guild.id, guild);
+
+    eq(guild.name, "Test Guild", "name");
+    eq(guild.nameAcronym, "TG", "nameAcronym");
+    eq(guild.roles.size, 1, "roles are constructed");
+    eq(guild.members.size, 1, "members are constructed");
+    eq(guild.ownerId, "1", "ownerId");
+    eq(guild.owner, undefined, "an owner who is not cached reads undefined");
+    eq(guild.members.get("1174109840999087000").guild.id, guild.id,
+      "a member can find its guild");
+
+    answered(fake, { id: "900000000000000001", name: "Renamed" });
+    guild.setName("Renamed");
+    eq(fake.last.method, "PATCH", "setName is a PATCH");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001",
+      "setName goes to the guild route");
+    eq(fake.body(), { name: "Renamed" }, "setName sends the name");
+
+    answered(fake, {
+      id: "930000000000000002", name: "new", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    });
+    guild.createRole({ name: "new" });
+    eq(fake.last.method, "POST", "createRole is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001/roles",
+      "createRole goes to the roles route");
+    eq(fake.body(), { name: "new" }, "createRole sends the body");
+  });
+
+  await area("member", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000001", name: "g",
+      roles: [{ id: "900000000000000001", name: "@everyone", color: 0, hoist: false,
+        position: 0, permissions: String(PermissionFlagsBits.ViewChannel),
+        managed: false, mentionable: false }],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    const member = new GuildMember(wire.client, guild.id, {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z", nick: "nick",
+    });
+
+    eq(member.displayName, "nick", "displayName prefers the nickname");
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.setNickname("new");
+    eq(fake.last.method, "PATCH", "setNickname is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/members/1174109840999087000",
+      "setNickname goes to the member route");
+    eq(fake.body(), { nick: "new" }, "setNickname sends the nickname");
+
+    answered(fake, {});
+    member.kick("because");
+    eq(fake.last.method, "DELETE", "kick is a DELETE");
+    eq(member.nickname, "new", "kick does not touch the cached member");
+    check(fake.header(-1, "x-audit-log-reason") !== "", "the reason travels as a header");
+
+    answered(fake, {});
+    member.ban({ deleteMessageSeconds: 3600 });
+    eq(fake.last.method, "PUT", "ban is a PUT");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/bans/1174109840999087000",
+      "ban goes to the ban route");
+    eq(fake.body(), { delete_message_seconds: 3600 }, "ban sends the message window");
+  });
+
+  await area("message-plumbing", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+
+    answered(fake, messageData("920000000000000001", { content: "edited" }));
+    const message = new Message(wire.client, messageData("920000000000000001"));
+    const edited: any = message.edit({ content: "edited" });
+    eq(fake.last.method, "PATCH", "edit is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000001",
+      "edit goes to the message route");
+    eq(fake.body(), { content: "edited" }, "edit sends the content");
+    eq(edited.content, "edited", "edit returns the new message");
+
+    answered(fake, messageData("920000000000000002"));
+    const reply: any = message.reply("hi");
+    eq(fake.body().content, "hi", "reply sends the content");
+    eq(fake.body().message_reference.message_id, "920000000000000001",
+      "reply references the message it answers");
+
+    answered(fake, {});
+    message.react("👍");
+    eq(fake.last.method, "PUT", "react is a PUT");
+    check(fake.last.url.indexOf("/reactions/") > 0, "react goes to the reaction route");
+    check(fake.last.url.indexOf("👍") > 0, "the emoji is in the url, not a placeholder");
+    check(fake.last.url.endsWith("/@me"), "react is on behalf of the bot");
+
+    answered(fake, {});
+    message.pin();
+    eq(fake.last.method, "PUT", "pin is a PUT");
+    check(fake.last.url.endsWith("/pins/920000000000000001"), "pin goes to the pins route");
+
+    answered(fake, {});
+    message.unpin();
+    eq(fake.last.method, "DELETE", "unpin is a DELETE");
+
+    answered(fake, {});
+    message.delete();
+    eq(fake.last.method, "DELETE", "delete is a DELETE");
+    eq(fake.last.body, null, "a delete has no body");
+  });
+
+  await area("channel", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+    eq(channel.isTextBased(), true, "a type 0 channel is text");
+    eq(channel.toString(), "<#910000000000000001>", "a text channel stringifies as a mention");
+
+    answered(fake, messageData("920000000000000003"));
+    const sent: any = channel.send({ content: "hello", tts: true });
+    eq(fake.last.url, "https://discord.com/api/v10/channels/910000000000000001/messages",
+      "send goes to the channel's messages");
+    eq(fake.body(), { content: "hello", tts: true }, "send carries the payload");
+    eq(sent.id, "920000000000000003", "send returns a Message");
+    eq(channel.messages.get("920000000000000003").content, "hello",
+      "a sent message is cached on the channel");
+
+    answered(fake, [messageData("920000000000000004"), messageData("920000000000000005")]);
+    const page: any = channel.fetchMessages({ limit: 2 });
+    eq(page.size, 2, "fetchMessages returns a collection");
+    check(fake.last.url.endsWith("?limit=2"), "the limit travels in the query");
+    eq(channel.messages.size, 3, "fetched messages join the cache");
+
+    answered(fake, {});
+    channel.bulkDelete(["920000000000000004", "920000000000000005"]);
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/bulk-delete",
+      "bulkDelete goes to the bulk-delete route");
+    eq(fake.body(), { messages: ["920000000000000004", "920000000000000005"] },
+      "bulkDelete sends the ids");
+
+    answered(fake, {});
+    channel.bulkDelete("920000000000000004");
+    eq(fake.last.method, "DELETE", "one message is a plain delete");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000004",
+      "one message goes to the message route");
+
+    answered(fake, {});
+    channel.typing();
+    check(fake.last.url.endsWith("/typing"), "typing goes to the typing route");
+
+    answered(fake, { id: "940000000000000001", code: "abc" });
+    channel.createInvite({ max_age: 60 });
+    eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
+  });
+
+  await area("dm", () => {
+    const wire: any = wired();
+    const dm: any = wire.client._addChannel({
+      id: "910000000000000002", type: 1, recipients: [userData()],
+    });
+    check(dm instanceof DMChannel, "a type 1 channel is a DM");
+    eq(dm.isDMBased(), true, "a DM knows it is one");
+    eq(dm.recipient.username, "arti", "the recipient is a User");
+    eq(dm.toString(), "<@1174109840999087000>",
+      "a DM stringifies as the recipient's mention, not a channel mention");
+  });
+}

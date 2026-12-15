@@ -14,10 +14,12 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the collector wave: 85 full, 12 partial, 27 not at all. Rows fully tested
+after the structures wave: 86 full, 16 partial, 22 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
-and the gateway became injectable, and the guild-member permission math joined
-them here.
+and the gateway became injectable, the guild-member permission math joined them
+after that, and the wave that drove User, Role, Guild, GuildMember, Message and
+the channel classes through the fake transport moved five more rows from "no"
+to "part".
 
 ## A. Command vocabulary
 
@@ -157,13 +159,13 @@ nothing today.
 
 | # | item | documented | implemented | tested | note |
 | --- | --- | --- | --- | --- | --- |
-| G1 | `User` (+ `createDM`, `send`, `avatarURL`) | yes | yes | no | |
-| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | part | roles, `permissions` and `permissionsIn` |
-| G3 | `Role` | yes | yes | no | |
-| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | no | |
-| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | no | |
+| G1 | `User` (+ `createDM`, `send`, `avatarURL`) | yes | yes | yes | profile, DM, send, fetch |
+| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | part | roles, `permissions`/`permissionsIn`, nickname, kick, ban; `timeout` and `rolesAdd`/`rolesRemove` are not covered |
+| G3 | `Role` | yes | yes | part | `edit` setters, delete, `hexColor`, mention |
+| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | part | construction, `nameAcronym`, `setName`, `createRole` |
+| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch messages, bulk delete, typing, invite; threads only via sharding tests |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | no | |
-| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | no | |
+| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read only |
 | G8 | `Emoji` / `Sticker` | yes | yes | no | |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | no | |
 | G10 | `ApplicationCommand` | yes | yes | no | |
