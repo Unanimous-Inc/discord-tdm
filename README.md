@@ -367,6 +367,10 @@ A collector takes the interaction before any `whenComponent` handler sees it,
 so the click that ends the wait is not also dispatched to a handler. When you
 need the wait to be registered before you dispatch the click yourself — a
 test, or a bot that drives its own interactions — call
+A component that is not a `row(...)`, a builder or a component object is
+refused with `components must be rows(...), builders, or component objects`,
+rather than reaching the runtime as an unreadable property error.
+
 `ctx.componentCollector(options)` / `message.componentCollector(options)` (or
 `bot.componentCollector(options)`) and await `collector.next(timeout)`:
 

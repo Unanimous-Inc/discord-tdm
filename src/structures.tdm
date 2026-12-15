@@ -9,7 +9,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr, bit
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
-import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
+import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
 
@@ -51,9 +51,7 @@ export fn messagePayload(options: any): any {
   }
   if (hasKey(options, "components")) {
     const components: any[] = [];
-    for (const c of options.components) {
-      components.push(c instanceof Builder ? c.toJSON() : c);
-    }
+    for (const c of options.components) { components.push(checkComponent(c)); }
     payload.components = components;
   }
   if (hasKey(options, "tts")) { payload.tts = options.tts; }

@@ -53,13 +53,13 @@ export async fn run(): void {
       target_id: "444444444444444444",
       resolved: { users: { "444444444444444444": { id: "444444444444444444",
         username: "arti" } } } };
-    const menu: any = resolveInteraction(client, menuRaw);
-    check(menu instanceof ContextMenuCommandInteraction, "a type 2 payload with a " +
+    const ctxMenu: any = resolveInteraction(client, menuRaw);
+    check(ctxMenu instanceof ContextMenuCommandInteraction, "a type 2 payload with a " +
       "non-chat data.type is a context menu");
-    eq(menu.isContextMenuCommand(), true, "isContextMenuCommand");
-    eq(menu.isChatInputCommand(), false, "a context menu is not a chat input");
-    eq(menu.targetId, "444444444444444444", "targetId");
-    eq(menu.targetUser.username, "arti", "targetUser");
+    eq(ctxMenu.isContextMenuCommand(), true, "isContextMenuCommand");
+    eq(ctxMenu.isChatInputCommand(), false, "a context menu is not a chat input");
+    eq(ctxMenu.targetId, "444444444444444444", "targetId");
+    eq(ctxMenu.targetUser.username, "arti", "targetUser");
 
     const autoRaw: any = base(4);
     autoRaw.data = { name: "echo", options: [{ name: "text", type: 3, value: "he",
