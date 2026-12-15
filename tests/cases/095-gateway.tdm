@@ -1,0 +1,155 @@
+// The gateway seam: identify, heartbeat, ack, zombie, resume, and a dispatch
+// that reaches a mounted command with no socket in sight.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/095-gateway.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest, FakeSocket } from "../support/fakes.tdm";
+import { Gateway } from "../../src/gateway.tdm";
+import { Client } from "../../src/client.tdm";
+import { slash } from "../../src/builders.tdm";
+
+const GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
+
+fn hello(beat: number): string {
+  return JSON.stringify({ op: 10, d: { heartbeat_interval: beat } });
+}
+
+fn ack(): string { return JSON.stringify({ op: 11 }); }
+
+fn ready(session: string, seq: number): string {
+  return JSON.stringify({
+    op: 0, t: "READY", s: seq,
+    d: {
+      session_id: session,
+      resume_gateway_url: "wss://resume.test",
+      user: { id: "1", username: "bot", discriminator: "0", avatar: null },
+      application: { id: "2" },
+      guilds: [],
+    },
+  });
+}
+
+export async fn run(): void {
+  await area("identify", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
+    const gateway: any = new Gateway("BOT-TOKEN", 512, 1, 4, null, socket);
+    let connectedAtReady = false;
+    gateway.on("dispatch", (event: string, data: any) => {
+      if (event === "READY") {
+        connectedAtReady = gateway.connected;
+        gateway.stop();
+      }
+    });
+    await gateway.start();
+
+    eq(socket.connects.length, 1, "one connection");
+    eq(socket.connects[0], GATEWAY_URL, "to the gateway url");
+    const identify: any = socket.op(2);
+    check(identify !== null, "an identify frame was sent");
+    eq(identify.d.token, "BOT-TOKEN", "the token");
+    eq(identify.d.intents, 512, "the intents");
+    eq(identify.d.shard, [1, 4], "the shard is [id, count]");
+    check(identify.d.properties.browser !== undefined, "a properties block goes with it");
+    eq(gateway.sessionId, "sess-1", "the session id is kept for a resume");
+    eq(connectedAtReady, true, "the gateway reports itself connected at READY");
+  });
+
+  await area("no-shard-array", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.on("dispatch", (event: string, data: any) => {
+      if (event === "READY") { gateway.stop(); }
+    });
+    await gateway.start();
+    const identify: any = socket.op(2);
+    check(identify.d.shard === undefined,
+      "a single-shard connection sends no shard array, as Discord asks");
+  });
+
+  await area("heartbeat", async () => {
+    const socket = new FakeSocket([]);
+    socket.open = true;
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sock = 1;
+    gateway.heartbeatMs = 5;
+    gateway.sequence = 42;
+    gateway.acked = true;
+    const acker = setInterval(() => { gateway.acked = true; }, 3);
+    const beat: any = gateway.heartbeat(gateway.generation);
+    setTimeout(() => { gateway.stop(); }, 40);
+    await beat;
+    clearInterval(acker);
+
+    check(socket.count(1) >= 3, "the gateway keeps beating while it is acked, got " +
+      String(socket.count(1)));
+    const first: any = socket.sent()[0];
+    eq(first.op, 1, "the beat is op 1");
+    eq(first.d, 42, "the beat carries the last sequence number");
+  });
+
+  await area("zombie", async () => {
+    const socket = new FakeSocket([]);
+    socket.open = true;
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sock = 1;
+    gateway.heartbeatMs = 5;
+    gateway.acked = true;
+    await gateway.heartbeat(gateway.generation);
+
+    eq(socket.count(1), 1, "one beat went unanswered");
+    eq(gateway.acked, false, "the beat is waiting for an ack");
+    eq(socket.closed.length, 1, "the socket was closed");
+    eq(socket.closed[0].code, 4000, "with the zombie code");
+  });
+
+  await area("resume", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 7)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let readies = 0;
+    gateway.on("dispatch", (event: string, data: any) => {
+      if (event !== "READY") { return; }
+      readies++;
+      if (readies === 1) { gateway.reconnect(); } else { gateway.stop(); }
+    });
+    await gateway.start();
+    eq(readies, 2, "the second connection reached READY again");
+    eq(socket.connects.length, 2, "two connections");
+    eq(socket.connects[1], "wss://resume.test/?v=10&encoding=json",
+      "the reconnect goes to the resume url from READY");
+    const resume: any = socket.op(6);
+    check(resume !== null, "a resume frame was sent");
+    eq(resume.d.session_id, "sess-1", "the resume names the session");
+    eq(resume.d.seq, 7, "and the last sequence number");
+    eq(socket.count(2), 1, "the shard identifies only once");
+  });
+
+  await area("client-ready", async () => {
+    const bot: any = new Client(0);
+    bot.token = "BOT-TOKEN";
+    const rest = new FakeRest();
+    bot.rest.withTransport(rest);
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
+    bot.gatewaySocket = socket;
+    bot.mount(slash("ping", "Replies with pong"));
+    rest.answer(200, "[]");
+
+    let readies = 0;
+    bot.whenReady(() => {
+      readies++;
+      bot.destroy();
+    });
+    await bot.shards.spawn();
+
+    eq(readies, 1, "ready fires once");
+    eq(bot.user.username, "bot", "the bot user comes from READY");
+    eq(bot.applicationId, "2", "the application id comes from READY");
+    eq(bot.isReady(), true, "the client reports itself ready");
+    eq(rest.count, 1, "registration is one request");
+    eq(rest.last.method, "PUT", "commands are registered with a PUT");
+    eq(rest.last.url, "https://discord.com/api/v10/applications/2/commands",
+      "to the application command route");
+    eq(rest.body()[0].name, "ping", "the command body comes from the registry");
+  });
+}
+

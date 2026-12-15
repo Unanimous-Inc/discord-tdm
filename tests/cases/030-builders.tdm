@@ -15,8 +15,8 @@ import {
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("command", () => {
+export async fn run(): void {
+  await area("command", () => {
     const json = slash("ping", "Replies with pong").toJSON();
     eq(json.name, "ping", "name");
     eq(json.description, "Replies with pong", "description");
@@ -34,7 +34,7 @@ export fn run(): void {
     eq(slash("a", "b").installs(0).toJSON().integration_types, [0], "installs");
   });
 
-  area("option-kinds", () => {
+  await area("option-kinds", () => {
     const json = slash("all", "every kind")
       .text("t", "text", required)
       .whole("w", "integer")
@@ -62,7 +62,7 @@ export fn run(): void {
       "skippable");
   });
 
-  area("option-shapes", () => {
+  await area("option-shapes", () => {
     const choices = slash("c", "d").text("t", "d").choices("one", "two").toJSON();
     eq(choices.options[0].choices, [
       { name: "one", value: "one" },
@@ -88,7 +88,7 @@ export fn run(): void {
     eq(channels.options[0].channel_types, [ChannelType.GuildText], "channels");
   });
 
-  area("subcommands", () => {
+  await area("subcommands", () => {
     const json = slash("admin", "Admin tools")
       .sub("ban", "Ban a member", (s: SlashCommand) => {
         s.user("target", "Who", required);
@@ -112,7 +112,7 @@ export fn run(): void {
       "a leaf argument has no options of its own");
   });
 
-  area("groups", () => {
+  await area("groups", () => {
     const json = slash("config", "Settings")
       .group("get", "Read a setting", (g: SlashCommand) => {
         g.sub("one", "Read one", (s: SlashCommand) => { s.text("key", "Which"); });
@@ -131,7 +131,7 @@ export fn run(): void {
     eq(json.options[1].name, "set", "the second group is a sibling, not a child");
   });
 
-  area("context-menus", () => {
+  await area("context-menus", () => {
     const user = userCommand("Who is this").toJSON();
     eq(user.type, ApplicationCommandType.User, "userCommand type");
     eq(user.name, "Who is this", "userCommand name");

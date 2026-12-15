@@ -26,6 +26,8 @@ import * as interactions from "./cases/050-interactions.tdm";
 import * as shards from "./cases/060-shards.tdm";
 import * as rest from "./cases/070-rest.tdm";
 import * as namespace from "./cases/080-namespace.tdm";
+import * as transport from "./cases/090-transport.tdm";
+import * as gateway from "./cases/095-gateway.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -36,9 +38,11 @@ const names: string[] = [
   "tests/cases/060-shards.tdm",
   "tests/cases/070-rest.tdm",
   "tests/cases/080-namespace.tdm",
+  "tests/cases/090-transport.tdm",
+  "tests/cases/095-gateway.tdm",
 ];
 
-const runners: (() => void)[] = [
+const runners: (() => any)[] = [
   core.run,
   permissions.run,
   builders.run,
@@ -47,6 +51,8 @@ const runners: (() => void)[] = [
   shards.run,
   rest.run,
   namespace.run,
+  transport.run,
+  gateway.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
@@ -63,7 +69,7 @@ for (let i = 0; i < names.length; i++) {
   const beforeFail = failed;
   print("\n" + names[i] + "\n");
   try {
-    runners[i]();
+    await runners[i]();
   } catch (e) {
     // An uncatchable runtime error would have taken the process with it; this
     // catches the ordinary throws an area can still let through.

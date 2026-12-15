@@ -7,8 +7,8 @@ import { area, check, eq } from "../support/harness.tdm";
 import { Routes, REST } from "../../src/rest.tdm";
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("routes", () => {
+export async fn run(): void {
+  await area("routes", () => {
     eq(Routes.application("1"), "/applications/1", "application");
     eq(Routes.applicationCommands("1"), "/applications/1/commands", "global commands");
     eq(Routes.applicationCommand("1", "2"), "/applications/1/commands/2", "one command");
@@ -46,7 +46,7 @@ export fn run(): void {
     eq(Routes.gatewayBot(), "/gateway/bot", "gateway bot");
   });
 
-  area("client", () => {
+  await area("client", () => {
     const rest = new REST();
     eq(rest.token, "", "no token by default");
     eq(rest.version, "10", "API version 10");

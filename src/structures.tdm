@@ -5,9 +5,10 @@
 // methods that create a different structure return it too.
 
 import { Routes, REST } from "./rest.tdm";
-import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey } from "./core.tdm";
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr }
+  from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
-import { ChannelType, MessageFlags } from "./constants.tdm";
+import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
@@ -36,7 +37,9 @@ export fn messagePayload(options: any): any {
   if (options instanceof Button || options instanceof Menu) {
     return { components: [new Row().add(options).toJSON()] };
   }
-  if (options instanceof Builder) { return { components: [options.toJSON()] }; }
+  if (options instanceof Builder) {
+    return applyComponentFlags({ components: [options.toJSON()] });
+  }
   const payload: any = {};
   if (hasKey(options, "content")) { payload.content = options.content; }
   if (hasKey(options, "embeds")) {
@@ -63,6 +66,35 @@ export fn messagePayload(options: any): any {
   if (hasKey(options, "poll")) {
     payload.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
   }
+  return applyComponentFlags(payload);
+}
+
+// Components V2 (text display, section, container, ...) only render when the
+// message carries the IsComponentsV2 flag, and Discord rejects content, embeds
+// and polls in the same message, so the flag is added here and a mix is an
+// error rather than a 400 from the API.
+export fn isV2Component(component: any): boolean {
+  const type = component.type;
+  return type === ComponentType.Section || type === ComponentType.TextDisplay ||
+    type === ComponentType.Thumbnail || type === ComponentType.MediaGallery ||
+    type === ComponentType.File || type === ComponentType.Separator ||
+    type === ComponentType.Container;
+}
+
+export fn applyComponentFlags(payload: any): any {
+  if (!hasKey(payload, "components")) { return payload; }
+  let v2 = false;
+  for (const component of payload.components) {
+    if (isV2Component(component)) { v2 = true; }
+  }
+  if (!v2) { return payload; }
+  if (hasKey(payload, "content") || hasKey(payload, "embeds") ||
+      hasKey(payload, "poll")) {
+    throw "components V2 cannot be sent with content, embeds or a poll: " +
+      "put the text in display(...) instead";
+  }
+  const flags = hasKey(payload, "flags") ? payload.flags : 0;
+  payload.flags = bitOr(flags, MessageFlags.IsComponentsV2);
   return payload;
 }
 

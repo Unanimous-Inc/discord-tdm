@@ -38,8 +38,8 @@ fn command(name: string, options: any[], resolved: any = null): any {
 }
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("resolve", () => {
+export async fn run(): void {
+  await area("resolve", () => {
     const chat = command("echo", []);
     check(chat instanceof ChatInputCommandInteraction, "a type 2 payload is a chat input");
     eq(chat.isChatInputCommand(), true, "isChatInputCommand");
@@ -112,7 +112,7 @@ export fn run(): void {
     eq(modal.values("name"), [], "values of a text input is empty");
   });
 
-  area("options", () => {
+  await area("options", () => {
     const ctx: any = command("echo", [
       { name: "text", type: 3, value: "hello" },
       { name: "times", type: 4, value: 3 },
@@ -149,7 +149,7 @@ export fn run(): void {
     eq(ctx.file("missing"), null, "a missing attachment is null");
   });
 
-  area("subcommands", () => {
+  await area("subcommands", () => {
     const bare: any = command("admin", [
       { name: "ban", type: 1, options: [
         { name: "target", type: 6, value: "444444444444444444" }] },
@@ -170,7 +170,7 @@ export fn run(): void {
     eq(grouped.text("key"), "prefix", "the argument two levels down is readable");
   });
 
-  area("registry", () => {
+  await area("registry", () => {
     const registry = new Client(0).commands;
     check(registry instanceof CommandRegistry, "a client has a command registry");
     registry.add(slash("echo", "Says it back").handles((c: any) => {}), (c: any) => {});
@@ -188,7 +188,7 @@ export fn run(): void {
     eq(mine.commands.handle(ctx), false, "handle reports a command it does not know");
   });
 
-  area("created-time", () => {
+  await area("created-time", () => {
     const ctx: any = command("echo", []);
     eq(ctx.createdTimestamp, 1700000000000, "the timestamp comes from the id");
     eq(ctx.inGuild(), false, "a DM interaction");

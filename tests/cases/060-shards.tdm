@@ -18,8 +18,8 @@ const fakeBot: any = {
 };
 
 // The areas, for tests/smoke.tdm to run.
-export fn run(): void {
-  area("counts", () => {
+export async fn run(): void {
+  await area("counts", () => {
     eq(auto, -1, "split(auto) asks the API");
     eq(new Client(0).shardCount, 1, "a bot runs one shard unless told otherwise");
     eq(new Client(0).split(4).shardCount, 4, "split(4)");
@@ -29,7 +29,7 @@ export fn run(): void {
     eq(new Client(0).coroutines().shardProcesses, false, "coroutines()");
   });
 
-  area("guild-to-shard", () => {
+  await area("guild-to-shard", () => {
     const bot: any = new Client(0);
     eq(bot.shardOf("1234"), 0, "with no shards started every guild is shard 0");
     bot.shards.count = 4;
@@ -39,7 +39,7 @@ export fn run(): void {
     eq(bot.shardOf("0"), 0, "guild 0");
   });
 
-  area("collection", () => {
+  await area("collection", () => {
     const shards: any = new Shards(fakeBot);
     eq(shards.count, 0, "no shards before spawn");
     eq(shards.ids, [], "no ids");
@@ -65,7 +65,7 @@ export fn run(): void {
     eq(shard.stopped, true, "close marks the shard stopped");
   });
 
-  area("process-manager", () => {
+  await area("process-manager", () => {
     const manager: any = new ShardingManager(fakeBot, 3);
     eq(manager.count, 3, "count");
     eq(manager.ids, [], "no processes yet");

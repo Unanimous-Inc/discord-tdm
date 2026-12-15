@@ -1,8 +1,8 @@
 // interactions.tdm - slash commands, buttons, selects, modals and autocomplete.
 
-import { User, GuildMember, messageFiles } from "./structures.tdm";
+import { User, GuildMember, messageFiles, applyComponentFlags } from "./structures.tdm";
 import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
-import { hasKey, optional } from "./core.tdm";
+import { hasKey, optional, bitOr } from "./core.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
 export fn interactionPayload(options: any): any {
@@ -12,7 +12,9 @@ export fn interactionPayload(options: any): any {
   if (options instanceof Button || options instanceof Menu) {
     return { components: [new Row().add(options).toJSON()] };
   }
-  if (options instanceof Builder) { return { components: [options.toJSON()] }; }
+  if (options instanceof Builder) {
+    return applyComponentFlags({ components: [options.toJSON()] });
+  }
   const data: any = {};
   if (hasKey(options, "content")) { data.content = options.content; }
   if (hasKey(options, "embeds")) {
@@ -31,11 +33,11 @@ export fn interactionPayload(options: any): any {
     data.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
   }
   if (optional(options, "ephemeral", false) === true) {
-    data.flags = optional(options, "flags", 0) + 64;
+    data.flags = bitOr(optional(options, "flags", 0), 64);
   } else if (hasKey(options, "flags")) {
     data.flags = options.flags;
   }
-  return data;
+  return applyComponentFlags(data);
 }
 
 export class Interaction {

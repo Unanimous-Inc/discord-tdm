@@ -14,8 +14,9 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the suite was split into case files: 58 rows fully tested, 11 partly,
-against 13 and 13 when the whole suite was one 158-line file.
+after the transport seam: see the count below. Rows fully tested went 13 -> 58
+when the suite was split, and the network path joined them when REST and the
+gateway became injectable.
 
 ## A. Command vocabulary
 
@@ -70,24 +71,24 @@ against 13 and 13 when the whole suite was one 158-line file.
 
 | # | item | documented | implemented | tested | note |
 | --- | --- | --- | --- | --- | --- |
-| C1 | `ctx.say(x)` | yes | yes | no | |
-| C2 | `ctx.say(x, whisper)` | yes | yes | no | |
-| C3 | `ctx.whisper(x)` | yes | yes | no | |
-| C4 | `ctx.think()` then `ctx.edit(x)` | yes | yes | no | |
-| C5 | `ctx.follow(x)` | yes | yes | no | |
-| C6 | `ctx.drop()` | yes | yes | no | |
-| C7 | `ctx.swap(x)` | yes | yes | no | |
-| C8 | `ctx.form(modal)` | yes | yes | no | |
-| C9 | `bot.whenForm(id, handler)` | yes | yes | no | |
-| C10 | `bot.whenButton(id, handler)` | yes | yes | no | |
-| C11 | `bot.whenMenu(id, handler)` | yes | yes | no | |
-| C12 | `bot.whenComponent(id, handler)` | yes | yes | no | |
-| C13 | `bot.whenComponentStarts(prefix, handler)` | yes | yes | no | |
-| C14 | `bot.whenTyping(command, handler)` | yes | yes | no | |
-| C15 | `bot.when(event, handler)` | yes | yes | no | |
+| C1 | `ctx.say(x)` | yes | yes | yes | |
+| C2 | `ctx.say(x, whisper)` | yes | yes | yes | |
+| C3 | `ctx.whisper(x)` | yes | yes | yes | |
+| C4 | `ctx.think()` then `ctx.edit(x)` | yes | yes | yes | |
+| C5 | `ctx.follow(x)` | yes | yes | yes | |
+| C6 | `ctx.drop()` | yes | yes | yes | |
+| C7 | `ctx.swap(x)` | yes | yes | yes | |
+| C8 | `ctx.form(modal)` | yes | yes | yes | |
+| C9 | `bot.whenForm(id, handler)` | yes | yes | yes | |
+| C10 | `bot.whenButton(id, handler)` | yes | yes | yes | |
+| C11 | `bot.whenMenu(id, handler)` | yes | yes | yes | |
+| C12 | `bot.whenComponent(id, handler)` | yes | yes | yes | |
+| C13 | `bot.whenComponentStarts(prefix, handler)` | yes | yes | yes | |
+| C14 | `bot.whenTyping(command, handler)` | yes | yes | yes | |
+| C15 | `bot.when(event, handler)` | yes | yes | part | dispatch through `_dispatch`; the typed event handlers it feeds follow |
 | C16 | `bot.whenReady` / `ready` | yes | yes | no | |
 | C17 | `bot.whenMessage` | yes | yes | no | |
-| C18 | `bot.whenInteraction` | yes | yes | no | |
+| C18 | `bot.whenInteraction` | yes | yes | part | interactionCreate asserted; the generic event is the same path |
 | C19 | `bot.whenJoin` / `whenLeave` | yes | yes | no | |
 | C20 | `bot.hears(trigger, handler)` | yes | yes | no | |
 | C21 | `bot.hearsWith(trigger, handler)` | yes | yes | no | |
@@ -105,7 +106,7 @@ against 13 and 13 when the whole suite was one 158-line file.
 | D7 | `button(...).to(url)` | yes | yes | yes | |
 | D8 | `menu(id).placeholder/.option` | yes | yes | yes | |
 | D9 | `userMenu` / `roleMenu` / `channelMenu` / `mentionMenu` | no | yes | yes | implemented, undocumented |
-| D10 | `send("string")` | yes | yes | yes | payload shape only |
+| D10 | `send("string")` | yes | yes | yes | payload and the request that carries it |
 | D11 | `send(builder)` | yes | yes | part | embed and action row only |
 | D12 | `send({ content, embeds, components })` | yes | yes | yes | |
 | D13 | `send({ files: [...] })` multipart | no | yes | yes | the files list |
@@ -116,12 +117,12 @@ against 13 and 13 when the whole suite was one 158-line file.
 
 | # | item | documented | implemented | tested | note |
 | --- | --- | --- | --- | --- | --- |
-| E1 | `container(...)` | yes | yes | part | JSON only; no `flags` so the API rejects it |
-| E2 | `display(text)` | yes | yes | part | JSON only |
-| E3 | `separator()` | yes | yes | part | JSON only |
-| E4 | `section(text).accessory(thumb(url))` | yes | yes | part | JSON only |
+| E1 | `container(...)` | yes | yes | yes | JSON only; no `flags` so the API rejects it |
+| E2 | `display(text)` | yes | yes | yes | JSON only |
+| E3 | `separator()` | yes | yes | yes | JSON only |
+| E4 | `section(text).accessory(thumb(url))` | yes | yes | yes | JSON only |
 | E5 | `gallery()` / `file(url)` | yes | yes | yes | |
-| E6 | `poll(q).answer(a).lasting(h)` | yes | yes | part | JSON only; never in a send |
+| E6 | `poll(q).answer(a).lasting(h)` | yes | yes | yes | json and the reply that sends it |
 | E7 | `poll(...).multi()` / `.layout()` | no | yes | yes | implemented, undocumented |
 | E8 | `form(id, title).input(input(...))` | yes | yes | no | |
 | E9 | `input(...).placeholder/long/limits` | yes | yes | yes | |
@@ -136,16 +137,16 @@ against 13 and 13 when the whole suite was one 158-line file.
 | F4 | `bot.mount(...)` / `bot.mountAll(list)` | yes | yes | yes | |
 | F5 | `tools/commands-index.sh dir out lib` | yes | yes | no | fixture is checked in, tool never run |
 | F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | no | |
-| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | no | implemented, undocumented |
-| F8 | `.split(auto)` asks `/gateway/bot` | yes | part | no | count comes from the API; `max_concurrency` stored and ignored |
+| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | part | the webhook transport is exercised by follow-ups; edit/delete asserted |
+| F8 | `.split(auto)` asks `/gateway/bot` | yes | part | part | split(auto) reads the count; the spacing is not enforced yet |
 | F9 | `.split(4)` | yes | yes | no | |
 | F10 | `whenShardReady` / `whenShardDown` | yes | yes | no | |
 | F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | part | `count` and `ids` only |
-| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | no | |
+| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | shard reconnect paths partially |
 | F13 | `bot.shardOf(guildId)` | yes | yes | no | |
 | F14 | startup spaces IDENTIFY 5s per bucket | yes | no | no | shards start concurrently; the delay never gates them |
-| F15 | gateway resume / reconnect / heartbeat ack | yes | yes | no | |
-| F16 | REST 429 -> `RateLimitError` | yes | part | no | no retry, documented as a gap |
+| F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | |
+| F16 | REST 429 -> `RateLimitError` | yes | part | part | 429 shape asserted; no retry |
 | F17 | `ShardingManager` (process sharding) | yes | yes | no | two fixtures exist, not wired into any suite |
 
 ## G. Structures the layout table claims
@@ -172,9 +173,9 @@ nothing today.
 | G15 | `Collection` | yes | yes | yes | 9 of 22 methods |
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | no | only via `PermissionsBitField` |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | 3 of 16 formatters |
-| G18 | `Routes` / `REST` | yes | yes | part | the route table and client defaults; no request yet |
-| G19 | `Gateway` | yes | yes | no | |
-| G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | no | implemented, undocumented |
+| G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
+| G19 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
+| G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
 | G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | no | implemented, undocumented |
 | G22 | `camelEvent` (raw event -> camelCase) | no | yes | no | implemented, undocumented |
 
