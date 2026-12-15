@@ -68,6 +68,35 @@ export async fn run(): void {
     eq(client.users.size, 0, "the user cache is empty");
   });
 
+  // The identity documented in the README has an expiry, and this is it: a
+  // swept user is rebuilt on the next payload, so `===` across frames is a
+  // promise about the cache, not about the library.
+  await area("user-identity-expiry", async () => {
+    const client = wired();
+    const seen: any[] = [];
+    client.whenMessage((m: any) => { seen.push(m); });
+    const payload: any = {
+      id: "1", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" }, content: "hi", type: 0,
+    };
+
+    client._dispatch("MESSAGE_CREATE", payload);
+    client._dispatch("MESSAGE_CREATE", payload);
+    eq(seen[0].author === seen[1].author, true, "one author object while the entry lives");
+
+    client.sweep({ users: 20 });
+    client.sweepNow();
+    await delay(30);
+    eq(client.sweepNow().users, 1, "the author is swept once its lifetime is up");
+    client._dispatch("MESSAGE_CREATE", payload);
+    eq(seen[2].author === seen[0].author, false,
+      "after the sweep the next message builds a new object");
+    eq(seen[2].author.equals(seen[0].author), true,
+      "equality by id survives what identity does not");
+    eq(seen[2].author === seen[2].member?.user, false,
+      "and there is no member in a payload with no member");
+  });
+
   await area("nested", async () => {
     const client = wired();
     const g = guild(client, "900000000000000001");

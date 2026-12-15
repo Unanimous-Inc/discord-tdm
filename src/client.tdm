@@ -299,6 +299,25 @@ export class Client extends Emitter {
     return channel;
   }
 
+  // The one place a User is built. Every payload carrying a user - a message
+  // author, a member's user, an interaction's user, a fetched user - comes
+  // through here, so one id answers with one object:
+  // `message.author === message.member.user`, and an interaction's user is the
+  // author the client already had. That identity lasts as long as the entry
+  // sits in `this.users`; `sweep({ users: ms })` ends it, and the next payload
+  // for that id builds a new object. Fields are patched only from payloads that
+  // carry a username, because half a user in the cache is worse than none.
+  _resolveUser(data: any): User {
+    const cached: any = this.users.get(data.id);
+    if (cached === undefined) {
+      const user = new User(this, data);
+      this.users.set(data.id, user);
+      return user;
+    }
+    if (hasKey(data, "username")) { this._patchUser(cached, data); }
+    return cached;
+  }
+
   _patchUser(user: User, data: any): User {
     user.raw = data;
     user.username = data.username;
@@ -315,14 +334,7 @@ export class Client extends Emitter {
 
   fetchUser(id: string): User {
     const data = this.rest.get(Routes.user(id));
-    const cached: any = this.users.get(id);
-    if (cached === undefined) {
-      const user = new User(this, data);
-      this.users.set(id, user);
-      return user;
-    }
-    this._patchUser(cached, data);
-    return cached;
+    return this._resolveUser(data);
   }
 
   fetchGuild(id: string): Guild {
@@ -600,9 +612,7 @@ export class Client extends Emitter {
   // Called by a Shard when its gateway becomes READY.
   _shardReady(shard: Shard, data: any): void {
     if (this.user === null) {
-      const user = new User(this, data.user);
-      this.user = user;
-      this.users.set(user.id, user);
+      this.user = this._resolveUser(data.user);
       this.application = data.application;
       this.applicationId = data.application.id;
     }
@@ -738,7 +748,6 @@ export class Client extends Emitter {
       const member = new GuildMember(this, data.guild_id, data);
       const guild: any = this.guilds.get(data.guild_id);
       if (guild !== undefined) { guild.members.set(member.id, member); }
-      this.users.set(member.user.id, member.user);
       this.emit(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
         member);
       return;
