@@ -174,4 +174,43 @@ export async fn run(): void {
     }
     eq(refused, true, "argLocalize with no argument declared is refused");
   });
+
+  // The payload-filter guard: toJSON() is the only thing Discord sees, and a
+  // builder field that toJSON() does not copy is a feature that types cleanly,
+  // looks implemented, and never leaves the process. Three defects of exactly
+  // that shape shipped before this area existed (a timeout sent as a number,
+  // a sorted collection re-keyed, localizations dropped). Every field this
+  // class can set is set here, and every key it sets has to reach the payload.
+  await area("payload-completeness", () => {
+    const cmd = slash("everything", "Every field")
+      .only("8")
+      .dm(false)
+      .nsfw(true)
+      .contexts(0, 1)
+      .installs(0, 1)
+      .localize("de", "alles", "Alles")
+      .text("arg", "An argument", required)
+      .argLocalize("de", "argument", "Ein Argument");
+    const payload: any = cmd.toJSON();
+    const missing: string[] = [];
+    for (const key of Object.keys(cmd.data)) {
+      if (!hasKey(payload, key)) { missing.push(key); }
+    }
+    eq(missing, [], "every field the command builder sets reaches its payload");
+    eq(Object.keys(payload).length, Object.keys(cmd.data).length,
+      "and the payload carries nothing the builder did not set");
+
+    // The argument's own fields, one level down.
+    const argMissing: string[] = [];
+    for (const key of Object.keys(cmd.data.options[0])) {
+      if (!hasKey(payload.options[0], key)) { argMissing.push(key); }
+    }
+    eq(argMissing, [], "and every argument field reaches the payload too");
+
+    const menuCmd = userCommand("Report").only("8").dm(false).toJSON();
+    eq(Object.keys(menuCmd).indexOf("default_member_permissions") >= 0, true,
+      "a context command's permission field reaches its payload");
+    eq(Object.keys(menuCmd).indexOf("dm_permission") >= 0, true,
+      "and so does dm_permission");
+  });
 }
