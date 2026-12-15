@@ -71,11 +71,17 @@ uses:
 ./benchmarks/run.sh full         # adds the 100,000-entry collection
 ./benchmarks/run.sh collectors   # waiting collectors and interaction dispatch
 ./benchmarks/run.sh dispatch     # the dispatcher on its own
+./benchmarks/run.sh interactions # one INTERACTION_CREATE, split into its parts
 ```
 
 Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
 five rounds is the number to read, and a row that moved by less than the load
 difference between two runs is not a result.
+
+`interactions` runs one row per process on purpose: this runtime segfaults
+(exit 139, no message) after a few thousand `JSON.parse` calls or structure
+constructions in one program, and `benchmarks/repro-json-parse-crash.tdm` is the
+twenty-line program that shows it with no library involved.
 
 ## The syntax
 

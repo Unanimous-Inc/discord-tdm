@@ -11,8 +11,17 @@ mode=${1:-quick}
 
 echo "# load before: $(cut -d' ' -f1-3 /proc/loadavg)"
 echo "# cores: $(nproc)nproc, reps per bench: 5 (min and median reported)"
+if [ "$mode" = "interactions" ]; then
+  # one row per process: the runtime does not survive all four in one program
+  for m in parse resolve emit dispatch; do
+    flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 300 \"$tandem_bin\" run benchmarks/interactions.tdm -- $m"
+  done
+  echo "# load after: $(cut -d' ' -f1-3 /proc/loadavg)"
+  exit 0
+fi
 program=benchmarks/lib.tdm
-if [ "$mode" = "collectors" ] || [ "$mode" = "dispatch" ]; then
+if [ "$mode" != "quick" ] && [ "$mode" != "full" ]; then
+  # quick and full are lib.tdm modes; anything else names a program
   program="benchmarks/$mode.tdm"
 fi
 flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 900 \"$tandem_bin\" run $program$([ "$program" = "benchmarks/lib.tdm" ] && echo " -- $mode")"

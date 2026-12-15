@@ -1,0 +1,32 @@
+// The Tandem runtime segfaults on repeated JSON.parse, reported with the
+// numbers this program prints.
+//
+//   ../tandem/bin/tandem run benchmarks/repro-json-parse-crash.tdm -- 5000
+//   ../tandem/bin/tandem run benchmarks/repro-json-parse-crash.tdm -- 10000
+//
+// 5,000 parses of the frame below exit 0; 10,000 exit 139 with no message and
+// nothing on stderr. The threshold moves with the heap, so the count is
+// cumulative bytes, not calls: parsing a 25-byte object 50,000 times (1.2 MB of
+// input) survives, while 10,000 x 757 bytes (7.6 MB) does not. Nothing here
+// touches discord.tdm: no dispatch, no structures, no sockets.
+const text: string = JSON.stringify({
+  id: "1174109840999087623", application_id: "222222222222222222",
+  token: "interaction-token-that-is-about-ninety-characters-long-aaaaaaaaaaaaaaaaaaaa",
+  type: 2, channel_id: "333333333333333333", guild_id: "987654321098765432",
+  user: { id: "444444444444444444", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false },
+  member: { nick: "arti", roles: ["111", "222"], permissions: "104324673",
+    joined_at: "2023-01-01T00:00:00.000000+00:00", deaf: false, mute: false,
+    user: { id: "444444444444444444", username: "arti", discriminator: "0" } },
+  data: { id: "555555555555555555", name: "purge", type: 1, options: [
+    { name: "count", type: 4, value: 50 },
+    { name: "reason", type: 3, value: "cleanup of the pinned clutter" },
+  ] },
+});
+const count: number = argv.length > 0 ? Number(argv[0]) : 10000;
+let kept: number = 0;
+for (let i = 0; i < count; i++) {
+  const v: any = JSON.parse(text);
+  kept = kept + 1;
+}
+process.stdout.write("parsed " + String(kept) + " of " + String(text.length) + "-byte frames\n");

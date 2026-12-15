@@ -1,0 +1,109 @@
+// What one INTERACTION_CREATE costs, split into the parts a bot pays for on
+// every click.
+//
+//   ../tandem/bin/tandem run benchmarks/interactions.tdm
+//
+//   interaction-parse        JSON.parse of the 1 KB frame
+//   interaction-resolve      resolveInteraction: the payload becomes a class
+//   interaction-emit         the emitter handing it to one handler
+//   interaction-dispatch     all of the above through Client._dispatch
+//
+// The frame is parsed once and kept, so `resolve` and `dispatch` are not paying
+// for JSON each time; `parse` is the row that shows what JSON costs.
+//
+// The parse loop is bounded at 500 iterations a round (2,500 a run): this
+// runtime segfaults (exit 139, no message) somewhere between 5,000 and 10,000
+// JSON.parse calls of this 757-byte frame, and the threshold moves with the
+// heap. The repro is benchmarks/repro-json-parse-crash.tdm - run it, do not
+// fold it into a benchmark.
+import { Client } from "../src/client.tdm";
+import { resolveInteraction } from "../src/interactions.tdm";
+import { FakeRest } from "../tests/support/fakes.tdm";
+
+const reps: number = 5;
+
+fn frame(): string {
+  return JSON.stringify({
+    id: "1174109840999087623",
+    application_id: "222222222222222222",
+    token: "interaction-token-that-is-about-ninety-characters-long-aaaaaaaaaaaaaaaaaaaa",
+    type: 2,
+    channel_id: "333333333333333333",
+    guild_id: "987654321098765432",
+    user: { id: "444444444444444444", username: "arti", discriminator: "0",
+      global_name: "Arti", avatar: "a_1234567890abcdef", bot: false },
+    member: { nick: "arti", roles: ["111", "222"], permissions: "104324673",
+      joined_at: "2023-01-01T00:00:00.000000+00:00", deaf: false, mute: false,
+      user: { id: "444444444444444444", username: "arti", discriminator: "0" } },
+    data: { id: "555555555555555555", name: "purge", type: 1, options: [
+      { name: "count", type: 4, value: 50 },
+      { name: "reason", type: 3, value: "cleanup of the pinned clutter" },
+    ] },
+  });
+}
+
+fn line(name: string, iters: number, samples: number[]): void {
+  samples.sort((a: any, b: any) => Number(a) - Number(b));
+  const best: number = samples[0];
+  const mid: number = samples[Math.floor(samples.length / 2)];
+  const us: number = best * 1000 / iters;
+  process.stdout.write("bench," + name + ",iters=" + String(iters) +
+    ",min_us=" + us.toFixed(3) +
+    ",median_us=" + (mid * 1000 / iters).toFixed(3) +
+    ",ops_per_sec=" + String(Math.floor(1000000 / us)) + "\n");
+}
+
+process.stdout.write("# load before: " + fs.readFile("/proc/loadavg").trim() + "\n");
+
+// One row per process, chosen by argv[0]. A single program that ran all four
+// segfaults (exit 139, no message) partway through, the same failure the
+// library benchmark has: the runtime does not survive this much allocation in
+// one process. `./benchmarks/run.sh interactions` runs each mode in its own.
+const mode: string = argv.length > 0 ? argv[0] : "dispatch";
+const text: string = frame();
+const parsed: any = JSON.parse(text);
+const client: any = new Client(0);
+client.rest.withTransport(new FakeRest());
+client.whenInteraction((interaction: any) => { const id: string = interaction.id; });
+
+if (mode === "parse") {
+  const iters: number = 500;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { const again: any = JSON.parse(text); }
+    samples.push(Date.now() - started);
+  }
+  line("interaction-parse", iters, samples);
+} else if (mode === "resolve") {
+  // 2,000 a round, not 5,000: five rounds of 5,000 structures segfaults this
+  // runtime (exit 139, no message) on this payload.
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { const ctx: any = resolveInteraction(client, parsed); }
+    samples.push(Date.now() - started);
+  }
+  line("interaction-resolve", iters, samples);
+} else if (mode === "emit") {
+  const iters: number = 5000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client.emit("interactionCreate", parsed); }
+    samples.push(Date.now() - started);
+  }
+  line("interaction-emit", iters, samples);
+} else {
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client._dispatch("INTERACTION_CREATE", parsed); }
+    samples.push(Date.now() - started);
+  }
+  line("interaction-dispatch", iters, samples);
+}
+
+process.stdout.write("# load after: " + fs.readFile("/proc/loadavg").trim() + "\n");
