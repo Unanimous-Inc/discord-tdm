@@ -459,6 +459,26 @@ export class MessageComponentInteraction extends Interaction {
     }
     return null;
   }
+
+  // Waits for the next click on the message this interaction is attached to:
+  //   const click = await ctx.awaitMessageComponent({ timeout: 30000 });
+  // The handler that answered this interaction can keep it open and wait.
+  componentCollector(options: any = {}): any {
+    if (this.message === null || this.message === undefined) { return null; }
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.messageId = optional(this.message, "id", "");
+    opts.channelId = this.channelId;
+    return this.client.componentCollector(opts);
+  }
+
+  async awaitMessageComponent(options: any = {}): any {
+    const collector = this.componentCollector(options);
+    if (collector === null) { return null; }
+    const got = await collector.next(optional(options, "timeout", 15000));
+    this.client._dropCollector(collector);
+    return got;
+  }
 }
 
 export class ButtonInteraction extends MessageComponentInteraction {}

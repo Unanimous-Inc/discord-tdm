@@ -1,0 +1,197 @@
+// Collectors: waiting for the next component click on a message.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/105-collectors.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Message } from "../../src/structures.tdm";
+import { ComponentCollector } from "../../src/collectors.tdm";
+import { resolveInteraction } from "../../src/interactions.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.rest.withTransport(new FakeRest());
+  return client;
+}
+
+fn message(client: any): any {
+  return new Message(client, {
+    id: "1300000000000000001",
+    channel_id: "1400000000000000001",
+    guild_id: "1500000000000000001",
+    content: "pick one",
+    author: { id: "1600000000000000001", username: "bot" },
+  });
+}
+
+// A component interaction, as the gateway would deliver it.
+fn click(name: string, customId: string, userId: string = "1700000000000000001",
+         messageId: string = "1300000000000000001"): any {
+  return {
+    id: "180000000000000000" + customId,
+    application_id: "1900000000000000001",
+    token: "t",
+    type: 3,
+    channel_id: "1400000000000000001",
+    guild_id: "1500000000000000001",
+    data: { custom_id: customId, component_type: 2 },
+    message: { id: messageId },
+    user: { id: userId, username: name },
+  };
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("component", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    let handled: number = 0;
+    client.whenComponent("next", () => { handled++; });
+
+    const collector = msg.componentCollector({ timeout: 2000 });
+    eq(client.componentCollectors.length, 1, "registering a collector is immediate");
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+
+    const got: any = await collector.next(2000);
+    check(got !== null, "a click satisfies the wait");
+    eq(got.user.username, "arti", "and it is the click that arrived");
+    eq(handled, 0, "a click a collector took does not also reach its handler");
+    eq(client.componentCollectors.length, 1, "a bare collector stays registered");
+    client._dropCollector(collector);
+    eq(client.componentCollectors.length, 0, "dropping it removes it");
+  });
+
+  await area("await", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    // The promise form: the click arrives while the caller is waiting.
+    const tasks: any[] = [
+      msg.awaitMessageComponent({ timeout: 2000 }),
+      (async () => {
+        await delay(10);
+        client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    const got: any = both[0];
+    check(got !== null, "awaitMessageComponent returns the click");
+    eq(got.raw.data.custom_id, "next", "the click that arrived");
+    eq(client.componentCollectors.length, 0,
+      "the wait removes its collector when it answers");
+  });
+
+  await area("wrong-click", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    // A click on a different message, and a click from someone the caller did
+    // not name, both have to be left for the handlers.
+    let handled: number = 0;
+    client.whenComponent("other", () => { handled++; });
+    const collector = msg.componentCollector({ timeout: 3000, userId: "1700000000000000001" });
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "other", "1700000000000000001",
+      "9999999999999"));
+    eq(handled, 1, "a click on another message reaches its handler");
+    eq(collector.queue.length, 0, "and does not satisfy the wait");
+
+    client._dispatch("INTERACTION_CREATE", click("someone", "next",
+      "1800000000000000002"));
+    eq(collector.queue.length, 0, "a click from another user is not taken");
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    eq(collector.queue.length, 1, "the click from the right person is taken");
+    const got: any = await collector.next(1000);
+    eq(got.user.username, "arti", "the wait gets the click it wanted");
+  });
+
+  await area("filters", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    const collector = msg.componentCollector({
+      timeout: 3000, customIds: ["page:", "close"],
+    });
+    client._dispatch("INTERACTION_CREATE", click("arti", "nope"));
+    client._dispatch("INTERACTION_CREATE", click("arti", "page:3"));
+    client._dispatch("INTERACTION_CREATE", click("arti", "close"));
+
+    eq(collector.queue.length, 2, "only the clicks that match are taken");
+    const first: any = await collector.next(1000);
+    eq(first.raw.data.custom_id, "page:3", "in the order they arrived");
+  });
+
+  await area("queue", async () => {
+    const client = wired();
+    const collector = new ComponentCollector(client, {
+      messageId: "1300000000000000001",
+    });
+    client.componentCollectors.push(collector);
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "one"));
+    client._dispatch("INTERACTION_CREATE", click("arti", "two"));
+
+    const first: any = await collector.next(1000);
+    eq(first.raw.data.custom_id, "one", "the first click is first in the queue");
+    eq(collector.queue.length, 2, "a click that arrives later is not lost");
+
+    const second: any = await collector.next(1000);
+    eq(second.raw.data.custom_id, "two", "the second call gets the second click");
+
+    // Nothing left: the next call waits rather than handing out the first
+    // interaction again.
+    const waited = Date.now();
+    const third: any = await collector.next(20);
+    eq(third, null, "a third call waits, it does not repeat the first click");
+    check(Date.now() - waited >= 15, "and it waited instead of answering at once");
+  });
+
+  await area("stop", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    const collector = msg.componentCollector({ timeout: 5000 });
+    eq(client.componentCollectors.length, 1, "registered");
+
+    // A wait in flight returns null as soon as the collector is stopped.
+    const pending: any[] = [
+      collector.next(5000),
+      (async () => { await delay(10); collector.stop(); })(),
+    ];
+    const both: any[] = await Promise.all(pending);
+    eq(both[0], null, "stopping makes a pending wait return null");
+    eq(client.componentCollectors.length, 0, "and unregisters the collector");
+    eq(collector.stopped, true, "the collector knows it is stopped");
+
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    eq(collector.queue.length, 0, "a stopped collector takes no further clicks");
+    eq(await collector.next(20), null, "and never answers again");
+  });
+
+  await area("from-interaction", async () => {
+    const client = wired();
+    const ctx: any = resolveInteraction(client, click("arti", "next"));
+    const collector = ctx.componentCollector({ timeout: 2000 });
+    eq(collector.messageId, "1300000000000000001",
+      "an interaction waits on the message it is attached to");
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    const got: any = await collector.next(2000);
+    check(got !== null, "and it receives the next click on that message");
+    client._dropCollector(collector);
+  });
+
+  await area("timeout-null", async () => {
+    const client = wired();
+    const msg = message(client);
+    const started = Date.now();
+    const got: any = await msg.awaitMessageComponent({ timeout: 25 });
+    const took = Date.now() - started;
+    eq(got, null, "a wait with no click returns null");
+    check(took >= 20, "and it waited for its timeout, not longer: " + String(took) + "ms");
+    eq(client.componentCollectors.length, 0,
+      "a collector that timed out is removed");
+  });
+}

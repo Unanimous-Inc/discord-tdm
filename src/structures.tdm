@@ -994,6 +994,27 @@ export class Message {
     return this;
   }
 
+  // Waits for the next click on a button or menu attached to this message:
+  //   const click = await message.awaitMessageComponent({ timeout: 30000 });
+  // options: timeout (ms, 0 waits forever), userId, customIds (exact ids or
+  // prefixes). Null on timeout. componentCollector() registers the same wait
+  // synchronously, which is what a caller that dispatches the click itself
+  // needs.
+  componentCollector(options: any = {}): any {
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.messageId = this.id;
+    opts.channelId = this.channelId;
+    return this.client.componentCollector(opts);
+  }
+
+  async awaitMessageComponent(options: any = {}): any {
+    const collector = this.componentCollector(options);
+    const got = await collector.next(optional(options, "timeout", 15000));
+    this.client._dropCollector(collector);
+    return got;
+  }
+
   fetchReference(): any {
     if (this.reference === undefined) { return null; }
     return this.client.rest.get(

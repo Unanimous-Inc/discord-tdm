@@ -13,6 +13,7 @@ import {
   CategoryChannel, VoiceChannel, StageChannel,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
+import { ComponentCollector } from "./collectors.tdm";
 
 // SCREAMING_SNAKE gateway event -> camelCase discord.js event. Memoised: the
 // set of gateway events is small and fixed, and every frame goes through here.
@@ -116,6 +117,7 @@ export class Client extends Emitter {
 
   componentHandlers: any = {};
   componentPrefixes: any[] = [];
+  componentCollectors: any[] = [];
   modalHandlers: any = {};
   autocompleteHandlers: any = {};
 
@@ -417,6 +419,45 @@ export class Client extends Emitter {
       { auth: false });
   }
 
+  // ---- collectors ---------------------------------------------------------
+
+  // Registers a collector immediately and hands it back, so a caller can
+  // dispatch a click and only then wait for it. A collector takes the
+  // interaction before any whenComponent handler sees it, so a bot that waits
+  // for a click does not also act on it twice.
+  componentCollector(options: any = {}): any {
+    const collector = new ComponentCollector(this, options);
+    this.componentCollectors.push(collector);
+    return collector;
+  }
+
+  _dropCollector(collector: any): void {
+    const left: any[] = [];
+    for (const c of this.componentCollectors) {
+      if (c !== collector) { left.push(c); }
+    }
+    this.componentCollectors = left;
+  }
+
+  // Waits for the next component interaction that matches `options`, or null
+  // after `timeout` ms (0 waits for the life of the process).
+  async awaitComponent(options: any = {}): any {
+    const collector = this.componentCollector(options);
+    const got = await collector.next(optional(options, "timeout", 15000));
+    this._dropCollector(collector);
+    return got;
+  }
+
+  // Feeds an interaction to the waiting collectors. True when one took it.
+  _offerToCollectors(interaction: Interaction): boolean {
+    if (this.componentCollectors.length === 0) { return false; }
+    for (const collector of this.componentCollectors) {
+      if (collector.stopped) { continue; }
+      if (collector.wants(interaction)) { collector.push(interaction); return true; }
+    }
+    return false;
+  }
+
   // ---- routing ------------------------------------------------------------
 
   _routeInteraction(interaction: Interaction): void {
@@ -579,7 +620,9 @@ export class Client extends Emitter {
     if (event === "interactionCreate") {
       const interaction = this._addInteraction(data);
       this.emit(Events.InteractionCreate, interaction);
-      this._routeInteraction(interaction);
+      if (!this._offerToCollectors(interaction)) {
+        this._routeInteraction(interaction);
+      }
       return;
     }
 

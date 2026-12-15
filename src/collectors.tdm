@@ -1,0 +1,92 @@
+// collectors.tdm - wait for the next component click, the way a bot needs it:
+//
+//   const click = await message.awaitMessageComponent({ timeout: 30000 });
+//   if (click === null) { await message.edit({ content: "timed out" }); }
+//
+// A collector is a queue the client fills when an interaction arrives, plus a
+// wait loop. Tandem has no way to settle a promise from outside the code that
+// made it, so the wait is a short poll on `delay`: the gateway runs on the same
+// event loop, so each `delay` lets the frame that carries the click through.
+
+import { optional } from "./core.tdm";
+
+export class ComponentCollector {
+  client: any;
+  messageId: string = "";
+  channelId: string = "";
+  userId: string = "";
+  customIds: string[] = [];
+  interval: number = 5;
+  queue: any[] = [];
+  head: number = 0;
+  stopped: boolean = false;
+
+  constructor(client: any, options: any) {
+    this.client = client;
+    this.messageId = optional(options, "messageId", "");
+    this.channelId = optional(options, "channelId", "");
+    this.userId = optional(options, "userId", "");
+    this.customIds = optional(options, "customIds", []);
+    this.interval = optional(options, "interval", 5);
+  }
+
+  // Whether this interaction is the one the caller is waiting for. Every field
+  // that was not given is a wildcard.
+  wants(interaction: any): boolean {
+    if (this.messageId !== "") {
+      const message: any = optional(interaction.raw, "message", null);
+      if (message === null) { return false; }
+      if (optional(message, "id", "") !== this.messageId) { return false; }
+    }
+    if (this.channelId !== "" && interaction.channelId !== this.channelId) {
+      return false;
+    }
+    if (this.userId !== "" && interaction.user.id !== this.userId) { return false; }
+    if (this.customIds.length > 0) {
+      const customId: string = optional(interaction.raw.data, "custom_id", "");
+      let matched = false;
+      for (const wanted of this.customIds) {
+        if (wanted === customId || customId.startsWith(wanted)) { matched = true; }
+      }
+      if (!matched) { return false; }
+    }
+    return true;
+  }
+
+  push(interaction: any): void {
+    if (this.stopped) { return; }
+    // Keep the queue from growing for the life of a long-lived collector: once
+    // the read cursor is well into it, drop the interactions already handed out.
+    if (this.head > 32) {
+      this.queue = this.queue.slice(this.head);
+      this.head = 0;
+    }
+    this.queue.push(interaction);
+  }
+
+  // Stops waiting: removes the collector from the client and makes a pending
+  // next() return null. A stopped collector takes no further clicks.
+  stop(): void {
+    this.stopped = true;
+    this.client._dropCollector(this);
+  }
+
+  // The next interaction nobody has been handed yet, or null once `timeout`
+  // milliseconds have gone by. A timeout of 0 waits for as long as the process
+  // lives. Each interaction is returned once: a second call waits for the next
+  // click rather than handing back the first one again.
+  async next(timeout: number = 15000): any {
+    let waited = 0;
+    while (true) {
+      if (this.head < this.queue.length) {
+        const got = this.queue[this.head];
+        this.head++;
+        return got;
+      }
+      if (this.stopped) { return null; }
+      if (timeout > 0 && waited >= timeout) { return null; }
+      await delay(this.interval);
+      waited += this.interval;
+    }
+  }
+}
