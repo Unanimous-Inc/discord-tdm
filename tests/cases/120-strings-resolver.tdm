@@ -1,0 +1,197 @@
+// String forms and the option resolver's edge cases: what a log line shows,
+// and what a resolved payload can be missing.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/120-strings-resolver.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, Emoji, Invite, Webhook,
+} from "../../src/structures.tdm";
+import { resolveInteraction, CommandInteractionOptionResolver }
+  from "../../src/interactions.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.rest.withTransport(new FakeRest());
+  return client;
+}
+
+fn userData(extra: any = null): any {
+  const out: any = { id: "1174109840999087000", username: "arti", discriminator: "0" };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn roleData(id: string): any {
+  return { id: id, name: "r", color: 0, hoist: false, position: 0,
+    permissions: "0", managed: false, mentionable: false };
+}
+
+fn command(data: any): any {
+  const raw: any = {
+    id: "1", application_id: "2", token: "t", type: 2,
+    channel_id: "3", guild_id: "4", user: userData(),
+    data: data,
+  };
+  return raw;
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("mentions", () => {
+    // Every one of these ends up in a log line or a message, so each has to
+    // point at something Discord can resolve.
+    const wire = wired();
+    const user = new User(wire, userData());
+    eq(user.toString(), "<@1174109840999087000>", "a user is a user mention");
+
+    const role = new Role(wire, "4", roleData("930000000000000001"));
+    eq(role.toString(), "<@&930000000000000001>", "a role is a role mention");
+
+    const guild = new Guild(wire, { id: "4", name: "g", roles: [roleData("4")] });
+    eq(guild.toString(), "g", "a guild is its name");
+
+    const member = new GuildMember(wire, "4", { user: userData(), roles: [] });
+    eq(member.toString(), "<@1174109840999087000>", "a member is a user mention");
+
+    const text: any = wire._addChannel({ id: "910000000000000001", type: 0,
+      name: "general", guild_id: "4", permission_overwrites: [] });
+    eq(text.toString(), "<#910000000000000001>", "a text channel is a channel mention");
+
+    const category: any = wire._addChannel({ id: "910000000000000002", type: 4,
+      name: "Info", guild_id: "4", permission_overwrites: [] });
+    eq(category.toString(), "Info", "a category has no mention, so it is its name");
+
+    const voice: any = wire._addChannel({ id: "910000000000000003", type: 2,
+      name: "Lounge", guild_id: "4", permission_overwrites: [] });
+    eq(voice.toString(), "Lounge", "nor does a voice channel");
+
+    const message = new Message(wire, {
+      id: "920000000000000001", channel_id: "910000000000000001",
+      guild_id: "4", content: "the content", author: userData(),
+    });
+    eq(message.toString(), "the content", "a message is its content");
+  });
+
+  await area("emoji", () => {
+    const unicode = new Emoji({ id: null, name: "wave" });
+    eq(unicode.toString(), "wave", "a unicode emoji is its name");
+    eq(unicode.url, "", "and has no url");
+
+    const custom = new Emoji({ id: "930000000000000002", name: "party" });
+    eq(custom.toString(), "<:party:930000000000000002>", "a custom emoji is a tag");
+    eq(custom.url, "https://cdn.discordapp.com/emojis/930000000000000002.png",
+      "and has a png url");
+
+    const animated = new Emoji({ id: "930000000000000003", name: "spin",
+      animated: true });
+    eq(animated.toString(), "<a:spin:930000000000000003>",
+      "an animated emoji is an animated tag");
+    eq(animated.url, "https://cdn.discordapp.com/emojis/930000000000000003.gif",
+      "and a gif url");
+  });
+
+  await area("links", () => {
+    const wire = wired();
+    const invite = new Invite(wire, {
+      code: "abc123", channel: { id: "910000000000000001" }, guild: { id: "4" },
+      created_at: "2024-01-01T00:00:00.000000+00:00", max_age: 0,
+    });
+    eq(invite.url, "https://discord.gg/abc123", "an invite's url is its code");
+    eq(invite.expiresAt, null, "a permanent invite has no expiry");
+
+    // discord.js: Webhook#url is the endpoint a bot posts to without a token
+    // in the header. A webhook that renders as its name in a log is a webhook
+    // whose url the bot has to rebuild by hand.
+    const webhook = new Webhook(wire, {
+      id: "940000000000000001", token: "wh-token", name: "logs", type: 1,
+      channel_id: "910000000000000001", guild_id: "4",
+    });
+    eq(webhook.url,
+      "https://discord.com/api/webhooks/940000000000000001/wh-token",
+      "a webhook's url is its id and token");
+  });
+
+  await area("resolver-missing", () => {
+    const empty = new CommandInteractionOptionResolver({ options: [] });
+    eq(empty.getString("nothing"), null, "a missing string is null");
+    eq(empty.getUser("nothing"), null, "a missing user is null");
+    eq(empty.getRole("nothing"), null, "a missing role is null");
+    eq(empty.getMentionable("nothing"), null, "a missing mentionable is null");
+    eq(empty.getSubcommand(), null, "no subcommand is null");
+    eq(empty.getFocused(), null, "nothing is focused");
+  });
+
+  await area("resolver-null-group", () => {
+    // A resolved group that exists and is null, rather than being absent. The
+    // payload has a key, the value is nothing: reading through it used to end
+    // the process rather than answer null.
+    const withNullGroup = new CommandInteractionOptionResolver({
+      options: [{ name: "who", type: 6, value: "1174109840999087000" }],
+      resolved: { users: null, members: null, roles: null, channels: null,
+        messages: null, attachments: null },
+    });
+    eq(withNullGroup.getUser("who"), null, "a null users group answers null");
+    eq(withNullGroup.getMember("who"), null, "a null members group answers null");
+    eq(withNullGroup.getRole("who"), null, "a null roles group answers null");
+    eq(withNullGroup.getChannel("who"), null, "a null channels group answers null");
+    eq(withNullGroup.getMentionable("who"), null, "and mentionable falls through");
+    eq(withNullGroup.getAttachment("who"), null, "a null attachments group answers null");
+
+    const withNullId = new CommandInteractionOptionResolver({
+      options: [{ name: "who", type: 6, value: "1174109840999087000", resolved: null }],
+      resolved: { users: { "1174109840999087000": null } },
+    });
+    eq(withNullId.getUser("who"), null, "a resolved id holding null answers null");
+  });
+
+  await area("resolver-values", () => {
+    const resolver = new CommandInteractionOptionResolver({
+      options: [
+        { name: "text", type: 3, value: "hello" },
+        { name: "count", type: 4, value: 3 },
+        { name: "on", type: 5, value: true },
+        { name: "sub", type: 1, options: [
+          { name: "deep", type: 3, value: "inside" },
+        ] },
+      ],
+      resolved: {
+        users: { "1": userData() },
+        roles: { "930000000000000001": roleData("930000000000000001") },
+      },
+    });
+    eq(resolver.getString("text"), "hello", "a string option");
+    eq(resolver.getInteger("count"), 3, "an integer option");
+    eq(resolver.getBoolean("on"), true, "a boolean option");
+    eq(resolver.getString("deep"), "inside", "an option nested in a subcommand");
+    eq(resolver.getSubcommand(), "sub", "the subcommand is found");
+    eq(resolver.getUser("text"), null, "a name with no resolved entry is null");
+    eq(resolver.getRole("text"), null, "and a null id is null");
+    eq(resolver.getMentionable("text"), null, "mentionable is null too");
+  });
+
+  await area("context-menu", () => {
+    const wire = wired();
+    const raw: any = command({ name: "Report", type: 3, id: "5",
+      target_id: "1174109840999087000",
+      resolved: { users: { "1174109840999087000": userData() } } });
+    const ctx: any = resolveInteraction(wire, raw);
+    eq(ctx.targetUser.username, "arti", "a user context menu resolves its target");
+    eq(ctx.targetMember, null, "and has no member when none was resolved");
+
+    const nullGroup: any = resolveInteraction(wire, command({
+      name: "Report", type: 3, id: "5", target_id: "1174109840999087000",
+      resolved: { users: null, members: null, messages: null },
+    }));
+    eq(nullGroup.targetUser, null, "a null users group answers null");
+    eq(nullGroup.targetMember, null, "a null members group answers null");
+    eq(nullGroup.targetMessage, null, "a null messages group answers null");
+
+    const missing: any = resolveInteraction(wire, command({
+      name: "Report", type: 3, id: "5", target_id: "1174109840999087000",
+    }));
+    eq(missing.targetUser, null, "an unresolvable target is null, not a crash");
+  });
+}
