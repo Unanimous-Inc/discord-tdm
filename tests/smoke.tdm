@@ -34,6 +34,7 @@ import * as structures from "./cases/110-structures.tdm";
 import * as cache from "./cases/115-cache.tdm";
 import * as strings from "./cases/120-strings-resolver.tdm";
 import * as flows from "./cases/125-flows.tdm";
+import * as primitives from "./cases/130-primitives.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -52,6 +53,8 @@ const names: string[] = [
   "tests/cases/115-cache.tdm",
   "tests/cases/120-strings-resolver.tdm",
   "tests/cases/125-flows.tdm",
+  "tests/cases/130-primitives.tdm",
+
 ];
 
 const runners: (() => any)[] = [
@@ -71,6 +74,8 @@ const runners: (() => any)[] = [
   cache.run,
   strings.run,
   flows.run,
+  primitives.run,
+
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
