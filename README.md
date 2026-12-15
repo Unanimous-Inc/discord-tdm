@@ -298,6 +298,12 @@ An entry is timed from its **last write**, not its first, so re-caching a member
 on every event keeps that member alive. Entries that predate the lifetime being
 set are stamped by the first sweep rather than dropped by it.
 
+A lifetime is written in two places: `bot.sweep()` keeps it in the client and
+`Client.sweepNow()` copies it onto each guild's member cache and each channel's
+message cache as it walks them. Today `sweep()` is the only writer, and the copy
+on the collection is what `Collection.sweep` reads, so if anything else ever
+sets a collection's `ttl` directly the last writer wins.
+
 ### Waiting for a click
 
 A confirmation or a pager needs the next click, not a handler for every
