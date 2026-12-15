@@ -10,6 +10,7 @@ import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { hasKey } from "../../src/core.tdm";
 
 fn wired(): any {
   const client: any = new Client(0);
@@ -244,10 +245,23 @@ export async fn run(): void {
     eq(fake.last.method, "DELETE", "rolesRemove is a DELETE");
     eq(member.roles.has("930000000000000004"), false, "and the role leaves the cache");
 
+    // The same payload-filter guard one level down: every option edit() takes
+    // has to reach the request body, under the name Discord uses for it. The
+    // timeout defect was exactly this - the value was there and the body did
+    // not carry it in a form the API accepts.
+    answered(fake, { user: userData(), roles: [], nick: "n" });
+    member.edit({ nick: "n", roles: ["930000000000000004"], mute: true, deaf: true,
+      channel: "910000000000000001", communicationDisabledUntil: null });
+    const body: any = fake.body();
+    for (const key of ["nick", "roles", "mute", "deaf", "channel_id",
+                       "communication_disabled_until"]) {
+      check(hasKey(body, key), "member edit carries " + key);
+    }
+
     answered(fake, {});
     member.kick("because");
     eq(fake.last.method, "DELETE", "kick is a DELETE");
-    eq(member.nickname, "new", "kick does not touch the cached member");
+    eq(member.nickname, "n", "kick does not touch the cached member");
     check(fake.header(-1, "x-audit-log-reason") !== "", "the reason travels as a header");
 
     answered(fake, {});
