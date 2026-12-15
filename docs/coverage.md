@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the primitives wave: 88 full, 20 partial, 17 not at all. Rows fully tested
+after the localization wave: 89 full, 20 partial, 17 not at all. Rows fully tested
 went 13 -> 58 when the suite was split, the network path joined them when REST
 and the gateway became injectable, the guild-member permission math joined them
 after that, and the wave that drove User, Role, Guild, GuildMember, Message and
@@ -51,6 +51,7 @@ to "part".
 | A24 | `.nsfw()` | no | yes | yes | implemented, undocumented |
 | A25 | `.contexts()` / `.installs()` | no | yes | yes | implemented, undocumented |
 | A26 | `userCommand` / `messageCommand` | no | yes | yes | implemented, undocumented |
+| A27 | `.localize(locale, name, description)` / `.argLocalize(...)` | yes | yes | yes | command and argument localizations in the registration payload |
 
 ## B. Reading arguments inside a handler
 

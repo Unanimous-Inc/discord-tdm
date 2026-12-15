@@ -4,6 +4,7 @@
 //   ../tandem/bin/tandem run tests/cases/030-builders.tdm
 
 import { area, check, eq } from "../support/harness.tdm";
+import { hasKey } from "../../src/core.tdm";
 import {
   slash, userCommand, messageCommand, required, skippable, SlashCommand,
   ContextCommand,
@@ -140,5 +141,37 @@ export async fn run(): void {
     eq(message.type, ApplicationCommandType.Message, "messageCommand type");
     eq(new ContextCommand().named("x").ofKind(ApplicationCommandType.User).toJSON().type,
       ApplicationCommandType.User, "ofKind");
+  });
+
+  await area("localization", () => {
+    const cmd = slash("ping", "Reply with pong")
+      .localize("de", "ping", "Antwortet mit pong")
+      .localize("de-DE", "ping", "Antwortet mit pong")
+      .localize("fr", "ping", "Repond pong")
+      .text("reason", "Why", required)
+      .argLocalize("de", "grund", "Warum");
+    const json: any = cmd.toJSON();
+    eq(json.name_localizations.de, "ping", "the command's name in German");
+    eq(json.description_localizations["de-DE"], "Antwortet mit pong",
+      "a full locale tag works too");
+    eq(json.description_localizations.fr, "Repond pong", "and a second locale");
+    eq(json.options[0].name_localizations.de, "grund",
+      "an argument's name is localized where it is declared");
+    eq(json.options[0].description_localizations.de, "Warum",
+      "and its description");
+
+    // The registration payload is what Discord reads, so the localizations have
+    // to be in it, not only in the builder's data.
+    const plain = slash("plain", "No locales").toJSON();
+    eq(hasKey(plain, "name_localizations"), false,
+      "a command with no localizations sends none");
+
+    let refused: boolean = false;
+    try {
+      slash("bare", "No arguments").argLocalize("de", "x");
+    } catch (e) {
+      refused = true;
+    }
+    eq(refused, true, "argLocalize with no argument declared is refused");
   });
 }
