@@ -263,7 +263,7 @@ export class CommandInteractionOptionResolver {
     const out: any[] = [];
     for (const o of options) {
       out.push(o);
-      if (hasKey(o, "options")) {
+      if (hasKey(o, "options") && o.options !== null) {
         for (const n of this.flatten(o.options)) { out.push(n); }
       }
     }
@@ -297,10 +297,16 @@ export class CommandInteractionOptionResolver {
   // was given but the payload did not resolve that id", so a caller can test
   // one value for both. Returning undefined for the second case read as a
   // match to getMentionable, which then returned undefined instead of a role.
-  private pick(group: string, id: any): any {
-    if (id === undefined) { return null; }
+  //
+  // A resolved group can also be present and null - `"resolved": {"users":
+  // null}` - which used to end the process with "Cannot index null" instead of
+  // answering null for a group that resolved nothing.
+  pick(group: string, id: any): any {
+    if (id === undefined || id === null) { return null; }
     if (!hasKey(this.resolved, group)) { return null; }
-    const found = this.resolved[group][id];
+    const bucket: any = this.resolved[group];
+    if (bucket === null || bucket === undefined) { return null; }
+    const found = bucket[id];
     return found === undefined ? null : found;
   }
 
@@ -391,20 +397,11 @@ export class ContextMenuCommandInteraction extends CommandInteraction {
     this.targetId = optional(data.data, "target_id", "");
   }
 
-  get targetUser(): any {
-    const resolved = this.options.resolved.users;
-    return resolved === undefined ? null : resolved[this.targetId];
-  }
+  get targetUser(): any { return this.options.pick("users", this.targetId); }
 
-  get targetMember(): any {
-    const resolved = this.options.resolved.members;
-    return resolved === undefined ? null : resolved[this.targetId];
-  }
+  get targetMember(): any { return this.options.pick("members", this.targetId); }
 
-  get targetMessage(): any {
-    const resolved = this.options.resolved.messages;
-    return resolved === undefined ? null : resolved[this.targetId];
-  }
+  get targetMessage(): any { return this.options.pick("messages", this.targetId); }
 }
 
 export class AutocompleteInteraction extends Interaction {

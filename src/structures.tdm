@@ -1397,7 +1397,17 @@ export class Webhook {
       { reason: reason });
   }
 
-  toString(): string { return this.name; }
+  // discord.js: the endpoint a bot posts to, with the token in the path and no
+  // authorization header. A webhook that only renders as its name makes a bot
+  // rebuild this url by hand.
+  get url(): string {
+    if (this.token === "") {
+      return "https://discord.com/api/webhooks/" + this.id;
+    }
+    return "https://discord.com/api/webhooks/" + this.id + "/" + this.token;
+  }
+
+  toString(): string { return this.url; }
 }
 
 export class Activity {
