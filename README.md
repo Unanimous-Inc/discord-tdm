@@ -260,6 +260,37 @@ bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
 
+### Waiting for a click
+
+A confirmation or a pager needs the next click, not a handler for every
+button:
+
+```tandem
+bot.whenButton("confirm", async (ctx: any) => {
+  await ctx.swap({ content: "Saving...", components: [] });
+  const click = await ctx.awaitMessageComponent({ timeout: 30000 });
+  if (click === null) {
+    await ctx.edit({ content: "Timed out.", components: [] });
+    return;
+  }
+  await click.whisper("Saved.");
+});
+```
+
+`ctx.awaitMessageComponent(options)` and `message.awaitMessageComponent(options)`
+both wait on one message and return the interaction, or `null` after `timeout`
+milliseconds (`0` waits for as long as the process lives). Options:
+`timeout`, `userId` (only that person's clicks count), `customIds` (exact ids
+or prefixes, so `["page:"]` takes any page button), `interval` (how often the
+wait looks, 5 ms by default).
+
+A collector takes the interaction before any `whenComponent` handler sees it,
+so the click that ends the wait is not also dispatched to a handler. When you
+need the wait to be registered before you dispatch the click yourself — a
+test, or a bot that drives its own interactions — call
+`ctx.componentCollector(options)` / `message.componentCollector(options)` (or
+`bot.componentCollector(options)`) and await `collector.next(timeout)`.
+
 ## An example bot
 
 `examples/ticket-bot.tdm` is a complete one: subcommands, a button, a select
@@ -317,6 +348,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
+| `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
 | `src/index.tdm` | Public re-exports |
 
@@ -326,7 +358,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - Sharding is in-process (`Shards` runs N gateway connections in one event
   loop). Cross-process sharding is now possible with the `os` module but is
   not implemented.
-- Collectors (`awaitMessageComponent`, reaction/message collectors).
+- Component collectors are here (`awaitMessageComponent`); message and reaction
+  collectors are not.
 - discord.js Manager classes are replaced by direct methods on structures.
 - Long-tail structures still missing: monetization/SKUs, entitlements,
   rich presence assets, welcome-screen editing.
