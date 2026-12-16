@@ -594,7 +594,11 @@ export class TextChannel extends Channel {
     if (data.rate_limit_per_user !== undefined) {
       this.rateLimitPerUser = data.rate_limit_per_user;
     }
-    if (data.last_message_id !== undefined) { this.lastMessageId = data.last_message_id; }
+    // Discord sends null for a channel nothing has been posted in, and a null
+    // written into this string field is a runtime type error that ends the bot.
+    if (data.last_message_id !== undefined) {
+      this.lastMessageId = data.last_message_id === null ? "" : data.last_message_id;
+    }
   }
 
   send(options: any): Message {
@@ -763,10 +767,10 @@ export class ThreadChannel extends TextChannel {
     this.messageCount = optional(data, "message_count", 0);
     this.memberCount = optional(data, "member_count", 0);
     this.threadMetadata = optional(data, "thread_metadata", null);
-    if (hasKey(data, "thread_metadata")) {
-      this.archived = data.thread_metadata.archived;
-      this.locked = data.thread_metadata.locked;
-      this.autoArchiveDuration = data.thread_metadata.auto_archive_duration;
+    if (this.threadMetadata !== null) {
+      this.archived = optional(this.threadMetadata, "archived", false);
+      this.locked = optional(this.threadMetadata, "locked", false);
+      this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
     }
   }
 
@@ -804,8 +808,10 @@ export class ForumChannel extends TextChannel {
     this.defaultForumLayout = optional(data, "default_forum_layout", 0);
   }
 
+  // Discord has no `GET /channels/{id}/threads`: the active list is its own
+  // route, and asking the create route for it is a 404 every time.
   fetchActiveThreads(): any {
-    return this.client.rest.get(Routes.channelThreads(this.id));
+    return this.client.rest.get(Routes.channelThreadsActive(this.id));
   }
 }
 

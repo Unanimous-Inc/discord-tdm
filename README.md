@@ -393,6 +393,24 @@ downstream.
 a live credential**. Do not log a webhook object or an error message that
 interpolates one.
 
+### Threads
+
+A thread is a channel of its own, so it sends, fetches and deletes like one, and
+carries the metadata Discord keeps for it:
+
+```tandem
+const thread = channel.createThread({ name: "bug: login", type: 11,
+  auto_archive_duration: 1440 });
+thread.join();                        // follow it
+thread.fetchMembers();                // who is following it
+thread.setArchived();                 // setLocked(), setAutoArchiveDuration(60)
+```
+
+`thread.parentId` is the channel it hangs under, `archived` and `locked` come
+from what Discord sent, and `messageCount` counts what is in it. Type 11 is a
+public thread and 12 a private one. A channel's live threads are one request:
+`forum.fetchActiveThreads()`.
+
 ### Waiting for a click
 
 A confirmation or a pager needs the next click, not a handler for every

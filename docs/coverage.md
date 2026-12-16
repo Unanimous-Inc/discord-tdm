@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the coverage audit: 119 full, 7 partial, 2 not at all.
+after the threads wave: 122 full, 6 partial, 1 not at all.
 
 A row is only worth its `yes` if a test names the behaviour, so the audit went
 the other way round from the earlier waves: every row marked `no` or `part` was
@@ -151,7 +151,7 @@ moved five more rows from "no" to "part".
 | F2 | `Commands.addAll(list)` | yes | yes | yes | |
 | F3 | `Commands.merge(...bags)` | yes | yes | yes | |
 | F4 | `bot.mount(...)` / `bot.mountAll(list)` | yes | yes | yes | |
-| F5 | `tools/commands-index.sh dir out lib` | yes | yes | no | a build-time shell tool: run by hand it reproduces `tests/fixtures/commands/all.tdm`, the suite never invokes it |
+| F5 | `tools/commands-index.sh dir out lib` | yes | yes | yes | `tests/run.sh` runs it and diffs the committed fixture, so generator drift fails the suite |
 | F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | yes | the route, `wait=true`, and no bot authorization on the request |
 | F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | yes | all three through a fake transport, plus `WebhookClient` |
 | F8 | `.split(auto)` asks `/gateway/bot` | yes | yes | yes | one request for the count, and the identify spacing between the shards |
@@ -176,7 +176,7 @@ nothing today.
 | G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | yes | roles, `permissions`/`permissionsIn`, nickname, kick, ban, `timeout`, `rolesAdd`/`rolesRemove`, the edit body |
 | G3 | `Role` | yes | yes | yes | `edit` setters, delete, `hexColor`, mention |
 | G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans |
-| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM; `ThreadChannel` is constructed by no test |
+| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | yes | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM, threads (create, join, archive, members) |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | yes | each by type, with its own fields |
 | G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read from the payload, never uploaded |
 | G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only its `guildId` |
@@ -196,6 +196,7 @@ nothing today.
 | G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
 | G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
 | G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
+| G23 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
 
 ## Known gaps the README already states
 
