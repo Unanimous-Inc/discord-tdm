@@ -25,7 +25,7 @@ so the structures they name were unreachable. When a row changes, change the tes
 with it.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the long-tail wave: 125 full, 5 partial, 0 not at all.
+after the integration wave: 126 full, 5 partial, 0 not at all.
 
 A row is only worth its `yes` if a test names the behaviour, so the audit went
 the other way round from the earlier waves: every row marked `no` or `part` was
@@ -106,7 +106,7 @@ moved five more rows from "no" to "part".
 | C6 | `ctx.drop()` | yes | yes | yes | |
 | C7 | `ctx.swap(x)` | yes | yes | yes | |
 | C8 | `ctx.form(modal)` | yes | yes | yes | |
-| C9 | `bot.whenForm(id, handler)` | yes | yes | yes | |
+| C9 | `bot.whenForm(id, handler)` / `whenFormStarts(prefix, handler)` | yes | yes | yes | an exact id, and a prefix for ids that carry a user or a ticket |
 | C10 | `bot.whenButton(id, handler)` | yes | yes | yes | |
 | C11 | `bot.whenMenu(id, handler)` | yes | yes | yes | |
 | C12 | `bot.whenComponent(id, handler)` | yes | yes | yes | |
@@ -209,6 +209,7 @@ nothing today.
 | G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
 | G23 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
 | G24 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
+| G25 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
 
 ## Known gaps the README already states
 

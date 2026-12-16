@@ -1,6 +1,8 @@
 // interactions.tdm - slash commands, buttons, selects, modals and autocomplete.
 
-import { User, GuildMember, messageFiles, applyComponentFlags } from "./structures.tdm";
+import {
+  User, GuildMember, Role, Message, Attachment, messageFiles, applyComponentFlags,
+} from "./structures.tdm";
 import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
 import { hasKey, optional, bitOr } from "./core.tdm";
 import { checkComponent } from "./builders.tdm";
@@ -141,6 +143,10 @@ export class Interaction {
 
   // ---- responding ---------------------------------------------------------
 
+  // The answer is the Message Discord created, as discord.js answers - so a
+  // handler can hold on to it and wait for a click on it:
+  //   const shown = await ctx.reply({...});
+  //   const click = await shown.awaitMessageComponent({ timeout: 30000 });
   reply(options: any): any {
     if (this.replied || this.deferred) {
       throw "interaction already acknowledged; use editReply or followUp";
@@ -149,8 +155,16 @@ export class Interaction {
     const files = messageFiles(options);
     this.replied = true;
     this.ephemeral = data.flags !== undefined && Math.floor(data.flags / 64) % 2 === 1;
-    return this.client.createInteractionResponse(this.id, this.token,
-      { type: InteractionResponseType.ChannelMessageWithSource, data: data }, files);
+    return this._asMessage(this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.ChannelMessageWithSource, data: data }, files));
+  }
+
+  // An answer that is not a whole message (a 204, or a body a fake returned)
+  // answers null rather than building a structure out of half a payload.
+  _asMessage(raw: any): any {
+    if (raw === null || raw === undefined || raw.id === undefined) { return null; }
+    if (!hasKey(raw, "channel_id") || !hasKey(raw, "author")) { return null; }
+    return new Message(this.client, raw);
   }
 
   deferReply(options: any = null): any {
@@ -168,13 +182,13 @@ export class Interaction {
   }
 
   editReply(options: any): any {
-    return this.client.editInteractionResponse(this.applicationId, this.token,
-      interactionPayload(options));
+    return this._asMessage(this.client.editInteractionResponse(this.applicationId,
+      this.token, interactionPayload(options)));
   }
 
   followUp(options: any): any {
-    return this.client.createFollowup(this.applicationId, this.token,
-      interactionPayload(options));
+    return this._asMessage(this.client.createFollowup(this.applicationId, this.token,
+      interactionPayload(options)));
   }
 
   deleteReply(): any {
@@ -252,10 +266,14 @@ export class Interaction {
 // ---- option resolution -----------------------------------------------------
 
 export class CommandInteractionOptionResolver {
+  client: any;
+  guildId: string;
   options: any[];
   resolved: any;
 
-  constructor(data: any) {
+  constructor(data: any, client: any = null, guildId: string = "") {
+    this.client = client;
+    this.guildId = guildId;
     this.options = optional(data, "options", []);
     this.resolved = optional(data, "resolved", {});
   }
@@ -308,7 +326,40 @@ export class CommandInteractionOptionResolver {
     const bucket: any = this.resolved[group];
     if (bucket === null || bucket === undefined) { return null; }
     const found = bucket[id];
-    return found === undefined ? null : found;
+    if (found === undefined) { return null; }
+    return this._structure(group, found);
+  }
+
+  // Discord resolves these as objects, and discord.js hands the handler the
+  // structure rather than the JSON - `ctx.userArg("who").toString()` is a
+  // mention there. Answering the raw object read as "undefined is not a
+  // function" on the first call a real bot made.
+  // A resolved object that is missing the fields its structure needs is handed
+  // back as it arrived rather than built into a half structure and crashing -
+  // the same rule as every `_patch`, applied to a payload instead of an answer.
+  _structure(group: string, found: any): any {
+    if (this.client === null || this.client === undefined) { return found; }
+    if (group === "users") {
+      return hasKey(found, "username") ? this.client._resolveUser(found) : found;
+    }
+    if (group === "members") {
+      if (!hasKey(found, "user")) { return found; }
+      return new GuildMember(this.client,
+        optional(found, "guild_id", this.guildId), found);
+    }
+    if (group === "channels") {
+      return hasKey(found, "type") ? this.client._addChannel(found) : found;
+    }
+    if (group === "roles") {
+      return hasKey(found, "color") ? new Role(this.client, this.guildId, found) : found;
+    }
+    if (group === "messages") {
+      return hasKey(found, "channel_id") ? new Message(this.client, found) : found;
+    }
+    if (group === "attachments") {
+      return hasKey(found, "size") ? new Attachment(found) : found;
+    }
+    return found;
   }
 
   getUser(name: string): any { return this.pick("users", this.get(name)); }
@@ -365,7 +416,8 @@ export class CommandInteraction extends Interaction {
     this.commandName = data.data.name;
     this.commandId = data.data.id;
     this.commandType = optional(data.data, "type", 1);
-    this.options = new CommandInteractionOptionResolver(data.data);
+    this.options = new CommandInteractionOptionResolver(data.data, client,
+      optional(data, "guild_id", ""));
   }
 
   get command(): any {
@@ -378,9 +430,14 @@ export class CommandInteraction extends Interaction {
   whole(name: string): number | null { return this.options.getInteger(name); }
   number(name: string): number | null { return this.options.getNumber(name); }
   flag(name: string): boolean | null { return this.options.getBoolean(name); }
-  user(name: string): any { return this.options.getUser(name); }
-  member(name: string): any { return this.options.getMember(name); }
-  channel(name: string): any { return this.options.getChannel(name); }
+  // `user`, `channel` and `member` are the structures this interaction is
+  // about - `ctx.user` is the person who ran it, as discord.js has it - so the
+  // option readers for those three carry a suffix. A shared name here is not a
+  // style problem: `ctx.user("member")` read as the invoker and `ctx.user.id`
+  // read as the method, and both ended the process.
+  userArg(name: string): any { return this.options.getUser(name); }
+  memberArg(name: string): any { return this.options.getMember(name); }
+  channelArg(name: string): any { return this.options.getChannel(name); }
   role(name: string): any { return this.options.getRole(name); }
   mention(name: string): any { return this.options.getMentionable(name); }
   file(name: string): any { return this.options.getAttachment(name); }
@@ -412,7 +469,8 @@ export class AutocompleteInteraction extends Interaction {
   constructor(client: any, data: any) {
     super(client, data);
     this.commandName = data.data.name;
-    this.options = new CommandInteractionOptionResolver(data.data);
+    this.options = new CommandInteractionOptionResolver(data.data, client,
+      optional(data, "guild_id", ""));
   }
 
   getFocused(): any { return this.options.getFocused(); }
