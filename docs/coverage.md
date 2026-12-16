@@ -204,6 +204,8 @@ nothing today.
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | yes | bits, listeners, snowflake round-trip |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
+| G18b | `MessageCollector` / `awaitMessages` | yes | yes | yes | channel and user filters, a `filter` function, `max`, timeout answering an empty array, and the registries cleaned up on stop |
+| G18c | `ReactionCollector` / `awaitReactions` | yes | yes | yes | message, user and emoji filters, the entry shape Discord's payload allows, `max`, and the raw event still reaching its handlers |
 | G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | the loop, last-write timing, nested member and message caches, a client-wide lifetime against a collection's own (which wins, and what it leaves behind), and the guild identity a member follows |
 | G20 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429 from the body or the headers (including an empty body), a storm driven the documented way, same body on every retry, 400/non-json/multipart |
 | G21 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |

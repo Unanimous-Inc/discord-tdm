@@ -39,7 +39,8 @@ export { Gateway, SocketTransport, WsSocket } from "./gateway.tdm";
 
 export { Shards, Shard, ShardingManager, ShardProcess, auto } from "./shards.tdm";
 
-export { ComponentCollector } from "./collectors.tdm";
+export { ComponentCollector, MessageCollector, ReactionCollector, reactionEntry }
+  from "./collectors.tdm";
 
 export {
   CDN, cdnAvatar, cdnIcon, messagePayload, messageFiles, User, Role, GuildMember,

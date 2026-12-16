@@ -706,6 +706,23 @@ export class TextChannel extends Channel {
     return out;
   }
 
+  // A collector over the messages arriving in this channel, and the one-shot
+  // form that waits for `max` of them (1 by default):
+  //
+  //   const [answer] = await channel.awaitMessages({ timeout: 30000 });
+  //   const collector = channel.messageCollector({ userId: "42" });
+  messageCollector(options: any = {}): any {
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.channelId = this.id;
+    return this.client.messageCollector(opts);
+  }
+  async awaitMessages(options: any = {}): any {
+    const collector = this.messageCollector(options);
+    return await collector.take(optional(options, "max", 1),
+      optional(options, "timeout", 15000));
+  }
+
   bulkDelete(messages: any, filterOld: boolean = true): any {
     const ids: string[] = [];
     if (typeof messages === "string") {
@@ -1131,6 +1148,26 @@ export class Message {
   // prefixes). Null on timeout. componentCollector() registers the same wait
   // synchronously, which is what a caller that dispatches the click itself
   // needs.
+  // A collector over the reactions on this message, and the one-shot form:
+  //
+  //   const picked = await pollMessage.awaitReactions({ emoji: "👍", timeout: 30000 });
+  //   const collector = pollMessage.reactionCollector({ userId: "42" });
+  //
+  // Discord sends a reaction without its message, so each entry is a record
+  // (messageId, channelId, userId, emoji, raw) rather than a MessageReaction.
+  reactionCollector(options: any = {}): any {
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.messageId = this.id;
+    opts.channelId = this.channelId;
+    return this.client.reactionCollector(opts);
+  }
+  async awaitReactions(options: any = {}): any {
+    const collector = this.reactionCollector(options);
+    return await collector.take(optional(options, "max", 1),
+      optional(options, "timeout", 15000));
+  }
+
   componentCollector(options: any = {}): any {
     const opts: any = {};
     for (const key of Object.keys(options)) { opts[key] = options[key]; }

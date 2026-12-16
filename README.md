@@ -621,6 +621,43 @@ returns `null`; call it whenever a bot stops waiting for a reason of its own
 (a "close" button, a delete), or the collector stays in the client's list for
 the life of the process.
 
+### Collecting messages and reactions
+
+The same shape waits for what people type and for the reactions they leave:
+
+```tandem
+// The one-shot forms: what arrived, or an empty array on timeout.
+const [answer] = await channel.awaitMessages({ timeout: 30000 });
+const picked = await msg.awaitReactions({ emoji: "👍", max: 3, timeout: 60000 });
+
+// Or hold the collector open and take them one at a time.
+const collector = channel.messageCollector({ userId: ctx.user.id, timeout: 0 });
+while (true) {
+  const message = await collector.next(60000);
+  if (message === null) { break; }        // timed out
+  await message.reply("heard you");
+}
+collector.stop();                          // done: unregister it
+```
+
+`channel.awaitMessages(options)` waits for `max` messages (1 by default) or
+`timeout` milliseconds and answers with the ones that arrived - an empty array
+on timeout, never a throw. `message.awaitReactions(options)` does the same for
+the reactions on one message. Both are one-shot: the collector they register
+is removed when they answer.
+
+The collector forms take `timeout` and `interval` and add `filter`:
+`channel.messageCollector({ filter: (m) => m.content.startsWith("!say ") })`,
+`message.reactionCollector({ emoji: "👍" })`. `userId` narrows to one person;
+`emoji` takes a unicode emoji, a custom emoji's `name:id`, or its id.
+
+A message collector observes: `whenMessage` handlers still see every message a
+collector takes, so a wait never steals a message from the rest of the bot. A
+reaction arrives from Discord without its message, so a reaction collector
+hands back a record - `messageId`, `channelId`, `userId`, `emoji`
+(`{ id, name, animated }`) and `raw` - and a bot that needs the message itself
+fetches it with `channel.fetchMessage(id)`.
+
 **What a wait costs.** There is no way in Tandem to settle a promise from
 outside the code that made it, so a wait looks for its click every `interval`
 milliseconds instead of being woken by the gateway: one timer per waiting
@@ -713,8 +750,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - Sharding is in-process (`Shards` runs N gateway connections in one event
   loop). Cross-process sharding is now possible with the `os` module but is
   not implemented.
-- Component collectors are here (`awaitMessageComponent`); message and reaction
-  collectors are not.
+- Collectors cover components, messages and reactions; there is no collector
+  for reaction *removal*, and no `awaitReplies` convenience.
 - Reactions take a string (`"👍"`, `"name:id"`) or an `Emoji`, and the route is
   built with the escaped identifier — a unicode emoji reaches Discord as its
   UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so

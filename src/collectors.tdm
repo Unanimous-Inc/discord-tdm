@@ -11,6 +11,7 @@
 import { optional } from "./core.tdm";
 
 export class ComponentCollector {
+  kind: string = "component";
   client: any;
   messageId: string = "";
   channelId: string = "";
@@ -89,4 +90,214 @@ export class ComponentCollector {
       waited += this.interval;
     }
   }
+}
+
+// ---- messages ---------------------------------------------------------------
+// A collector over the messages arriving in a channel.
+//
+//   const next = await channel.awaitMessages({ timeout: 30000 });
+//   const collector = channel.messageCollector({ userId: "42" });
+//
+// Same shape as a component collector: a queue the client fills as frames
+// arrive, and a short poll on `delay` for the wait, because the gateway runs on
+// this event loop and each poll lets the next frame through.
+
+export class MessageCollector {
+  kind: string = "message";
+  client: any;
+  channelId: string = "";
+  userId: string = "";
+  // filter(message) -> boolean, for the conditions the fields do not cover.
+  filter: any = null;
+  interval: number = 5;
+  queue: any[] = [];
+  head: number = 0;
+  stopped: boolean = false;
+
+  constructor(client: any, options: any = null) {
+    this.client = client;
+    if (options === null) { return; }
+    this.channelId = optional(options, "channelId", "");
+    this.userId = optional(options, "userId", "");
+    this.filter = optional(options, "filter", null);
+    this.interval = optional(options, "interval", 5);
+  }
+
+  // Every field that was not given is a wildcard.
+  wants(message: any): boolean {
+    if (this.channelId !== "" && message.channelId !== this.channelId) {
+      return false;
+    }
+    if (this.userId !== "" && message.author.id !== this.userId) { return false; }
+    if (this.filter !== null) { return this.filter(message) === true; }
+    return true;
+  }
+
+  push(message: any): void {
+    if (this.stopped) { return; }
+    if (this.head > 32) {
+      this.queue = this.queue.slice(this.head);
+      this.head = 0;
+    }
+    this.queue.push(message);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.client._dropCollector(this);
+  }
+
+  // The next message nobody has been handed yet, or null once `timeout` ms
+  // have gone by (0 waits for the life of the process).
+  async next(timeout: number = 15000): any {
+    let waited = 0;
+    while (true) {
+      if (this.head < this.queue.length) {
+        const got = this.queue[this.head];
+        this.head++;
+        return got;
+      }
+      if (this.stopped) { return null; }
+      if (timeout > 0 && waited >= timeout) { return null; }
+      await delay(this.interval);
+      waited += this.interval;
+    }
+  }
+
+  // Up to `max` messages, stopping at `timeout`. Collectors are one-shot in
+  // practice: this stops and unregisters when it answers.
+  async take(max: number = 1, timeout: number = 15000): any[] {
+    const out: any[] = [];
+    const started = Date.now();
+    while (out.length < max) {
+      let left = 0;
+      if (timeout > 0) {
+        left = timeout - (Date.now() - started);
+        if (left <= 0) { break; }
+      }
+      const got = await this.next(left);
+      if (got === null) { break; }
+      out.push(got);
+    }
+    this.stop();
+    return out;
+  }
+}
+
+// ---- reactions --------------------------------------------------------------
+// A collector over MESSAGE_REACTION_ADD. Discord sends the reaction without the
+// message, so what arrives is a record - `messageId`, `channelId`, `userId`,
+// `emoji` and the raw payload - not a MessageReaction, which would have to
+// fetch its message. `awaitReactions` returns those records.
+//
+//   const picked = await pollMessage.awaitReactions({ emoji: "👍", timeout: 30000 });
+
+export class ReactionCollector {
+  kind: string = "reaction";
+  client: any;
+  messageId: string = "";
+  channelId: string = "";
+  userId: string = "";
+  // "👍" matches the emoji name; "name:id" matches a custom one.
+  emoji: string = "";
+  filter: any = null;
+  interval: number = 5;
+  queue: any[] = [];
+  head: number = 0;
+  stopped: boolean = false;
+
+  constructor(client: any, options: any = null) {
+    this.client = client;
+    if (options === null) { return; }
+    this.messageId = optional(options, "messageId", "");
+    this.channelId = optional(options, "channelId", "");
+    this.userId = optional(options, "userId", "");
+    this.emoji = optional(options, "emoji", "");
+    this.filter = optional(options, "filter", null);
+    this.interval = optional(options, "interval", 5);
+  }
+
+  wants(entry: any): boolean {
+    if (this.messageId !== "" && entry.messageId !== this.messageId) {
+      return false;
+    }
+    if (this.channelId !== "" && entry.channelId !== this.channelId) {
+      return false;
+    }
+    if (this.userId !== "" && entry.userId !== this.userId) { return false; }
+    if (this.emoji !== "") {
+      const emoji: any = entry.emoji;
+      const name: string = optional(emoji, "name", "");
+      const id: string = optional(emoji, "id", "");
+      if (this.emoji !== name && this.emoji !== (name + ":" + id) &&
+          this.emoji !== id) {
+        return false;
+      }
+    }
+    if (this.filter !== null) { return this.filter(entry) === true; }
+    return true;
+  }
+
+  push(entry: any): void {
+    if (this.stopped) { return; }
+    if (this.head > 32) {
+      this.queue = this.queue.slice(this.head);
+      this.head = 0;
+    }
+    this.queue.push(entry);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.client._dropCollector(this);
+  }
+
+  async next(timeout: number = 15000): any {
+    let waited = 0;
+    while (true) {
+      if (this.head < this.queue.length) {
+        const got = this.queue[this.head];
+        this.head++;
+        return got;
+      }
+      if (this.stopped) { return null; }
+      if (timeout > 0 && waited >= timeout) { return null; }
+      await delay(this.interval);
+      waited += this.interval;
+    }
+  }
+
+  async take(max: number = 1, timeout: number = 15000): any[] {
+    const out: any[] = [];
+    const started = Date.now();
+    while (out.length < max) {
+      let left = 0;
+      if (timeout > 0) {
+        left = timeout - (Date.now() - started);
+        if (left <= 0) { break; }
+      }
+      const got = await this.next(left);
+      if (got === null) { break; }
+      out.push(got);
+    }
+    this.stop();
+    return out;
+  }
+}
+
+// The record a MESSAGE_REACTION_ADD payload becomes.
+export fn reactionEntry(data: any): any {
+  const emoji: any = optional(data, "emoji", {});
+  return {
+    messageId: optional(data, "message_id", ""),
+    channelId: optional(data, "channel_id", ""),
+    guildId: optional(data, "guild_id", ""),
+    userId: optional(data, "user_id", ""),
+    emoji: {
+      id: optional(emoji, "id", ""),
+      name: optional(emoji, "name", ""),
+      animated: optional(emoji, "animated", false) === true,
+    },
+    raw: data,
+  };
 }

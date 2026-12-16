@@ -41,6 +41,30 @@ fn click(name: string, customId: string, userId: string = "1700000000000000001",
   };
 }
 
+// A message frame, as the gateway would deliver it.
+fn incoming(channelId: string, content: string,
+            userId: string = "1600000000000000002"): any {
+  return {
+    id: "13000000000000000" + content.length + content.charCodeAt(0),
+    channel_id: channelId,
+    guild_id: "1500000000000000001",
+    content: content,
+    author: { id: userId, username: "someone" },
+  };
+}
+
+// A reaction frame, as the gateway would deliver it.
+fn reacted(messageId: string, name: string, userId: string = "1700000000000000001",
+           channelId: string = "1400000000000000001"): any {
+  return {
+    user_id: userId,
+    channel_id: channelId,
+    message_id: messageId,
+    guild_id: "1500000000000000001",
+    emoji: { id: "", name: name },
+  };
+}
+
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
   await area("component", async () => {
@@ -224,5 +248,147 @@ export async fn run(): void {
     check(took >= 20, "and it waited for its timeout, not longer: " + String(took) + "ms");
     eq(client.componentCollectors.length, 0,
       "a collector that timed out is removed");
+  });
+
+  await area("message-collector", async () => {
+    const client = wired();
+    const channel: any = client._addChannel({
+      id: "1400000000000000001", type: 0, guild_id: "", name: "general",
+    });
+
+    let seen: number = 0;
+    client.whenMessage(() => { seen++; });
+
+    const collector = channel.messageCollector({ timeout: 2000 });
+    eq(client.messageCollectors.length, 1, "registering a message collector is immediate");
+    client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "first"));
+
+    eq(seen, 1, "a whenMessage handler still sees the message");
+    const got: any = await collector.next(2000);
+    check(got !== null, "the collector sees it too");
+    eq(got.content, "first", "and it is the message that arrived");
+    eq(got.author.username, "someone", "with its author");
+
+    const unread = (c: any): number => c.queue.length - c.head;
+    client._dispatch("MESSAGE_CREATE", incoming("1400000000000000999", "elsewhere"));
+    eq(unread(collector), 0, "a message in another channel is not taken");
+
+    // A collector that names a user takes only that user's messages.
+    const mineOnly = channel.messageCollector({
+      timeout: 2000, userId: "1600000000000000002",
+    });
+    client._dispatch("MESSAGE_CREATE",
+      incoming("1400000000000000001", "stranger", "1600000000000000999"));
+    eq(unread(mineOnly), 0, "a message from another user is not taken");
+    client._dispatch("MESSAGE_CREATE",
+      incoming("1400000000000000001", "mine", "1600000000000000002"));
+    eq(unread(mineOnly), 1, "the message from the named user is taken");
+    mineOnly.stop();
+    collector.stop();
+    eq(client.messageCollectors.length, 0, "stopping unregisters it");
+  });
+
+  await area("message-filter", async () => {
+    const client = wired();
+    const channel: any = client._addChannel({
+      id: "1400000000000000001", type: 0, guild_id: "", name: "general",
+    });
+    const collector = channel.messageCollector({
+      timeout: 2000,
+      filter: (m: any) => m.content.startsWith("!say "),
+    });
+    client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "hello"));
+    client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "!say hi"));
+    const got: any = await collector.next(2000);
+    eq(got.content, "!say hi", "only the message the filter wanted");
+    collector.stop();
+  });
+
+  await area("await-messages", async () => {
+    const client = wired();
+    const channel: any = client._addChannel({
+      id: "1400000000000000001", type: 0, guild_id: "", name: "general",
+    });
+
+    const tasks: any[] = [
+      channel.awaitMessages({ max: 2, timeout: 3000 }),
+      (async () => {
+        await delay(10);
+        client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "one"));
+        client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "two"));
+        client._dispatch("MESSAGE_CREATE", incoming("1400000000000000001", "three"));
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    const collected: any[] = both[0];
+    eq(collected.length, 2, "awaitMessages answers with the number it asked for");
+    eq(collected[0].content, "one", "in the order they arrived");
+    eq(collected[1].content, "two", "and stops at max");
+    eq(client.messageCollectors.length, 0, "the wait unregisters when it answers");
+  });
+
+  await area("await-messages-timeout", async () => {
+    const client = wired();
+    const channel: any = client._addChannel({
+      id: "1400000000000000001", type: 0, guild_id: "", name: "general",
+    });
+    const started = Date.now();
+    const collected: any[] = await channel.awaitMessages({ timeout: 25 });
+    const took = Date.now() - started;
+    eq(collected.length, 0, "nothing arrived, so the answer is empty");
+    check(took >= 20, "it waited for its timeout: " + String(took) + "ms");
+    check(took < 1000, "and not much longer: " + String(took) + "ms");
+    eq(client.messageCollectors.length, 0, "a timed-out wait leaves nothing registered");
+  });
+
+  await area("reaction-collector", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    let raw: any = null;
+    client.on("messageReactionAdd", (data: any) => { raw = data; });
+
+    const collector = msg.reactionCollector({ emoji: "👍", timeout: 2000 });
+    eq(client.reactionCollectors.length, 1, "registering a reaction collector is immediate");
+
+    client._dispatch("MESSAGE_REACTION_ADD", reacted("1300000000000000001", "👎"));
+    eq(collector.queue.length - collector.head, 0, "another emoji is not taken");
+
+    client._dispatch("MESSAGE_REACTION_ADD", reacted("9999999999999", "👍"));
+    eq(collector.queue.length - collector.head, 0,
+      "a reaction on another message is not taken");
+
+    client._dispatch("MESSAGE_REACTION_ADD", reacted("1300000000000000001", "👍"));
+    eq(collector.queue.length - collector.head, 1,
+      "the reaction the collector wanted is taken");
+
+    const got: any = await collector.next(2000);
+    eq(got.emoji.name, "👍", "the entry carries the emoji");
+    eq(got.userId, "1700000000000000001", "the entry names who reacted");
+    eq(got.messageId, "1300000000000000001", "and which message");
+    check(raw !== null, "the raw messageReactionAdd event still goes out");
+    eq(raw.user_id, "1700000000000000001", "with the payload it always had");
+    collector.stop();
+    eq(client.reactionCollectors.length, 0, "stopping unregisters it");
+  });
+
+  await area("await-reactions", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    const tasks: any[] = [
+      msg.awaitReactions({ max: 2, timeout: 3000 }),
+      (async () => {
+        await delay(10);
+        client._dispatch("MESSAGE_REACTION_ADD", reacted("1300000000000000001", "👍"));
+        client._dispatch("MESSAGE_REACTION_ADD",
+          reacted("1300000000000000001", "👍", "1700000000000000002"));
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    const picked: any[] = both[0];
+    eq(picked.length, 2, "awaitReactions collected both");
+    eq(picked[1].userId, "1700000000000000002", "from both users");
+    eq(client.reactionCollectors.length, 0, "and it unregistered itself");
   });
 }

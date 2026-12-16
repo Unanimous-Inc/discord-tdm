@@ -14,7 +14,7 @@ import {
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
-import { ComponentCollector } from "./collectors.tdm";
+import { ComponentCollector, MessageCollector, ReactionCollector, reactionEntry } from "./collectors.tdm";
 
 // SCREAMING_SNAKE gateway event -> camelCase discord.js event. Memoised: the
 // set of gateway events is small and fixed, and every frame goes through here.
@@ -126,6 +126,14 @@ export class Client extends Emitter {
   // collectors that name no message are scanned for every interaction.
   collectorsByMessage: any = {};
   collectorsAnyMessage: any[] = [];
+  // The same shape for messages and reactions: a channel (or message) bucket
+  // for the collectors that name one, and a list for the ones that do not.
+  messageCollectors: any[] = [];
+  messageCollectorsByChannel: any = {};
+  messageCollectorsAnyChannel: any[] = [];
+  reactionCollectors: any[] = [];
+  reactionCollectorsByMessage: any = {};
+  reactionCollectorsAnyMessage: any[] = [];
   modalHandlers: any = {};
   modalPrefixes: any[] = [];
   autocompleteHandlers: any = {};
@@ -555,6 +563,30 @@ export class Client extends Emitter {
   }
 
   _dropCollector(collector: any): void {
+    if (collector.kind === "message") {
+      this.messageCollectors = without(this.messageCollectors, collector);
+      this.messageCollectorsAnyChannel =
+        without(this.messageCollectorsAnyChannel, collector);
+      const channel: string = collector.channelId;
+      if (channel !== "") {
+        const bucket: any[] = optional(this.messageCollectorsByChannel, channel, []);
+        const kept: any[] = without(bucket, collector);
+        this.messageCollectorsByChannel[channel] = kept.length === 0 ? undefined : kept;
+      }
+      return;
+    }
+    if (collector.kind === "reaction") {
+      this.reactionCollectors = without(this.reactionCollectors, collector);
+      this.reactionCollectorsAnyMessage =
+        without(this.reactionCollectorsAnyMessage, collector);
+      const messageId: string = collector.messageId;
+      if (messageId !== "") {
+        const bucket: any[] = optional(this.reactionCollectorsByMessage, messageId, []);
+        const kept: any[] = without(bucket, collector);
+        this.reactionCollectorsByMessage[messageId] = kept.length === 0 ? undefined : kept;
+      }
+      return;
+    }
     const left: any[] = [];
     for (const c of this.componentCollectors) {
       if (c !== collector) { left.push(c); }
@@ -585,6 +617,75 @@ export class Client extends Emitter {
     const got = await collector.next(optional(options, "timeout", 15000));
     this._dropCollector(collector);
     return got;
+  }
+
+  // A collector over the messages arriving in a channel. Registered at once,
+  // like componentCollector, so a caller can dispatch the message and only
+  // then wait for it.
+  messageCollector(options: any = null): any {
+    const collector = new MessageCollector(this, options);
+    this.messageCollectors.push(collector);
+    if (collector.channelId === "") {
+      this.messageCollectorsAnyChannel.push(collector);
+    } else {
+      const bucket = optional(this.messageCollectorsByChannel, collector.channelId, null);
+      if (bucket === null) {
+        this.messageCollectorsByChannel[collector.channelId] = [collector];
+      } else {
+        bucket.push(collector);
+      }
+    }
+    return collector;
+  }
+
+  // A collector over MESSAGE_REACTION_ADD for one message.
+  reactionCollector(options: any = null): any {
+    const collector = new ReactionCollector(this, options);
+    this.reactionCollectors.push(collector);
+    if (collector.messageId === "") {
+      this.reactionCollectorsAnyMessage.push(collector);
+    } else {
+      const bucket = optional(this.reactionCollectorsByMessage, collector.messageId, null);
+      if (bucket === null) {
+        this.reactionCollectorsByMessage[collector.messageId] = [collector];
+      } else {
+        bucket.push(collector);
+      }
+    }
+    return collector;
+  }
+
+  // Feeds a message to the waiting collectors. Handlers have already seen it:
+  // a collector observes a message, it does not consume it.
+  _offerMessageToCollectors(message: any): void {
+    if (this.messageCollectors.length === 0) { return; }
+    const bucket = optional(this.messageCollectorsByChannel, message.channelId, null);
+    if (bucket !== null) {
+      for (const collector of bucket) {
+        if (collector.stopped) { continue; }
+        if (collector.wants(message)) { collector.push(message); }
+      }
+    }
+    for (const collector of this.messageCollectorsAnyChannel) {
+      if (collector.stopped) { continue; }
+      if (collector.wants(message)) { collector.push(message); }
+    }
+  }
+
+  // Feeds a reaction to the waiting collectors.
+  _offerReactionToCollectors(entry: any): void {
+    if (this.reactionCollectors.length === 0) { return; }
+    const bucket = optional(this.reactionCollectorsByMessage, entry.messageId, null);
+    if (bucket !== null) {
+      for (const collector of bucket) {
+        if (collector.stopped) { continue; }
+        if (collector.wants(entry)) { collector.push(entry); }
+      }
+    }
+    for (const collector of this.reactionCollectorsAnyMessage) {
+      if (collector.stopped) { continue; }
+      if (collector.wants(entry)) { collector.push(entry); }
+    }
   }
 
   // Feeds an interaction to the waiting collectors. True when one took it.
@@ -762,6 +863,15 @@ export class Client extends Emitter {
       const message = new Message(this, data);
       this.emit(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
         message);
+      if (event === "messageCreate") { this._offerMessageToCollectors(message); }
+      return;
+    }
+
+    if (event === "messageReactionAdd") {
+      // A collector takes it before the raw event goes out, so a wait sees the
+      // reaction even if a handler throws.
+      this._offerReactionToCollectors(reactionEntry(data));
+      this.emit(Events.MessageReactionAdd, data);
       return;
     }
 
@@ -952,3 +1062,10 @@ export class Discord extends Client {
 }
 
 export class Bot extends Discord {}
+
+// A list without one element, for the collector registries.
+fn without(list: any[], item: any): any[] {
+  const out: any[] = [];
+  for (const entry of list) { if (entry !== item) { out.push(entry); } }
+  return out;
+}
