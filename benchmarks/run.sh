@@ -11,10 +11,13 @@ mode=${1:-quick}
 
 echo "# load before: $(cut -d' ' -f1-3 /proc/loadavg)"
 echo "# cores: $(nproc)nproc, reps per bench: 5 (min and median reported)"
-if [ "$mode" = "interactions" ]; then
-  # one row per process: the runtime does not survive all four in one program
-  for m in parse user member resolve emit dispatch; do
-    flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 300 \"$tandem_bin\" run benchmarks/interactions.tdm -- $m"
+if [ "$mode" = "interactions" ] || [ "$mode" = "hotpath" ]; then
+  # one row per process: the runtime does not survive more than one in a program
+  rows="parse user member resolve emit dispatch"
+  [ "$mode" = "hotpath" ] && rows="dispatch construct resolve-user permissions-get permissions-has"
+  program="benchmarks/$mode.tdm"
+  for m in $rows; do
+    flock -w 600 /tmp/capy-heavy.lock bash -c "timeout 300 \"$tandem_bin\" run $program -- $m"
   done
   echo "# load after: $(cut -d' ' -f1-3 /proc/loadavg)"
   exit 0

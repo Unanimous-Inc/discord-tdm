@@ -5,6 +5,15 @@
 A Discord library for bots written in [Tandem](../tandem), modeled on
 discord.js but with its own vocabulary. Voice is out of scope.
 
+**Memory:** the bot keeps an in-memory cache of every guild, channel, member and
+user it has seen, and *users include every message author* — so a bot in a busy
+hall grows with the number of distinct people it has ever seen. That is
+discord.js's default too, and so is the answer: a cache with no lifetime keeps
+everything, and `bot.sweep({ users: 600000 })` drops a user nobody has seen for
+ten minutes (see [Cache lifetimes](#cache-lifetimes)). Nothing else is unbounded:
+messages are cached per channel only for pages the bot asked for, and a lifetime
+on any of them is the same one-line option.
+
 ## Requirements
 
 - The Tandem compiler: `../tandem/bin/tandem` (build it with `make` there).
@@ -72,6 +81,7 @@ uses:
 ./benchmarks/run.sh collectors   # waiting collectors and interaction dispatch
 ./benchmarks/run.sh dispatch     # the dispatcher on its own
 ./benchmarks/run.sh interactions # one INTERACTION_CREATE, split into its parts
+./benchmarks/run.sh hotpath      # one MESSAGE_CREATE handler, split into its parts
 ```
 
 Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
@@ -348,9 +358,8 @@ ten minutes is dropped: the next payload for that id builds a new object, so
 `===` against a reference you kept is then false while `.equals()` — by id — is
 still true. Carry ids across frames, not user objects.
 
-Every user the client sees goes into that cache, message authors included, so a
-bot in a very large hall should set a `users` lifetime: with none, the cache
-grows with the number of distinct users the bot has ever seen.
+Every user the client sees goes into that cache, message authors included — the
+reason the opening says to set a `users` lifetime on a busy bot.
 
 ### Reading history
 

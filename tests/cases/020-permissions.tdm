@@ -7,7 +7,7 @@ import { PermissionsBitField, PermissionOverwrites, computePermissions }
   from "../../src/permissions.tdm";
 import { Guild, GuildMember } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
-import { BitField, Collection } from "../../src/core.tdm";
+import { BitField, Collection, bitOr, bitAnd, bitRemove, bitHas } from "../../src/core.tdm";
 import { Client } from "../../src/client.tdm";
 
 // A member carries its own client (it resolves its user through the client's
@@ -41,6 +41,72 @@ export async fn run(): void {
     eq(admin.has(PermissionFlagsBits.BanMembers), true, "administrator implies a permission");
     eq(admin.has(PermissionFlagsBits.BanMembers, false), false,
       "administrator implies nothing with checkAdmin false");
+  });
+
+  // The two-operand helpers rewrite each nibble through a table, so the guard is
+  // a reference implementation that walks one bit at a time: every pair of the
+  // low byte has to agree, and so do the 52-bit boundaries where a digit walk
+  // is most likely to drop a carry or leave a high digit behind.
+  await area("bit-helpers", () => {
+    fn refOr(a: number, b: number): number {
+      let out = 0; let bit = 1;
+      while (bit <= a || bit <= b) {
+        if (Math.floor(a / bit) % 2 === 1 || Math.floor(b / bit) % 2 === 1) { out += bit; }
+        bit = bit * 2;
+      }
+      return out;
+    }
+    fn refAnd(a: number, b: number): number {
+      let out = 0; let bit = 1;
+      while (bit <= a && bit <= b) {
+        if (Math.floor(a / bit) % 2 === 1 && Math.floor(b / bit) % 2 === 1) { out += bit; }
+        bit = bit * 2;
+      }
+      return out;
+    }
+    fn refRemove(a: number, b: number): number {
+      let out = a; let bit = 1;
+      while (bit <= b) {
+        if (Math.floor(b / bit) % 2 === 1 && Math.floor(out / bit) % 2 === 1) { out -= bit; }
+        bit = bit * 2;
+      }
+      return out;
+    }
+
+    let mismatches = 0;
+    for (let a = 0; a < 256; a++) {
+      for (let b = 0; b < 256; b++) {
+        if (bitOr(a, b) !== refOr(a, b)) { mismatches++; }
+        if (bitAnd(a, b) !== refAnd(a, b)) { mismatches++; }
+        if (bitRemove(a, b) !== refRemove(a, b)) { mismatches++; }
+      }
+    }
+    eq(mismatches, 0, "or / and / remove agree with bit-by-bit over the low byte");
+
+    // 52 bits is Discord's ceiling, and the ends of it are where a nibble walk
+    // has to clear digits the mask never reaches.
+    const all: number = 4503599627370495;
+    const top: number = 2251799813685248;
+    eq(bitOr(0, top), top, "or with an empty field");
+    eq(bitOr(top, 0), top, "or with an empty mask");
+    eq(bitAnd(all, top), top, "and keeps only the mask's bits");
+    eq(bitAnd(top, all), top, "and does not care which side the mask is on");
+    eq(bitAnd(all, 1), 1, "and against a short mask clears every high digit");
+    eq(bitAnd(1, all), 1, "on either side");
+    eq(bitOr(all, 1), all, "or into a full field changes nothing");
+    eq(bitRemove(all, all), 0, "removing every bit leaves nothing");
+    eq(bitRemove(all, 1), all - 1, "removing one bit clears exactly it");
+    eq(bitRemove(1, all), 0, "removing a wider mask from one bit leaves nothing");
+    eq(bitRemove(top, 0), top, "removing nothing changes nothing");
+    eq(bitOr(top, 1), top + 1, "a low bit lands beside the highest one");
+
+    eq(bitHas(all, 1), true, "has one bit of many");
+    eq(bitHas(0, 1), false, "has one bit of nothing");
+    eq(bitHas(all, top), true, "has the highest bit");
+    eq(bitHas(top - 1, top), false, "does not have it when it is absent");
+    eq(bitHas(bitOr(4, top), bitOr(4, top)), true, "has a two-bit mask it holds");
+    eq(bitHas(4, bitOr(4, top)), false, "does not hold half a two-bit mask");
+    eq(bitHas(4, 0), false, "an empty mask is never present");
   });
 
   await area("resolve", () => {
