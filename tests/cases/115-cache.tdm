@@ -110,6 +110,110 @@ export async fn run(): void {
     eq(g.members.size, 0, "and the members are gone");
   });
 
+  // Two places a lifetime can be written: the client, for every guild at once,
+  // and a single collection for itself. The pass takes the client's number when
+  // there is one and leaves the collection's own setting alone, so the scope a
+  // caller chose survives.
+  await area("lifetime-precedence", async () => {
+    const client = wired();
+    const g = guild(client, "900000000000000001");
+    g.members.set("1174109840999087000", { id: "1174109840999087000" });
+    g.members.set("1174109840999087001", { id: "1174109840999087001" });
+
+    // A guild's own lifetime is swept by a pass that has no client-wide one.
+    // This is the case a bot writes when only one guild is worth expiring.
+    g.members.ttl = 20;
+    eq(client.sweepNow().members, 0, "the first pass stamps the guild's own cache");
+    await delay(30);
+    eq(client.sweepNow().members, 2, "a guild ttl alone still sweeps");
+    eq(g.members.size, 0, "and the members are gone");
+
+    // The client's lifetime wins for the pass, and does not rewrite the
+    // collection: a number the caller set is still there afterwards.
+    const h = guild(client, "900000000000000002");
+    h.members.set("1174109840999087002", { id: "1174109840999087002" });
+    h.members.ttl = 3600000;
+    client.sweep({ members: 20 });
+    eq(client.sweepNow().members, 0, "the first pass stamps under the client's ttl");
+    await delay(30);
+    eq(client.sweepNow().members, 1, "the client's twenty milliseconds swept it");
+    eq(h.members.ttl, 3600000, "and the guild's own hour is still what it set");
+
+    // Turning the client-wide lifetime off hands the decision back.
+    const k = guild(client, "900000000000000003");
+    k.members.set("1174109840999087003", { id: "1174109840999087003" });
+    k.members.ttl = 3600000;
+    client.sweep({ members: 0 });
+    eq(client.sweepNow().members, 0, "with no client lifetime the hour holds");
+    await delay(30);
+    eq(client.sweepNow().members, 0, "and keeps holding");
+
+    // The same rule for a channel's messages.
+    const channel: any = client._addChannel({
+      id: "910000000000000001", type: 0, name: "general", guild_id: "u",
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    channel.messages.set("920000000000000001", { id: "920000000000000001" });
+    channel.messages.ttl = 20;
+    eq(client.sweepNow().messages, 0, "the first pass stamps the channel's cache");
+    await delay(30);
+    eq(client.sweepNow().messages, 1, "a channel ttl alone sweeps its messages");
+  });
+
+  // A member and its guild are the cache's objects, not copies of them: a
+  // handler comparing `member === guild.members.get(id)` or reading
+  // `member.guild` gets the same object the client holds, and an update patches
+  // that object rather than putting a second one in its place.
+  await area("guild-and-member-identity", async () => {
+    const client = wired();
+    const g = guild(client, "900000000000000001");
+    const seen: any[] = [];
+    client.on("guildMemberUpdate", (member: any) => { seen.push(member); });
+
+    client._dispatch("GUILD_MEMBER_ADD", {
+      guild_id: g.id,
+      user: { id: "1174109840999087000", username: "someone" },
+      nick: null, roles: [], joined_at: "2024-01-01T00:00:00Z",
+    });
+    const first: any = g.members.get("1174109840999087000");
+    check(first !== undefined, "the join is cached");
+    check(first.guild === g, "its guild is the cached guild, not a fresh one");
+    check(client.guilds.get(g.id) === g, "and the same object the client holds");
+
+    // An update arrives: the handler gets the object the cache holds, patched.
+    client._dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: g.id,
+      user: { id: "1174109840999087000", username: "someone" },
+      nick: "new name", roles: ["930000000000000001"],
+      joined_at: "2024-01-01T00:00:00Z",
+    });
+    eq(seen.length, 1, "the update reaches its handler");
+    check(seen[0] === first, "with the same member object, not a second one");
+    check(g.members.get("1174109840999087000") === first, "and the cache agrees");
+    eq(first.nickname, "new name", "the winner of the race is in the object");
+    eq(first.roles.size, 1, "the roles are the new ones");
+
+    // An update for a member the cache never saw still builds one.
+    client._dispatch("GUILD_MEMBER_UPDATE", {
+      guild_id: g.id,
+      user: { id: "1174109840999087001", username: "other" }, nick: "hi",
+      roles: [], joined_at: "2024-01-01T00:00:00Z",
+    });
+    eq(seen.length, 2, "the second update is delivered too");
+    check(seen[1] !== first, "as a different member");
+    check(g.members.get("1174109840999087001") === seen[1], "which the cache now holds");
+
+    // Identity lasts as long as the cache does: sweep the guild and the next
+    // payload builds a new one, because the old one is gone.
+    client.sweep({ guilds: 20 });
+    eq(client.sweepNow().guilds, 0, "the first pass stamps the guild");
+    await delay(30);
+    eq(client.sweepNow().guilds, 1, "the guild's lifetime is up");
+    check(client.guilds.get(g.id) === undefined, "and the client no longer holds it");
+    check(first.guild === undefined, "so the member's guild getter follows the cache");
+  });
+
   await area("sweep-forever", async () => {
     const client = wired();
     client.sweep({ users: 10 });

@@ -489,22 +489,21 @@ export class Client extends Emitter {
   }
 
   // One pass now. Members and messages live in per-guild and per-channel
-  // collections, so their lifetimes are applied as the pass walks them.
+  // collections, so their lifetimes are applied as the pass walks them: the
+  // client-wide number is handed to the sweep rather than written onto the
+  // collection, so it wins for the pass without erasing a guild's own ttl.
   sweepNow(): any {
     const memberTTL: number = optional(this.cacheTTLs, "members", 0);
     const messageTTL: number = optional(this.cacheTTLs, "messages", 0);
+    const now: number = Date.now();
     let members: number = 0;
     for (const guild of this.guilds.values()) {
-      if (memberTTL > 0) {
-        guild.members.ttl = memberTTL;
-        members += guild.members.sweep();
-      }
+      members += guild.members.sweep(now, memberTTL);
     }
     let messages: number = 0;
     for (const channel of this.channels.values()) {
-      if (messageTTL > 0 && channel.messages !== undefined) {
-        channel.messages.ttl = messageTTL;
-        messages += channel.messages.sweep();
+      if (channel.messages !== undefined) {
+        messages += channel.messages.sweep(now, messageTTL);
       }
     }
     return {
@@ -781,8 +780,17 @@ export class Client extends Emitter {
     }
 
     if (event === "guildMemberAdd" || event === "guildMemberUpdate") {
-      const member = new GuildMember(this, data.guild_id, data);
       const guild: any = this.guilds.get(data.guild_id);
+      const known: any = guild === undefined ? undefined : guild.members.get(data.user.id);
+      // An update patches the member the cache already holds, so a handler that
+      // kept the object from the join event sees the new nickname rather than a
+      // second member, and `member === guild.members.get(id)` stays true.
+      if (event === "guildMemberUpdate" && known !== undefined) {
+        known._patch(data);
+        this.emit(Events.GuildMemberUpdate, known);
+        return;
+      }
+      const member = new GuildMember(this, data.guild_id, data);
       if (guild !== undefined) { guild.members.set(member.id, member); }
       this.emit(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
         member);

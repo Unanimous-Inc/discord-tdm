@@ -74,7 +74,7 @@ moved five more rows from "no" to "part".
 | A26 | `userCommand` / `messageCommand` | no | yes | yes | implemented, undocumented |
 | A27 | `.localize(locale, name, description)` / `.argLocalize(...)` | yes | yes | yes | command and argument localizations in the registration payload |
 | A28 | every builder field reaches `toJSON()` | yes | yes | yes | the payload-filter guard: set each field, assert the payload carries it |
-| A29 | one `User` object per id while cached (`message.author === message.member.user`) | yes | yes | yes | identity across a message, a member event and an interaction; the sweep breaking it is pinned too |
+| A29 | one `User` object per id while cached (`message.author === message.member.user`) | yes | yes | yes | identity across a message, a member event and an interaction, a member patched in place by its update event, and the sweep breaking both |
 
 ## B. Reading arguments inside a handler
 
@@ -201,7 +201,7 @@ nothing today.
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | yes | bits, listeners, snowflake round-trip |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
-| G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | lifetimes, last-write timing, nested member and message caches, the loop |
+| G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | the loop, last-write timing, nested member and message caches, a client-wide lifetime against a collection's own (which wins, and what it leaves behind), and the guild identity a member follows |
 | G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
 | G19 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
 | G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |

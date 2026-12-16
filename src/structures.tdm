@@ -330,6 +330,32 @@ export class GuildMember {
     this.flags = optional(data, "flags", 0);
   }
 
+  // The same rule as every other `_patch`: only the fields the payload
+  // carries, so a GUILD_MEMBER_UPDATE that omits `roles` does not empty them.
+  // The object is patched rather than replaced, because a handler holding a
+  // member across two events is holding the same member in discord.js.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "user")) { this.user = this.client._resolveUser(data.user); }
+    if (present(data, "nick")) { this.nickname = data.nick; }
+    if (present(data, "roles")) {
+      this.roles = new Collection();
+      for (const id of data.roles) { this.roles.set(id, id); }
+    }
+    if (present(data, "joined_at")) {
+      this.joinedTimestamp = parseTimestamp(data.joined_at);
+    }
+    if (present(data, "premium_since")) {
+      this.premiumSinceTimestamp = parseTimestamp(data.premium_since);
+    }
+    if (present(data, "communication_disabled_until")) {
+      this.communicationDisabledUntilTimestamp =
+        parseTimestamp(data.communication_disabled_until);
+    }
+    if (present(data, "avatar")) { this.avatar = data.avatar; }
+    if (present(data, "flags")) { this.flags = data.flags; }
+  }
+
   get id(): string { return this.user.id; }
   get guild(): any { return this.client.guilds.get(this.guildId); }
   get displayName(): string {

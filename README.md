@@ -339,11 +339,20 @@ An entry is timed from its **last write**, not its first, so re-caching a member
 on every event keeps that member alive. Entries that predate the lifetime being
 set are stamped by the first sweep rather than dropped by it.
 
-A lifetime is written in two places: `bot.sweep()` keeps it in the client and
-`Client.sweepNow()` copies it onto each guild's member cache and each channel's
-message cache as it walks them. Today `sweep()` is the only writer, and the copy
-on the collection is what `Collection.sweep` reads, so if anything else ever
-sets a collection's `ttl` directly the last writer wins.
+A lifetime can be written in two places, and they mean different scopes.
+`bot.sweep({ members: … })` is the client's number: it applies to every guild for
+that pass and is handed to the sweep rather than written onto each cache, so it
+never erases a number set on one. A collection's own `ttl` is the narrow one:
+
+```tandem
+guild.members.ttl = 900000;      // this guild only, left alone by the client
+channel.messages.ttl = 300000;   // this channel only
+```
+
+The client's number wins while it is set. Setting it back to 0
+(`bot.sweep({ members: 0 })`) hands the decision to the collections again, so a
+guild can be cached tighter than the rest without losing that when the client
+passes over it.
 
 ### One object per user
 
@@ -368,6 +377,14 @@ still true. Carry ids across frames, not user objects.
 
 Every user the client sees goes into that cache, message authors included — the
 reason the opening says to set a `users` lifetime on a busy bot.
+
+Members and guilds follow the same rule, one level out. A `GUILD_MEMBER_UPDATE`
+patches the member already in `guild.members` instead of building a second one,
+so a handler that kept the object from the join event still sees the new
+nickname on it, and `member === guild.members.get(member.id)` stays true across
+events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
+cached guild, and answers `undefined` once that guild has been swept rather than
+handing back a stale one.
 
 ### Reading history
 
