@@ -30,6 +30,21 @@ fn ready(session: string, seq: number): string {
   });
 }
 
+fn messageFrame(id: string, content: string): string {
+  return JSON.stringify({
+    op: 0, t: "MESSAGE_CREATE", s: Number(id),
+    d: {
+      id: id, channel_id: "3", guild_id: "4",
+      author: { id: "5", username: "someone", discriminator: "0", avatar: null },
+      member: { user: { id: "5", username: "someone" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      content: content, timestamp: "2024-01-01T12:00:00+00:00",
+      mentions: [], mention_roles: [], attachments: [], embeds: [], reactions: [],
+      pinned: false, type: 0, flags: 0, components: [],
+    },
+  });
+}
+
 export async fn run(): void {
   // Logging in: the one place a bot author's first mistake shows up, and the
   // token is checked over REST before the gateway is opened, because a wrong
@@ -206,6 +221,48 @@ export async fn run(): void {
     eq(rest.last.url, "https://discord.com/api/v10/applications/2/commands",
       "to the application command route");
     eq(rest.body()[0].name, "ping", "the command body comes from the registry");
+  });
+
+  // A handler that throws is a failed command, not a dead bot. The two outcomes
+  // a person can tell apart are "the command failed" and "the bot went down",
+  // and only the first is ever acceptable: the exception must not leave the
+  // dispatch, the shard must keep reading, and the bot must say what happened.
+  await area("handler-throws", async () => {
+    const socket = new FakeSocket([
+      hello(60000),
+      ready("sess-throw", 1),
+      messageFrame("100", "boom"),
+      messageFrame("101", "after"),
+    ]);
+    const bot: any = new Client(0);
+    bot.shards.count = 1;
+    bot.gatewaySocket = socket;
+
+    const seen: string[] = [];
+    const failures: any[] = [];
+    bot.on("error", (error: any, phase: any) => {
+      failures.push({ error: error, phase: phase });
+    });
+    bot.whenMessage((message: any) => {
+      if (message.content === "boom") { throw "handler exploded"; }
+      seen.push(message.content);
+    });
+
+    const tasks: any[] = [
+      bot.shards.spawn(),
+      (async () => {
+        await delay(80);
+        bot.destroy();
+      })(),
+    ];
+    await Promise.all(tasks);
+
+    eq(failures.length, 1, "the throw was reported once" +
+      (failures.length === 1 ? "" : ": " + String(failures.length)));
+    eq(failures[0].error, "handler exploded", "with what was thrown");
+    eq(failures[0].phase, "messageCreate", "and which event it came from");
+    eq(seen.length, 1, "the next frame was still read");
+    eq(seen[0], "after", "and routed to its handler");
   });
 }
 
