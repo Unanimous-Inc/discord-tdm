@@ -227,10 +227,14 @@ export class Collection {
   }
 
   // Drops every entry last written more than ttl ms ago, in one pass, and
-  // returns how many went. A cache with ttl 0 keeps everything.
-  sweep(now: number = Date.now()): number {
-    if (this.ttl === 0) { return 0; }
-    const cutoff = now - this.ttl;
+  // returns how many went. A cache with ttl 0 keeps everything. A non-zero
+  // `ttl` argument is used instead of the collection's own: that is how a
+  // client-wide lifetime reaches a guild's member cache without rewriting the
+  // setting on it, so a caller who set one guild tighter keeps that number.
+  sweep(now: number = Date.now(), ttl: number = 0): number {
+    const life: number = ttl > 0 ? ttl : this.ttl;
+    if (life === 0) { return 0; }
+    const cutoff = now - life;
     let removed = 0;
     for (let i = 0; i < this.order.length; i++) {
       if (this.alive[i] !== true) { continue; }
