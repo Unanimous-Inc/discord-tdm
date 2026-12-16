@@ -214,6 +214,55 @@ export async fn run(): void {
     eq(mine.commands.handle(ctx), false, "handle reports a command it does not know");
   });
 
+  // The catch-all. `bot.whenInteraction` is what a bot reaches for when it wants
+  // to log or measure every interaction, including the ones nothing else is
+  // registered for, so it has to see them all and see the same object the
+  // handler does.
+  await area("when-interaction", () => {
+    const bot: any = new Client(0);
+    let seen: any[] = [];
+    bot.whenInteraction((interaction: any) => { seen.push(interaction); });
+    bot.slash(slash("ping", "pong").handles((ctx: any) => { seen.push(ctx); }));
+
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t1", type: 2,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { id: "5", name: "ping", type: 1, options: [] },
+    });
+    eq(seen.length, 2, "the catch-all and the command handler both ran");
+    check(seen[0] === seen[1],
+      "and the catch-all saw the same object the handler was given");
+    eq(seen[0].commandName, "ping", "the catch-all can read the command it was not routed");
+
+    // Nothing is registered for this one: no handler, still seen.
+    seen = [];
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "6", application_id: "2", token: "t2", type: 2,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { id: "5", name: "nobody-handles-this", type: 1, options: [] },
+    });
+    eq(seen.length, 1, "an unrouted interaction still reaches the catch-all");
+
+    // A click with no collector and no whenComponent handler: same.
+    seen = [];
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "7", application_id: "2", token: "t3", type: 3,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      message: { id: "8", channel_id: "3" },
+      data: { custom_id: "nobody:listens", component_type: 2 },
+    });
+    eq(seen.length, 1, "and so does a click nobody collects");
+
+    // A modal submit, which the registry routes by custom_id prefix.
+    seen = [];
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "9", application_id: "2", token: "t4", type: 5,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { custom_id: "nobody:modal", components: [] },
+    });
+    eq(seen.length, 1, "and a modal submit");
+  });
+
   await area("created-time", () => {
     const ctx: any = command("echo", []);
     eq(ctx.createdTimestamp, 1700000000000, "the timestamp comes from the id");

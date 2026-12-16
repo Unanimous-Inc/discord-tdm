@@ -25,7 +25,10 @@ so the structures they name were unreachable. When a row changes, change the tes
 with it.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the integration wave: 126 full, 5 partial, 0 not at all.
+after the corner wave: 130 full, 1 partial, 0 not at all. The one partial is
+`ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
+running the suite again, so the row says so instead of claiming a test it does
+not have.
 
 A row is only worth its `yes` if a test names the behaviour, so the audit went
 the other way round from the earlier waves: every row marked `no` or `part` was
@@ -115,7 +118,7 @@ moved five more rows from "no" to "part".
 | C15 | `bot.when(event, handler)` | yes | yes | yes | a handler registered by event name fires once through dispatch |
 | C16 | `bot.whenReady` / `ready` | yes | yes | yes | fires once, and only when every declared shard is up |
 | C17 | `bot.whenMessage` | yes | yes | yes | a dispatched message reaches the handler once |
-| C18 | `bot.whenInteraction` | yes | yes | part | commands, components and modals are routed by `_dispatch`; the generic registration shares the emitter path |
+| C18 | `bot.whenInteraction` | yes | yes | yes | a command, a click nobody collects, a modal and an unknown command name all reach it, and it receives the same object the router hands the handler |
 | C19 | `bot.whenJoin` / `whenLeave` | yes | yes | yes | join hands a `GuildMember`; leave hands a partial one, not the raw payload |
 | C20 | `bot.hears(trigger, handler)` | yes | yes | yes | answers the trigger once and ignores the rest |
 | C21 | `bot.hearsWith(trigger, handler)` | yes | yes | yes | the remainder arrives trimmed |
@@ -169,12 +172,12 @@ moved five more rows from "no" to "part".
 | F9 | `.split(4)` | yes | yes | yes | |
 | F10 | `whenShardReady` / `whenShardDown` | yes | yes | yes | both fired by a live gateway coming up and closing |
 | F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | yes | count, get, every, ids, toString |
-| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | `close`/`stop` asserted; `restart` only through the gateway reconnect |
+| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | yes | coroutine shards: `start`, `close`, `reconnect`; process shards: `stop`/`restart`/`restartAll` reach the right process and leave the supervisor flags as they should, but the SIGTERM itself has no child to reach because the suite never forks |
 | F13 | `bot.shardOf(guildId)` | yes | yes | yes | the id shifts and mods by the shard count |
 | F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
 | F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | |
 | F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; the library does not retry |
-| F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager and `ShardProcess` shape; no shard process is spawned |
+| F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 
 ## G. Structures the layout table claims
 
@@ -189,8 +192,8 @@ nothing today.
 | G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans, audit logs, rules, welcome screen, widget, templates |
 | G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | yes | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM, threads (create, join, archive, members) |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | yes | each by type, with its own fields |
-| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read from the payload, never uploaded |
-| G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only its `guildId` |
+| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | yes | edit, reply, react, pin, unpin, delete; every attachment field including the legacy `name` key and `spoiler`; an upload goes multipart with the payload in its own part, an empty file list stays JSON |
+| G8 | `Emoji` / `Sticker` | yes | yes | yes | `Emoji` names, tags and both urls; `Sticker` fields, its url, the type a message sticker implies when the payload omits one, and `sticker_ids` on send |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | yes | invite url/expiry, webhook url and `WebhookClient`, `Presence` with its `Activity` list |
 | G10 | `ApplicationCommand` | yes | yes | yes | `fetchCommands`/`fetchGuildCommands` read the registry back as structures |
 | G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | yes | all four, `StageInstance` including its `send_start_notification` mapping |
@@ -202,8 +205,8 @@ nothing today.
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
 | G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | the loop, last-write timing, nested member and message caches, a client-wide lifetime against a collection's own (which wins, and what it leaves behind), and the guild identity a member follows |
-| G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
-| G19 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
+| G20 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
+| G21 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
 | G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
 | G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
 | G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |

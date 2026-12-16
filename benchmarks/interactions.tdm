@@ -11,11 +11,12 @@
 // The frame is parsed once and kept, so `resolve` and `dispatch` are not paying
 // for JSON each time; `parse` is the row that shows what JSON costs.
 //
-// The parse loop is bounded at 500 iterations a round (2,500 a run): this
-// runtime segfaults (exit 139, no message) somewhere between 5,000 and 10,000
-// JSON.parse calls of this 757-byte frame, and the threshold moves with the
-// heap. The repro is benchmarks/repro-json-parse-crash.tdm - run it, do not
-// fold it into a benchmark.
+// The parse loop is bounded at 500 iterations a round (2,500 a run), where it
+// used to be five to ten thousand: this program ended with exit 139 and no
+// message past that, from a collector fault that read an object map's key table
+// as a coroutine (fixed in tandem at b8ba9df, and the frame still crashes it).
+// The bound stays where it is so these numbers stay comparable. The repro is
+// benchmarks/repro-json-parse-crash.tdm - run it, do not fold it in.
 import { Client } from "../src/client.tdm";
 import { resolveInteraction } from "../src/interactions.tdm";
 import { FakeRest } from "../tests/support/fakes.tdm";
@@ -57,9 +58,9 @@ fn line(name: string, iters: number, samples: number[]): void {
 process.stdout.write("# load before: " + fs.readFile("/proc/loadavg").trim() + "\n");
 
 // One row per process, chosen by argv[0]. A single program that ran all four
-// segfaults (exit 139, no message) partway through, the same failure the
-// library benchmark has: the runtime does not survive this much allocation in
-// one process. `./benchmarks/run.sh interactions` runs each mode in its own.
+// used to end with exit 139 and no message partway through - the collector
+// fault described above - so `./benchmarks/run.sh interactions` runs each mode
+// in its own, which also keeps each number a measurement of its own row.
 const mode: string = argv.length > 0 ? argv[0] : "dispatch";
 const text: string = frame();
 const parsed: any = JSON.parse(text);
@@ -77,8 +78,8 @@ if (mode === "parse") {
   }
   line("interaction-parse", iters, samples);
 } else if (mode === "resolve") {
-  // 2,000 a round, not 5,000: five rounds of 5,000 structures segfaults this
-  // runtime (exit 139, no message) on this payload.
+  // 2,000 a round, not 5,000: five rounds of 5,000 structures used to end this
+  // program with exit 139 on this payload, before the fix at b8ba9df.
   const iters: number = 2000;
   const samples: number[] = [];
   for (let r = 0; r < reps; r++) {

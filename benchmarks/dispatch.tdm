@@ -1,4 +1,4 @@
-// The dispatcher alone, in a program small enough that the runtime survives it.
+// The dispatcher alone: no handlers doing work, just the per-frame path.
 //
 //   ../tandem/bin/tandem run benchmarks/dispatch.tdm
 //

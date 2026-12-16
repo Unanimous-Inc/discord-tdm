@@ -4,11 +4,12 @@
 //
 // Every line is `bench,<name>,iters=<n>,min_us=<n.n>,median_us=<n.n>,ops_per_sec=<n>`.
 //
-// The two JSON.parse benches run 500 parses a round, not more: this program
-// segfaults (exit 139, no message) somewhere around five thousand parses of the
-// 4 KB frame, and the same loop in a small program survives six thousand. That
-// is a Tandem runtime report, not a library one - see the PR body - so the
-// benchmark keeps well below it until it is understood.
+// The two JSON.parse benches run 500 parses a round, well below the five
+// thousand that used to end this program with exit 139 and no message. That
+// crash was not a library cost and not an allocation limit: the collector read
+// an object map's key table as a coroutine and scanned it as a stack. It is
+// fixed in tandem at b8ba9df, and the per-round count stays where it was so the
+// published numbers remain comparable with the ones already in the README.
 // min_us is the best of `reps` rounds, median_us the middle one: a shared box
 // only ever makes a round slower, so the minimum is the closest thing to a
 // measurement and the median says how noisy the box was.
@@ -181,11 +182,11 @@ export fn main(): void {
   });
 
   // The dispatcher is NOT measured here. A loop of _dispatch calls that builds
-  // thousands of Message structures segfaults this runtime (exit 139, no
-  // message) after a few thousand iterations, whether or not the parsed frame
-  // is kept, so a line for it would make the whole benchmark unreliable. The
-  // crash is reported to the tandem crew with the payload; benchmarks/dispatch.tdm
-  // is the small program that reproduces it.
+  // thousands of Message structures is a different measurement from the ones
+  // this file makes, and it belongs in its own program: benchmarks/dispatch.tdm.
+  // It used to crash this runtime outright (exit 139, no message) after a few
+  // thousand iterations - the collector fault that b8ba9df fixed - which is why
+  // the two were separated in the first place.
 
   // Allocating an empty collection: every member, channel and guild holds at
   // least one, so its cost is paid per structure built.

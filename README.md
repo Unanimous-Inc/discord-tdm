@@ -88,10 +88,13 @@ Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
 five rounds is the number to read, and a row that moved by less than the load
 difference between two runs is not a result.
 
-`interactions` runs one row per process on purpose: this runtime segfaults
-(exit 139, no message) after a few thousand `JSON.parse` calls or structure
-constructions in one program, and `benchmarks/repro-json-parse-crash.tdm` is the
-twenty-line program that shows it with no library involved.
+`interactions` runs one row per process on purpose: a program that ran all four
+used to end with exit 139 and no message past a few thousand `JSON.parse` calls
+or structure constructions. That was a Tandem collector fault — it read an object
+map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
+`b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the twenty-line program
+that showed it with no library involved, and its header says what it really was
+rather than the cumulative-allocation reading it was first reported as.
 
 ## The syntax
 
@@ -385,6 +388,38 @@ nickname on it, and `member === guild.members.get(member.id)` stays true across
 events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
+
+### What a message carries
+
+A message's attachments, stickers and reactions are plain arrays, read in the
+order Discord sent them:
+
+```tandem
+bot.whenMessage((message: any) => {
+  for (const file of message.attachments) {
+    console.log(file.name, file.contentType, file.size, file.url);
+  }
+  if (message.stickers.length > 0) { console.log(message.stickers[0].name); }
+  for (const reaction of message.reactions) {
+    console.log(reaction.emoji.identifier, reaction.count, reaction.me);
+  }
+});
+```
+
+An attachment's `name` is its filename — Discord calls the field `filename`
+there, and older payloads call it `name`, so both are read — `spoiler` is true
+when the filename starts with `SPOILER_`, and `height`/`width` are `null` rather
+than 0 for a file with no dimensions. A sticker in a message carries no `type`, so it reads
+as a standard sticker (1) unless it names a guild.
+
+Sending a file is `files:` on the options, and it goes as multipart with the
+payload in its own part:
+
+```tandem
+await channel.send({ content: "the log", files: [{ name: "log.txt", data: text }] });
+```
+
+An empty `files` list is a plain JSON request, not an empty multipart one.
 
 ### Reading history
 

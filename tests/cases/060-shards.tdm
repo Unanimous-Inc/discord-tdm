@@ -205,4 +205,35 @@ export async fn run(): void {
     eq(manager.ids, [1], "ids after a push");
     eq(manager.get(1).id, 1, "get after a push");
   });
+
+  // Restart and stop, as far as they can be seen without a child: the suite
+  // never forks (a Tandem child inside `tandem run` is this binary running the
+  // suite again), so the signal itself has no process to reach and the
+  // supervisor's own flags are all that can be asserted here.
+  await area("process-stop-and-restart", () => {
+    const manager: any = new ShardingManager(fakeBot, 2);
+    const zero: any = new ShardProcess(manager, 0);
+    const one: any = new ShardProcess(manager, 1);
+    manager.shards.push(zero);
+    manager.shards.push(one);
+    manager.running = true;
+
+    // A process with no pid has nothing to signal, and saying so is the whole
+    // of `stop()` for it.
+    one.stop();
+    eq(one.pid, 0, "stop on an unspawned process leaves it unspawned");
+    one.restart();
+    eq(one.status, "idle", "and restart is that same signal");
+
+    manager.restart(1);
+    check(manager.get(1) === one, "restart by id reaches that process");
+    manager.restart(99);
+    check(manager.get(99) === undefined, "an id nobody has is a no-op");
+    manager.restartAll();
+    eq(manager.shards.length, 2, "restartAll keeps the list");
+
+    manager.stop();
+    eq(manager.running, false, "stop ends the supervisor loop");
+    eq(manager.ids, [0, 1], "and keeps every process in the list, stopped or not");
+  });
 }

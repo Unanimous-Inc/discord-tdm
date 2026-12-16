@@ -11,10 +11,12 @@
 //   permissions-get    `member.permissions` - a getter, so this is per access
 //   permissions-has    one `has()` on the field that getter just built
 //
-// One row per process, chosen by argv[0]. Running two rows in one process
-// segfaults (exit 139, no message) after the first: the same cumulative
-// allocation limit the other benchmark files document. `run.sh hotpath` runs
-// each mode on its own.
+// One row per process, chosen by argv[0], and `run.sh hotpath` runs each mode on
+// its own. That split was written around a runtime crash - running two rows in
+// one process ended the program with exit 139 and no message - which turned out
+// to be the collector mistyping an object map's key table, fixed in tandem at
+// b8ba9df. The split is kept because it is what makes each row's number a
+// measurement of that row alone, not because the runtime still needs it.
 import { Client } from "../src/client.tdm";
 import { Guild, GuildMember, Message } from "../src/structures.tdm";
 import { PermissionFlagsBits } from "../src/constants.tdm";
