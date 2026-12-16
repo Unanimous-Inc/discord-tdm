@@ -37,6 +37,20 @@ for f in "${files[@]}"; do
     fi
 done
 
+# The commands index is generated, and a generator that no longer reproduces the
+# file it wrote is how a new command file goes unregistered without anyone
+# noticing. It is one shell script and one diff.
+gen=$(mktemp)
+if bash tools/commands-index.sh tests/fixtures/commands "$gen" ../../../src/index.tdm \
+     >/dev/null 2>&1 && diff -q tests/fixtures/commands/all.tdm "$gen" >/dev/null; then
+    echo "run.sh: tools/commands-index.sh reproduces its fixture"
+else
+    echo "FAILED  tools/commands-index.sh no longer reproduces tests/fixtures/commands/all.tdm"
+    diff -u tests/fixtures/commands/all.tdm "$gen" || true
+    failed=$((failed + 1))
+fi
+rm -f "$gen"
+
 echo
 if [ "$failed" -gt 0 ]; then
     echo "run.sh: $failed of ${#files[@]} case files failed"

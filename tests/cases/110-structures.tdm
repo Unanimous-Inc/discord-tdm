@@ -8,7 +8,7 @@ import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
-  ForumChannel, CategoryChannel, VoiceChannel, StageChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, StageInstance,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
@@ -411,6 +411,97 @@ export async fn run(): void {
     check(stage instanceof StageChannel, "a type 13 channel is a stage");
     check(stage instanceof VoiceChannel, "and voice based too");
     eq(stage.topic, "Ask anything", "a stage carries the topic from its payload");
+  });
+
+  // Threads end to end: the metadata Discord sends, the calls that change it,
+  // and the two routes that are easy to confuse (create vs the active list).
+  await area("threads", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+
+    const thread: any = client._addChannel(channelData("910000000000000031", {
+      type: 11, name: "bug report", parent_id: "910000000000000001",
+      owner_id: "1174109840999087000", message_count: 12, member_count: 3,
+      thread_metadata: { archived: false, locked: false,
+        auto_archive_duration: 1440, create_timestamp: "2024-01-01T00:00:00Z" },
+    }));
+    check(thread instanceof ThreadChannel, "a type 11 channel is a thread");
+    eq(thread.isThread(), true, "and knows it is one");
+    eq(thread.toString(), "<#910000000000000031>", "a thread stringifies as a mention");
+    eq(thread.parentId, "910000000000000001", "the parent");
+    eq(thread.ownerId, "1174109840999087000", "the owner");
+    eq(thread.messageCount, 12, "message_count");
+    eq(thread.memberCount, 3, "member_count");
+    eq(thread.archived, false, "archived");
+    eq(thread.locked, false, "locked");
+    eq(thread.autoArchiveDuration, 1440, "auto_archive_duration");
+    eq(thread.threadMetadata.create_timestamp, "2024-01-01T00:00:00Z",
+      "the metadata is kept raw as well");
+
+    // A thread update carries a metadata object that need not repeat every
+    // field; a missing one used to be an undefined into a typed field, which
+    // the runtime answers by ending the process.
+    const partial: any = client._addChannel(channelData("910000000000000032", {
+      type: 12, name: "old thread", thread_metadata: { archived: true },
+    }));
+    eq(partial.archived, true, "a partial metadata still reads what it has");
+    eq(partial.locked, false, "and defaults the rest");
+    eq(partial.autoArchiveDuration, 0, "including the archive duration");
+
+    answered(fake, channelData("910000000000000033", { type: 11, name: "from create" }));
+    const created: any = client._addChannel(channelData("910000000000000001")).createThread({
+      name: "from create", auto_archive_duration: 60, type: 11,
+    });
+    eq(fake.last.method, "POST", "createThread is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/channels/910000000000000001/threads",
+      "to the channel's thread route");
+    eq(fake.body(), { name: "from create", auto_archive_duration: 60, type: 11 },
+      "with the options as the body");
+    check(created instanceof ThreadChannel, "and the answer is a ThreadChannel");
+    eq(client.channels.get("910000000000000033") === created, true,
+      "which is cached");
+
+    answered(fake, channelData("910000000000000031", { type: 11, name: "bug report" }));
+    thread.setArchived(true);
+    eq(fake.last.method, "PATCH", "setArchived is a PATCH");
+    eq(fake.body(), { archived: true }, "with the flag");
+    eq(thread.archived, true, "and updates the cached thread");
+
+    answered(fake, channelData("910000000000000031", { type: 11, name: "bug report" }));
+    thread.setLocked(true);
+    eq(fake.body(), { locked: true }, "setLocked sends its flag");
+    eq(thread.locked, true, "and updates the cached thread");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    thread.join();
+    eq(fake.last.method, "PUT", "join is a PUT");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000031/thread-members/@me",
+      "of the current user");
+    fake.reset();
+    thread.leave();
+    eq(fake.last.method, "DELETE", "leave is a DELETE");
+    fake.reset();
+    fake.answer(200, "[]");
+    thread.fetchMembers();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000031/thread-members",
+      "fetchMembers lists the members");
+
+    // The active list has its own route; the create route answers a GET with
+    // a 404, which is how this went unnoticed.
+    const forum: any = client._addChannel(channelData("910000000000000034", {
+      type: 15, name: "help",
+    }));
+    fake.reset();
+    fake.answer(200, JSON.stringify({ threads: [], members: [] }));
+    forum.fetchActiveThreads();
+    eq(fake.last.method, "GET", "fetchActiveThreads is a GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000034/threads/active",
+      "of the active route, not the create route");
   });
 
   await area("presence-stage", () => {
