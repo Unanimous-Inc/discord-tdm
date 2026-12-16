@@ -516,6 +516,28 @@ export async fn run(): void {
       "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000004",
       "one message goes to the message route");
 
+    // The bulk endpoint takes two to a hundred ids. Both ends are refused
+    // here with a message that says what to do, rather than becoming a 400 the
+    // caller has to guess at, and neither sends a request.
+    fake.reset();
+    let empty: boolean = false;
+    try {
+      channel.bulkDelete([]);
+    } catch (e) {
+      empty = true;
+    }
+    eq(empty, true, "deleting nothing is refused");
+    let tooMany: boolean = false;
+    const many: string[] = [];
+    for (let i = 0; i < 101; i++) { many.push("9200000000000000" + String(i)); }
+    try {
+      channel.bulkDelete(many);
+    } catch (e) {
+      tooMany = true;
+    }
+    eq(tooMany, true, "a hundred and one ids are refused, not truncated");
+    eq(fake.count, 0, "and neither attempt reaches Discord");
+
     answered(fake, {});
     channel.typing();
     check(fake.last.url.endsWith("/typing"), "typing goes to the typing route");

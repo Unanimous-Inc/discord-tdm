@@ -404,6 +404,47 @@ export async fn run(): void {
     eq(rest.count, 0, "another command's typing is somebody else's handler");
   });
 
+  // More than a hundred in one purge is two requests, because Discord refuses
+  // the one request: the caller batches, and the answer counts what it deleted.
+  await area("purge-batches", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    const page = (from: number, count: number): string => {
+      const out: any[] = [];
+      for (let i = 0; i < count; i++) {
+        out.push({ id: "92000000100000" + String(1000 + from + i),
+          channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
+          content: "spam", timestamp: "2024-01-01T12:00:00+00:00", type: 0,
+          embeds: [], attachments: [], mentions: [], components: [],
+          pinned: false, flags: 0 });
+      }
+      return JSON.stringify(out);
+    };
+
+    rest.answer(200, "");
+    rest.answer(200, page(0, 100));
+    rest.answer(200, page(100, 50));
+    rest.answer(204, "");
+    rest.answer(204, "");
+    rest.answer(200, fullMessage("920000000000000120"));
+    command(bot, "85", "purge", [wholeOption("count", 150)]);
+    await delay(60);
+
+    eq(rest.count, 6, "acknowledge, two reads, two deletes, answer" +
+      (rest.count === 6 ? "" : ": " + String(rest.count)));
+    check(rest.at(1).url.indexOf("limit=100") > 0, "the first read is a full page");
+    check(rest.at(2).url.indexOf("limit=50") > 0 &&
+      rest.at(2).url.indexOf("before=") > 0,
+      "the second asks for the rest from the last id seen: " + rest.at(2).url);
+    eq(rest.body(3).messages.length, 100, "the first delete is a hundred");
+    eq(rest.body(4).messages.length, 50, "the second is the rest");
+    check(rest.body(4).messages[0] !== rest.body(3).messages[0],
+      "and they do not overlap");
+    eq(rest.body(5).content, "Deleted 150 messages", "the answer counts the lot");
+  });
+
   await area("punish-menu", async () => {
     const wire: any = wired();
     const bot = wire.bot;

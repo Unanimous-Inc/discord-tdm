@@ -689,6 +689,16 @@ export class TextChannel extends Channel {
         ids.push(typeof m === "string" ? m : m.id);
       }
     }
+    if (ids.length === 0) {
+      throw "bulkDelete: nothing to delete";
+    }
+    // Discord's bulk endpoint takes two to a hundred ids and refuses the rest,
+    // so a caller with more has to page. Refusing here names the limit instead
+    // of letting a request come back as an unexplained 400.
+    if (ids.length > 100) {
+      throw "bulkDelete: at most 100 messages per call, got " + String(ids.length) +
+        "; delete in batches";
+    }
     if (ids.length < 2) {
       return this.client.rest.delete(Routes.channelMessage(this.id, ids[0]));
     }
