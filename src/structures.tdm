@@ -908,6 +908,10 @@ export class Attachment {
     this.width = optional(data, "width", null);
     this.ephemeral = optional(data, "ephemeral", false) === true;
   }
+
+  // Discord marks a spoiler in the filename rather than with a flag, so this is
+  // the same test a person makes looking at the channel.
+  get spoiler(): boolean { return this.name.indexOf("SPOILER_") === 0; }
 }
 
 // A reaction takes a literal string ("👍", "name:id") or an Emoji structure, and
@@ -959,11 +963,14 @@ export class Sticker {
     this.name = data.name;
     this.description = data.description === undefined ? "" : data.description;
     this.tags = data.tags === undefined ? "" : data.tags;
-    this.type = data.type;
-    this.format = data.format_type;
-    this.available = data.available === undefined ? true : data.available;
     this.guildId = data.guild_id === undefined || data.guild_id === null
       ? "" : data.guild_id;
+    // A sticker inside a message carries no `type`: it is a standard sticker
+    // unless it names a guild, and a guild's own sticker says type 2.
+    this.type = data.type === undefined
+      ? (this.guildId === "" ? 1 : 2) : data.type;
+    this.format = data.format_type;
+    this.available = data.available === undefined ? true : data.available;
   }
   get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
   toString(): string { return this.name; }
@@ -1002,7 +1009,11 @@ export class Message {
   type: number;
   editedTimestamp: number;
   flags: number;
+  // Plain arrays, not Collections: a message carries a handful of these and a
+  // bot reads them in order. `message.attachments[0].url` is the shape the
+  // README uses, and it is the one a bot author reaches for.
   attachments: Attachment[] = [];
+  stickers: Sticker[] = [];
   embeds: any[] = [];
   reactions: MessageReaction[] = [];
   components: any[] = [];
@@ -1038,6 +1049,9 @@ export class Message {
     this.components = optional(data, "components", []);
     if (hasKey(data, "reactions")) {
       for (const r of data.reactions) { this.reactions.push(new MessageReaction(this, r)); }
+    }
+    if (hasKey(data, "sticker_items")) {
+      for (const st of data.sticker_items) { this.stickers.push(new Sticker(st)); }
     }
   }
 

@@ -386,6 +386,38 @@ events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
 
+### What a message carries
+
+A message's attachments, stickers and reactions are plain arrays, read in the
+order Discord sent them:
+
+```tandem
+bot.whenMessage((message: any) => {
+  for (const file of message.attachments) {
+    console.log(file.name, file.contentType, file.size, file.url);
+  }
+  if (message.stickers.length > 0) { console.log(message.stickers[0].name); }
+  for (const reaction of message.reactions) {
+    console.log(reaction.emoji.identifier, reaction.count, reaction.me);
+  }
+});
+```
+
+An attachment's `name` is its filename — Discord calls the field `filename`
+there, and older payloads call it `name`, so both are read — `spoiler` is true
+when the filename starts with `SPOILER_`, and `height`/`width` are `null` rather
+than 0 for a file with no dimensions. A sticker in a message carries no `type`, so it reads
+as a standard sticker (1) unless it names a guild.
+
+Sending a file is `files:` on the options, and it goes as multipart with the
+payload in its own part:
+
+```tandem
+await channel.send({ content: "the log", files: [{ name: "log.txt", data: text }] });
+```
+
+An empty `files` list is a plain JSON request, not an empty multipart one.
+
 ### Reading history
 
 One request carries at most 100 messages, so anything past a screenful has to

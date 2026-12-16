@@ -10,7 +10,8 @@ import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, StageInstance, Emoji, ApplicationCommand,
-  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  Attachment,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { hasKey } from "../../src/core.tdm";
@@ -477,6 +478,95 @@ export async fn run(): void {
     answered(fake, {});
     message.removeReaction(unicode);
     check(fake.last.url.endsWith("/reactions/wave/@me"), "and so does removeReaction");
+  });
+
+  // What a message carries besides text. A moderator bot reads an attachment's
+  // url and a sticker's name, and sends a file back; none of that had a test,
+  // which is why the row said "read from the payload, never uploaded".
+  await area("attachments", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    const message: any = new Message(wire.client, messageData("920000000000000061", {
+      attachments: [
+        { id: "940000000000000001", filename: "log.txt", size: 12,
+          url: "https://cdn.discordapp.com/attachments/1/2/log.txt",
+          proxy_url: "https://media.discordapp.net/attachments/1/2/log.txt",
+          content_type: "text/plain", description: "the log", ephemeral: true },
+        { id: "940000000000000002", name: "old.png", size: 3,
+          url: "https://cdn.discordapp.com/attachments/1/2/old.png",
+          proxy_url: "https://media.discordapp.net/attachments/1/2/old.png",
+          height: 64, width: 128 },
+      ],
+    }));
+    eq(message.attachments.length, 2, "both attachments are read");
+    const first: any = message.attachments[0];
+    eq(first.name, "log.txt", "the filename is the name");
+    eq(first.contentType, "text/plain", "content_type is the type");
+    eq(first.description, "the log", "and the description is kept");
+    eq(first.size, 12, "size");
+    eq(first.ephemeral, true, "an ephemeral attachment says so");
+    check(first.url.indexOf("/log.txt") > 0, "url is the download link");
+    check(first.proxyURL.indexOf("media.discordapp.net") > 0, "proxyURL the media one");
+    eq(first.height, null, "a file with no dimensions has none, not zero");
+    const second: any = message.attachments[1];
+    eq(second.name, "old.png", "an older payload calls it name instead of filename");
+    eq(second.height, 64, "height");
+    eq(second.width, 128, "width");
+    eq(second.ephemeral, false, "and it is not ephemeral");
+    eq(second.spoiler, false, "a plain filename is not a spoiler");
+    const hidden: any = new Attachment({ id: "940000000000000003",
+      filename: "SPOILER_ending.png", size: 1, url: "u", proxy_url: "p" });
+    eq(hidden.spoiler, true, "SPOILER_ in the filename is how Discord marks one");
+    eq(hidden.contentType, "", "a missing type is empty, not undefined");
+
+    // Sending a file: multipart, with the payload in its own part.
+    answered(fake, messageData("920000000000000062"));
+    const sent: any = channel.send({
+      content: "here it is", files: [{ name: "a.png", data: "BYTES" }],
+    });
+    eq(sent.id, "920000000000000062", "the upload answers a Message");
+    check(fake.last.headers["content-type"].indexOf("multipart/form-data") === 0,
+      "an upload is multipart");
+    check(fake.last.body.indexOf('name="payload_json"') > 0, "the payload has its part");
+    check(fake.last.body.indexOf('filename="a.png"') > 0, "and the file its name");
+    check(fake.last.body.indexOf("BYTES") > 0, "with the bytes");
+
+    // No files is a JSON request, not an empty multipart one.
+    answered(fake, messageData("920000000000000063"));
+    channel.send({ content: "no file", files: [] });
+    eq(fake.last.headers["content-type"], "application/json",
+      "an empty file list sends JSON");
+  });
+
+  await area("stickers", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    const message: any = new Message(wire.client, messageData("920000000000000064", {
+      sticker_items: [{ id: "5", name: "wave", format_type: 1 }],
+    }));
+    eq(message.stickers.length, 1, "the sticker is read off the message");
+    const sticker: any = message.stickers[0];
+    eq(sticker.name, "wave", "its name");
+    eq(sticker.format, 1, "format_type rather than format");
+    eq(sticker.type, 1, "a message sticker with no type is a standard one");
+    eq(sticker.available, true, "and is available unless told otherwise");
+    eq(sticker.url, "https://cdn.discordapp.com/stickers/5.png", "and a png url");
+    eq(String(sticker), "wave", "a sticker stringifies as its name");
+
+    const guildSticker: any = new Sticker({ id: "6", name: "g", format_type: 2,
+      description: "ours", tags: "wave", type: 2, guild_id: "900000000000000001" });
+    eq(guildSticker.description, "ours", "a guild sticker keeps its description");
+    eq(guildSticker.tags, "wave", "and its tags");
+    eq(guildSticker.guildId, "900000000000000001", "and knows its guild");
+    eq(guildSticker.type, 2, "the type it was given is kept");
+
+    answered(fake, messageData("920000000000000065"));
+    channel.send({ content: "look", stickers: ["5"] });
+    eq(fake.body().sticker_ids, ["5"], "sending a sticker sends sticker_ids");
   });
 
   await area("channel", () => {
