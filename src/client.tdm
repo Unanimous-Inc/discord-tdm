@@ -10,7 +10,7 @@ import { Gateway } from "./gateway.tdm";
 import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
-  CategoryChannel, VoiceChannel, StageChannel,
+  CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector } from "./collectors.tdm";
@@ -334,6 +334,25 @@ export class Client extends Emitter {
   }
 
   // ---- fetch helpers ------------------------------------------------------
+
+  // What is registered with Discord, as structures - the same commands the
+  // registry sent, read back rather than remembered.
+  fetchCommands(): ApplicationCommand[] {
+    const data: any = this.rest.get(Routes.applicationCommands(this.applicationId));
+    return this._applicationCommands(data);
+  }
+
+  fetchGuildCommands(guildId: string): ApplicationCommand[] {
+    const data: any = this.rest.get(
+      Routes.applicationGuildCommands(this.applicationId, guildId));
+    return this._applicationCommands(data);
+  }
+
+  _applicationCommands(data: any): ApplicationCommand[] {
+    const out: ApplicationCommand[] = [];
+    for (const c of data ?? []) { out.push(new ApplicationCommand(this, c)); }
+    return out;
+  }
 
   fetchUser(id: string): User {
     const data = this.rest.get(Routes.user(id));

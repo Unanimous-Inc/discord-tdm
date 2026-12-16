@@ -1298,20 +1298,65 @@ export class Guild {
   fetchBans(): any { return this.client.rest.get(Routes.guildBans(this.id)); }
   fetchInvites(): any { return this.client.rest.get(Routes.guildInvites(this.id)); }
   fetchWebhooks(): any { return this.client.rest.get(Routes.guildWebhooks(this.id)); }
+  // Discord answers one page of the log plus the users it refers to, so the
+  // entries are keyed like every other collection and the users are resolved
+  // through the client cache - the same object a message author would be.
   fetchAuditLogs(options: any = null): any {
-    return this.client.rest.get(Routes.guildAuditLogs(this.id));
+    const parts: string[] = [];
+    if (options !== null && options.limit !== undefined) {
+      parts.push("limit=" + String(options.limit));
+    }
+    if (options !== null && options.before !== undefined) {
+      parts.push("before=" + options.before);
+    }
+    if (options !== null && options.userId !== undefined) {
+      parts.push("user_id=" + options.userId);
+    }
+    if (options !== null && options.actionType !== undefined) {
+      parts.push("action_type=" + String(options.actionType));
+    }
+    const data: any = this.client.rest.get(Routes.guildAuditLogs(this.id),
+      parts.length === 0 ? null : { query: parts.join("&") });
+    const entries: Collection = new Collection();
+    for (const e of data.audit_log_entries ?? []) {
+      entries.set(e.id, new AuditLogEntry(e));
+    }
+    const users: Collection = new Collection();
+    for (const u of data.users ?? []) {
+      const user: any = this.client._resolveUser(u);
+      users.set(user.id, user);
+    }
+    return { entries: entries, users: users, webhooks: data.webhooks ?? [],
+      integrations: data.integrations ?? [], raw: data };
   }
   fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
   fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
-  fetchWidget(): any { return this.client.rest.get(Routes.guildWidgetJSON(this.id)); }
-  fetchWelcomeScreen(): any { return this.client.rest.get(Routes.guildWelcomeScreen(this.id)); }
+  // `widget.json` is the public widget: null when the guild has it switched
+  // off, which is a real answer rather than a failure.
+  fetchWidget(): any {
+    const data: any = this.client.rest.get(Routes.guildWidgetJSON(this.id));
+    return data === null || data === undefined ? null : new Widget(data);
+  }
+  fetchWelcomeScreen(): any {
+    return new WelcomeScreen(this.client.rest.get(Routes.guildWelcomeScreen(this.id)));
+  }
   fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
-  fetchTemplates(): any { return this.client.rest.get(Routes.guildTemplates(this.id)); }
+  fetchTemplates(): Template[] {
+    const data: any = this.client.rest.get(Routes.guildTemplates(this.id));
+    const out: Template[] = [];
+    for (const t of data ?? []) { out.push(new Template(t)); }
+    return out;
+  }
   fetchScheduledEvents(): any {
     return this.client.rest.get(Routes.guildScheduledEvents(this.id));
   }
-  fetchAutoModerationRules(): any {
-    return this.client.rest.get(Routes.guildAutoModerationRules(this.id));
+  fetchAutoModerationRules(): Collection {
+    const data: any = this.client.rest.get(Routes.guildAutoModerationRules(this.id));
+    const out: Collection = new Collection();
+    for (const r of data ?? []) {
+      out.set(r.id, new AutoModerationRule(this.client, r));
+    }
+    return out;
   }
 
   createChannel(name: string, type: number = ChannelType.GuildText,
@@ -1750,18 +1795,27 @@ export class AutoModerationRule {
   fetch(): AutoModerationRule {
     const data = this.client.rest.get(
       Routes.guildAutoModerationRule(this.guildId, this.id));
-    this.raw = data;
-    this.name = data.name;
+    this._patch(data);
     return this;
   }
 
   edit(options: any): AutoModerationRule {
     const data = this.client.rest.patch(
       Routes.guildAutoModerationRule(this.guildId, this.id), { body: options });
-    this.raw = data;
-    this.name = data.name;
-    this.enabled = data.enabled;
+    this._patch(data);
     return this;
+  }
+
+  // The same rule as every other `_patch`: an answer that omits a field, or
+  // sends null for it, keeps what the rule already had.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "enabled")) { this.enabled = data.enabled; }
+    if (present(data, "trigger_metadata")) { this.triggerMetadata = data.trigger_metadata; }
+    if (present(data, "actions")) { this.actions = data.actions; }
+    if (present(data, "exempt_roles")) { this.exemptRoles = data.exempt_roles; }
+    if (present(data, "exempt_channels")) { this.exemptChannels = data.exempt_channels; }
   }
 
   delete(): any {

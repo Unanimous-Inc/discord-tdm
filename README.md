@@ -393,6 +393,33 @@ downstream.
 a live credential**. Do not log a webhook object or an error message that
 interpolates one.
 
+### What a guild can be read for
+
+The fetchers that return a collection return one, and the rest return the
+structure the docs name:
+
+```tandem
+const logs = guild.fetchAuditLogs({ limit: 50, actionType: 20 });
+for (const entry of logs.entries.values()) {
+  entry.action;          // the numeric action type
+  entry.userId;          // who, or "" when Discord did not say
+  logs.users.get(entry.userId);   // the same object the message cache holds
+}
+
+for (const rule of guild.fetchAutoModerationRules().values()) {
+  rule.name; rule.enabled; rule.triggerMetadata;
+}
+guild.fetchWelcomeScreen().welcomeChannels;
+guild.fetchWidget();                // null when the guild has it switched off
+guild.fetchTemplates()[0].url;      // https://discord.new/<code>
+bot.fetchCommands();                // what is registered, as ApplicationCommand
+bot.fetchGuildCommands(devGuildId);
+```
+
+`fetchAuditLogs` takes `{ limit, before, userId, actionType }` and answers
+`{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by
+id and users resolved through the client's cache.
+
 ### Threads
 
 A thread is a channel of its own, so it sends, fetches and deletes like one, and
@@ -566,6 +593,15 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   rich presence assets, welcome-screen editing.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
   `retryAfter`, because a synchronous function cannot wait for `delay`.
+- **There is no profiler.** `ir`, `asm`, `lint` and `check` count nothing, so a
+  cost can only be attributed by splitting it into parts and timing each one —
+  which is what `benchmarks/hotpath.tdm` does for a message handler. Two of this
+  library's own defects were found that way and nowhere else.
+- **There is no `encodeURIComponent`.** The runtime has `tandem_url_encode` in
+  `runtime/url.c`, but it is not reachable from Tandem code, so `core.tdm`
+  carries `encodeSegment`: UTF-8 by hand and percent-escapes for anything
+  outside `A-Z a-z 0-9 - _ . ~`. It is the only place that needs it — an emoji
+  in a reaction route.
 - Tandem numbers are doubles, so the low bits of a snowflake (everything past
   its timestamp) are not exact: `SnowflakeUtil.decompose` reports `workerId`,
   `processId` and `increment` exactly only for ids small enough to fit in 53
