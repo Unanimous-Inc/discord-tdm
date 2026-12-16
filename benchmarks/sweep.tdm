@@ -1,0 +1,41 @@
+// Cache sweeps under pressure: a large cache with a lifetime far longer than
+// the sweep interval, which is the shape a busy bot actually runs. Most passes
+// have nothing due, so this measures what an idle pass costs.
+//
+//   ../tandem/bin/tandem run benchmarks/sweep.tdm
+//
+// Rows are `bench,sweep-idle,total_ms=<n>,per_sweep_us=<n.n>,entries=<n>,scans=<n>`.
+// `scans` is the collection's own count of passes that walked its entries; a
+// run where it moves means the fast path was not taken and the number is not
+// the idle cost.
+import { Collection } from "../src/core.tdm";
+
+const entries: number = 20000;
+const sweeps: number = 200;
+const reps: number = 5;
+
+process.stdout.write("# load before: " + fs.readFile("/proc/loadavg").trim() + "\n");
+
+const totals: number[] = [];
+let lastScans: number = 0;
+for (let r = 0; r < reps; r++) {
+  const cache = new Collection();
+  cache.ttl = 3600000;
+  for (let i = 0; i < entries; i++) { cache.set("k" + String(i), i); }
+  const began: number = Date.now();
+  let dropped: number = 0;
+  for (let i = 0; i < sweeps; i++) { dropped += cache.sweep(); }
+  totals.push(Date.now() - began);
+  lastScans = cache.scans;
+  if (dropped !== 0) {
+    process.stdout.write("wrong: a pass dropped " + String(dropped) + " entries\n");
+  }
+}
+
+totals.sort((a: number, b: number) => a - b);
+const min: number = totals[0];
+const median: number = totals[Math.floor(reps / 2)];
+process.stdout.write("bench,sweep-idle,total_ms=" + String(min) +
+  ",median_ms=" + String(median) +
+  ",per_sweep_us=" + String(Math.round((min * 100000) / sweeps) / 100) +
+  ",entries=" + String(entries) + ",scans=" + String(lastScans) + "\n");
