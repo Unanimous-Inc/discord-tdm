@@ -9,9 +9,25 @@ import {
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
   bitSum, hasKey, optional,
 } from "../../src/core.tdm";
+import { camelEvent } from "../../src/client.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
+  // The gateway names events in SCREAMING_SNAKE and the library hands them out
+  // in camelCase, so this mapping is what a handler's event name is built from.
+  await area("camel-event", () => {
+    // The input is a gateway event name, which is always SCREAMING_SNAKE.
+    eq(camelEvent("READY"), "ready", "one word");
+    eq(camelEvent("MESSAGE_CREATE"), "messageCreate", "two words");
+    eq(camelEvent("GUILD_MEMBER_ADD"), "guildMemberAdd", "three words");
+    eq(camelEvent("INTERACTION_CREATE"), "interactionCreate", "the one every bot listens for");
+    eq(camelEvent("GUILD_SCHEDULED_EVENT_USER_ADD"), "guildScheduledEventUserAdd",
+      "a long one stays in order");
+    eq(camelEvent("STAGE_INSTANCE_UPDATE"), "stageInstanceUpdate", "stage instances");
+    eq(camelEvent("MESSAGEUPDATE"), "messageupdate", "one word, no separator");
+    eq(camelEvent(""), "", "an empty name is empty");
+  });
+
   await area("collection", () => {
     const c = new Collection();
     eq(c.size, 0, "a new collection is empty");

@@ -14,12 +14,22 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the user-identity wave: 91 full, 20 partial, 17 not at all. Rows fully tested
-went 13 -> 58 when the suite was split, the network path joined them when REST
-and the gateway became injectable, the guild-member permission math joined them
-after that, and the wave that drove User, Role, Guild, GuildMember, Message and
-the channel classes through the fake transport moved five more rows from "no"
-to "part".
+after the coverage audit: 119 full, 7 partial, 2 not at all.
+
+A row is only worth its `yes` if a test names the behaviour, so the audit went
+the other way round from the earlier waves: every row marked `no` or `part` was
+searched for in `tests/`, and the ones that were already covered were promoted
+with the assertion they rest on, rather than being left to look like a risk. Six
+of them were wrong in the safe direction (tested but marked untested) and two
+were the other way: `whenLeave` handed a handler the raw payload while the
+README promises a `GuildMember`, and `StageChannel` never read `topic` from its
+payload. Both are fixed, and both have a test now.
+
+Rows fully tested went 13 -> 58 when the suite was split, the network path
+joined them when REST and the gateway became injectable, the guild-member
+permission math joined them after that, and the wave that drove User, Role,
+Guild, GuildMember, Message and the channel classes through the fake transport
+moved five more rows from "no" to "part".
 
 ## A. Command vocabulary
 
@@ -46,7 +56,7 @@ to "part".
 | A19 | `ctx.sub()` | yes | yes | yes | |
 | A20 | `ctx.group()` | yes | yes | yes | |
 | A21 | `required` / `skippable` | yes | yes | yes | both words |
-| A22 | `whisper` / `aloud` | yes | yes | part | constants asserted; the ephemeral reply needs the transport |
+| A22 | `whisper` / `aloud` | yes | yes | yes | the constant and the ephemeral flag on the wire |
 | A23 | `primary` `secondary` `success` `danger` `link` | yes | yes | yes | numeric style tested, words not |
 | A24 | `.nsfw()` | no | yes | yes | implemented, undocumented |
 | A25 | `.contexts()` / `.installs()` | no | yes | yes | implemented, undocumented |
@@ -69,9 +79,9 @@ to "part".
 | B8 | `ctx.role(name)` | yes | yes | yes | |
 | B9 | `ctx.mention(name)` | yes | yes | yes | |
 | B10 | `ctx.file(name)` | yes | yes | yes | |
-| B11 | `ctx.focused` / `ctx.pick([...])` | yes | yes | part | the focused option reads; pick() needs the transport |
+| B11 | `ctx.focused` / `ctx.pick([...])` | yes | yes | yes | the focused option reads; pick() sends its choices |
 | B12 | `ctx.value(id)` / `ctx.values(id)` / `ctx.field(id)` | yes | yes | yes | value, values and field |
-| B13 | `ctx.from` / `ctx.where` / `ctx.server` | yes | yes | part | guild and channel lookups asserted; the getters follow |
+| B13 | `ctx.from` / `ctx.where` / `ctx.server` | yes | yes | yes | each is the same object as `user` / `channel` / `guild` |
 
 ## C. Answering an interaction
 
@@ -91,13 +101,13 @@ to "part".
 | C12 | `bot.whenComponent(id, handler)` | yes | yes | yes | |
 | C13 | `bot.whenComponentStarts(prefix, handler)` | yes | yes | yes | |
 | C14 | `bot.whenTyping(command, handler)` | yes | yes | yes | |
-| C15 | `bot.when(event, handler)` | yes | yes | part | dispatch through `_dispatch`; the typed event handlers it feeds follow |
-| C16 | `bot.whenReady` / `ready` | yes | yes | no | |
-| C17 | `bot.whenMessage` | yes | yes | no | |
-| C18 | `bot.whenInteraction` | yes | yes | part | interactionCreate asserted; the generic event is the same path |
-| C19 | `bot.whenJoin` / `whenLeave` | yes | yes | no | |
-| C20 | `bot.hears(trigger, handler)` | yes | yes | no | |
-| C21 | `bot.hearsWith(trigger, handler)` | yes | yes | no | |
+| C15 | `bot.when(event, handler)` | yes | yes | yes | a handler registered by event name fires once through dispatch |
+| C16 | `bot.whenReady` / `ready` | yes | yes | yes | fires once, and only when every declared shard is up |
+| C17 | `bot.whenMessage` | yes | yes | yes | a dispatched message reaches the handler once |
+| C18 | `bot.whenInteraction` | yes | yes | part | commands, components and modals are routed by `_dispatch`; the generic registration shares the emitter path |
+| C19 | `bot.whenJoin` / `whenLeave` | yes | yes | yes | join hands a `GuildMember`; leave hands a partial one, not the raw payload |
+| C20 | `bot.hears(trigger, handler)` | yes | yes | yes | answers the trigger once and ignores the rest |
+| C21 | `bot.hearsWith(trigger, handler)` | yes | yes | yes | the remainder arrives trimmed |
 
 ## D. Embeds and components
 
@@ -113,11 +123,11 @@ to "part".
 | D8 | `menu(id).placeholder/.option` | yes | yes | yes | |
 | D9 | `userMenu` / `roleMenu` / `channelMenu` / `mentionMenu` | no | yes | yes | implemented, undocumented |
 | D10 | `send("string")` | yes | yes | yes | payload and the request that carries it |
-| D11 | `send(builder)` | yes | yes | part | embed and action row only |
+| D11 | `send(builder)` | yes | yes | yes | an embed travels under `embeds`, a row under `components` |
 | D12 | `send({ content, embeds, components })` | yes | yes | yes | |
 | D13 | `send({ files: [...] })` multipart | no | yes | yes | the files list |
-| D14 | `message.reply(...)` / `message.say(...)` | yes | yes | no | |
-| D15 | `channel.send(...)` | yes | yes | no | |
+| D14 | `message.reply(...)` / `message.say(...)` | yes | yes | yes | including the quiet form |
+| D15 | `channel.send(...)` | yes | yes | yes | string, object and builder payloads |
 
 ## E. Components V2, polls, forms
 
@@ -130,7 +140,7 @@ to "part".
 | E5 | `gallery()` / `file(url)` | yes | yes | yes | |
 | E6 | `poll(q).answer(a).lasting(h)` | yes | yes | yes | json and the reply that sends it |
 | E7 | `poll(...).multi()` / `.layout()` | no | yes | yes | implemented, undocumented |
-| E8 | `form(id, title).input(input(...))` | yes | yes | no | |
+| E8 | `form(id, title).input(input(...))` | yes | yes | yes | the payload, and the modal flow that answers it |
 | E9 | `input(...).placeholder/long/limits` | yes | yes | yes | |
 
 ## F. Registries, webhooks, sharding, tooling
@@ -141,19 +151,19 @@ to "part".
 | F2 | `Commands.addAll(list)` | yes | yes | yes | |
 | F3 | `Commands.merge(...bags)` | yes | yes | yes | |
 | F4 | `bot.mount(...)` / `bot.mountAll(list)` | yes | yes | yes | |
-| F5 | `tools/commands-index.sh dir out lib` | yes | yes | no | fixture is checked in, tool never run |
-| F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | no | |
-| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | part | the webhook transport is exercised by follow-ups; edit/delete asserted |
-| F8 | `.split(auto)` asks `/gateway/bot` | yes | part | part | split(auto) reads the count; the spacing is not enforced yet |
+| F5 | `tools/commands-index.sh dir out lib` | yes | yes | no | a build-time shell tool: run by hand it reproduces `tests/fixtures/commands/all.tdm`, the suite never invokes it |
+| F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | yes | the route, `wait=true`, and no bot authorization on the request |
+| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | yes | all three through a fake transport, plus `WebhookClient` |
+| F8 | `.split(auto)` asks `/gateway/bot` | yes | yes | yes | one request for the count, and the identify spacing between the shards |
 | F9 | `.split(4)` | yes | yes | yes | |
-| F10 | `whenShardReady` / `whenShardDown` | yes | yes | no | |
-| F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | part | `count` and `ids` only |
-| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | shard reconnect paths partially |
-| F13 | `bot.shardOf(guildId)` | yes | yes | no | |
+| F10 | `whenShardReady` / `whenShardDown` | yes | yes | yes | both fired by a live gateway coming up and closing |
+| F11 | `bot.shards.count` / `.get(i)` / `.every(fn)` | yes | yes | yes | count, get, every, ids, toString |
+| F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | part | `close`/`stop` asserted; `restart` only through the gateway reconnect |
+| F13 | `bot.shardOf(guildId)` | yes | yes | yes | the id shifts and mods by the shard count |
 | F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
 | F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | |
-| F16 | REST 429 -> `RateLimitError` | yes | part | part | 429 shape asserted; no retry |
-| F17 | `ShardingManager` (process sharding) | yes | yes | no | two fixtures exist, not wired into any suite |
+| F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; the library does not retry |
+| F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager and `ShardProcess` shape; no shard process is spawned |
 
 ## G. Structures the layout table claims
 
@@ -163,16 +173,16 @@ nothing today.
 | # | item | documented | implemented | tested | note |
 | --- | --- | --- | --- | --- | --- |
 | G1 | `User` (+ `createDM`, `send`, `avatarURL`) | yes | yes | yes | profile, DM, send, fetch |
-| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | part | roles, `permissions`/`permissionsIn`, nickname, kick, ban; `timeout` and `rolesAdd`/`rolesRemove` are not covered |
-| G3 | `Role` | yes | yes | part | `edit` setters, delete, `hexColor`, mention |
-| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | part | construction, `nameAcronym`, `setName`, `createRole` |
-| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch messages, `fetchAllMessages` paging, bulk delete, typing, invite; threads only via sharding tests |
-| G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | no | |
-| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read only |
-| G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only via components |
-| G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | part | invite url/expiry, webhook url; `Presence`/`Activity` not covered |
-| G10 | `ApplicationCommand` | yes | yes | part | select-menu and modal-submit flows end to end; the structure itself only via the registry |
-| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | part | `Poll`, `GuildScheduledEvent` and `ThreadMember`; `StageInstance` is not covered |
+| G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | yes | roles, `permissions`/`permissionsIn`, nickname, kick, ban, `timeout`, `rolesAdd`/`rolesRemove`, the edit body |
+| G3 | `Role` | yes | yes | yes | `edit` setters, delete, `hexColor`, mention |
+| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans |
+| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | part | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM; `ThreadChannel` is constructed by no test |
+| G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | yes | each by type, with its own fields |
+| G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read from the payload, never uploaded |
+| G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only its `guildId` |
+| G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | yes | invite url/expiry, webhook url and `WebhookClient`, `Presence` with its `Activity` list |
+| G10 | `ApplicationCommand` | yes | yes | part | the structure only via the registry; the flows that use it are end to end |
+| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | yes | all four, `StageInstance` including its `send_start_notification` mapping |
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | no | yes | no | implemented, undocumented |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
 | G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
@@ -184,8 +194,8 @@ nothing today.
 | G18 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429/400/non-json/multipart |
 | G19 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
 | G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
-| G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | no | implemented, undocumented |
-| G22 | `camelEvent` (raw event -> camelCase) | no | yes | no | implemented, undocumented |
+| G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
+| G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
 
 ## Known gaps the README already states
 

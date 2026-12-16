@@ -309,6 +309,45 @@ export async fn run(): void {
     eq(heard, 1, "hears answers the trigger once and ignores the rest");
   });
 
+  // Every registration a bot program actually calls, driven through dispatch so
+  // the assertion is about the event, not about the getter that registered it.
+  await area("typed-handlers", () => {
+    const client: any = new Client(0);
+    client.rest.withTransport(new FakeRest());
+    let messages = 0;
+    let joined: any = null;
+    let left: any = null;
+    let rest = "";
+    client.whenMessage((m: any) => { messages++; });
+    client.whenJoin((m: any) => { joined = m; });
+    client.whenLeave((m: any) => { left = m; });
+    client.hearsWith("!echo", (m: any, r: string) => { rest = r; });
+
+    client._dispatch("MESSAGE_CREATE", {
+      id: "9", channel_id: "3", guild_id: "",
+      author: { id: "4", username: "arti" }, content: "!echo   hello there  ", type: 0,
+    });
+    eq(messages, 1, "whenMessage hears a message");
+    eq(rest, "hello there", "hearsWith hands over what followed the trigger, trimmed");
+
+    client._dispatch("GUILD_MEMBER_ADD", {
+      guild_id: "900000000000000001",
+      user: { id: "4", username: "arti" }, roles: [],
+      joined_at: "2024-01-01T00:00:00Z",
+    });
+    check(joined !== null, "whenJoin gets something");
+    eq(joined.id, "4", "and it is the member, with an id");
+    eq(joined.user.username, "arti", "carrying the user");
+
+    client._dispatch("GUILD_MEMBER_REMOVE", {
+      guild_id: "900000000000000001", user: { id: "4", username: "arti" },
+    });
+    check(left !== null, "whenLeave gets something");
+    // discord.js hands the handler a GuildMember; a handler written against it
+    // reads `member.id`, so a raw payload here is a silent undefined.
+    eq(left.id, "4", "the departing member is a structure, not the raw payload");
+  });
+
   await area("v2-and-poll", () => {
     const client: any = new Client(0);
     const fake = new FakeRest();

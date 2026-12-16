@@ -756,7 +756,10 @@ export class Client extends Emitter {
     if (event === "guildMemberRemove") {
       const guild: any = this.guilds.get(data.guild_id);
       if (guild !== undefined) { guild.members.delete(data.user.id); }
-      this.emit(Events.GuildMemberRemove, data);
+      // The payload carries only a user, so this is a partial member - but it
+      // is a member: `whenLeave` documents a GuildMember and a handler reads
+      // `member.id`, which a raw payload answers with undefined.
+      this.emit(Events.GuildMemberRemove, new GuildMember(this, data.guild_id, data));
       return;
     }
 

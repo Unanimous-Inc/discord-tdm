@@ -8,9 +8,12 @@ import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel,
+  Presence, Activity, StageInstance,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { hasKey } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
 
 fn wired(): any {
   const client: any = new Client(0);
@@ -359,6 +362,110 @@ export async fn run(): void {
     answered(fake, { id: "940000000000000001", code: "abc" });
     channel.createInvite({ max_age: 60 });
     eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
+  });
+
+  // The four channel classes a bot names by type: a voice channel stringifies
+  // as its name rather than a mention, a forum carries its tags, a category
+  // collects its children, and a stage carries the topic it was given.
+  await area("channel-classes", () => {
+    const client: any = wired().client;
+
+    const forum: any = client._addChannel(channelData("910000000000000010", {
+      type: 15, name: "help", default_sort_order: 1, default_forum_layout: 2,
+      available_tags: [
+        { id: "1", name: "open", moderated: false, emoji_id: null, emoji_name: "🔓" },
+        { id: "2", name: "solved", moderated: true },
+      ],
+      default_reaction_emoji: { emoji_id: null, emoji_name: "👍" },
+    }));
+    check(forum instanceof ForumChannel, "a type 15 channel is a forum");
+    eq(forum.availableTags.length, 2, "a forum carries its tags");
+    eq(forum.availableTags[1].name, "solved", "with their names");
+    eq(forum.availableTags[1].moderated, true, "and their flags");
+    eq(forum.defaultSortOrder, 1, "default_sort_order");
+    eq(forum.defaultForumLayout, 2, "default_forum_layout");
+    eq(forum.defaultReactionEmoji.emoji_name, "👍", "default_reaction_emoji");
+    eq(forum.threads.size, 0, "a forum starts with no threads cached");
+    eq(forum.isTextBased(), true, "a forum is text based");
+
+    const category: any = client._addChannel(channelData("910000000000000011", {
+      type: 4, name: "Staff",
+    }));
+    check(category instanceof CategoryChannel, "a type 4 channel is a category");
+    eq(category.children.size, 0, "a category starts with no children");
+    eq(category.isTextBased(), false, "a category is not text based");
+
+    const voice: any = client._addChannel(channelData("910000000000000012", {
+      type: 2, name: "General VC", bitrate: 64000, user_limit: 5, rtc_region: "europe",
+    }));
+    check(voice instanceof VoiceChannel, "a type 2 channel is a voice channel");
+    eq(voice.bitrate, 64000, "bitrate");
+    eq(voice.userLimit, 5, "user_limit");
+    eq(voice.rtcRegion, "europe", "rtc_region");
+    eq(voice.isVoiceBased(), true, "a voice channel is voice based");
+    eq(voice.toString(), "General VC", "a voice channel stringifies as its name");
+
+    const stage: any = client._addChannel(channelData("910000000000000013", {
+      type: 13, name: "Town hall", topic: "Ask anything",
+    }));
+    check(stage instanceof StageChannel, "a type 13 channel is a stage");
+    check(stage instanceof VoiceChannel, "and voice based too");
+    eq(stage.topic, "Ask anything", "a stage carries the topic from its payload");
+  });
+
+  await area("presence-stage", () => {
+    const client: any = wired().client;
+    const presence: any = new Presence({
+      user: userData(), guild_id: "900000000000000001", status: "idle",
+      client_status: { desktop: "idle" },
+      activities: [
+        { name: "rocket league", type: 0, details: "Ranked", state: "Solo", url: "" },
+      ],
+    });
+    eq(presence.userId, userData().id, "the user id");
+    eq(presence.guildId, "900000000000000001", "the guild id");
+    eq(presence.status, "idle", "the status");
+    eq(presence.activities.length, 1, "one activity");
+    eq(presence.activities[0].name, "rocket league", "with its name");
+    eq(presence.activities[0].details, "Ranked", "and details");
+    eq(presence.activities[0].state, "Solo", "and state");
+    eq(String(presence.activities[0]), "rocket league", "an activity stringifies as its name");
+    check(presence.activities[0] instanceof Activity, "the activity is a structure");
+    eq(presence.clientStatus.desktop, "idle", "the per-platform status");
+
+    const bare: any = new Presence({ user: userData(), status: "online" });
+    eq(bare.activities, [], "no activities is an empty list, not undefined");
+    eq(bare.guildId, "", "no guild is an empty id");
+
+    const stage: any = new StageInstance(client, {
+      id: "1", guild_id: "9", channel_id: "8", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: true, created_by: "4",
+    });
+    eq(stage.topic, "Ask anything", "the stage instance topic");
+    eq(stage.privacyLevel, 2, "privacy_level");
+    eq(stage.discoverableDisabled, true,
+      "send_start_notification maps to discoverableDisabled");
+    eq(stage.creatorId, "4", "created_by is the creator");
+    eq(stage.channelId, "8", "the channel");
+  });
+
+  // A builder handed to `send` is translated, not sent as an object: the embed
+  // travels under `embeds`, a row under `components`.
+  await area("send-builder", () => {
+    const wire: any = wired();
+    const channel: any = wire.client._addChannel(channelData("910000000000000021"));
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(messageData("920000000000000021")));
+    channel.send(embed().title("Status").about("All good"));
+    eq(wire.fake.last.method, "POST", "send is a POST");
+    eq(wire.fake.body(), { embeds: [{ title: "Status", description: "All good" }] },
+      "an embed travels under embeds");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(messageData("920000000000000022")));
+    channel.send(row(button("b", "B")));
+    eq(wire.fake.body().components.length, 1, "a row travels under components");
+    eq(wire.fake.body().embeds, undefined, "and carries no embeds key");
   });
 
   await area("paging", async () => {

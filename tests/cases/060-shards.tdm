@@ -163,6 +163,27 @@ export async fn run(): void {
     eq(readies, 1, "and only once");
   });
 
+  // The two shard registrations: one fires as a shard comes up, the other as it
+  // goes down with the close code a handler branches on. A shard that never
+  // connected has nothing to take down, so both are driven by a live gateway.
+  await area("shard-events", async () => {
+    const bot: any = new Client(0);
+    bot.token = "BOT-TOKEN";
+    bot.rest.withTransport(new FakeRest());
+    bot.split(1);
+    bot.gatewaySocket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
+    let up = 0;
+    let down = 0;
+    let code = -1;
+    bot.whenShardReady((shard: any) => { up++; shard.close(); });
+    bot.whenShardDown((shard: any, c: number) => { down++; code = c; bot.destroy(); });
+
+    await bot.shards.spawn();
+    eq(up, 1, "whenShardReady hears the shard come up");
+    eq(down, 1, "whenShardDown hears it go down");
+    eq(code, 0, "with the close code");
+  });
+
   await area("process-manager", () => {
     const manager: any = new ShardingManager(fakeBot, 3);
     eq(manager.count, 3, "count");

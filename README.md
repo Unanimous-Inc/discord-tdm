@@ -289,7 +289,10 @@ bot.whenForm("rename", (ctx: any) => ctx.reply("hello " + ctx.value("name")));
 
 `bot.when(name, ...)` hands a handler the structure the library models for that
 event (a `Message`, a `GuildMember`, an `Interaction`) and the payload Discord
-sent for events it does not model yet. A handler fires once per event.
+sent for events it does not model yet. A handler fires once per event. A leave
+carries only what Discord sends for one — `member.user` and the id — so
+`roles`, `joinedAt` and the rest are empty there; fetch the member if you need
+them and the person is still in the guild.
 
 ```tandem
 bot.when("messageCreate", (message: Message) => { ... });
