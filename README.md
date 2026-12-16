@@ -426,6 +426,54 @@ await channel.send({ content: "the log", files: [{ name: "log.txt", data: text }
 
 An empty `files` list is a plain JSON request, not an empty multipart one.
 
+### When Discord rate-limits you
+
+A 429 raises `RateLimitError`, never a silent wait, and it carries the three
+things a caller needs:
+
+```tandem
+try {
+  await channel.send({ content: "hello" });
+} catch (e) {
+  if (e instanceof RateLimitError) {
+    println(e.retryAfter + "ms, bucket " + e.bucket + ", global: " + String(e.global));
+  }
+}
+```
+
+`retryAfter` is in **milliseconds**, `global` says whether the whole bot is
+limited or only this route, and `bucket` is Discord's own bucket id when it sent
+one. The number comes from the response body when there is one and from the
+`X-RateLimit-Reset-After` header when there is not, so a proxy that answers a 429
+with an empty body still gives you the wait instead of a JSON error.
+
+There is no retry inside the transport, and no bucket queue: a synchronous
+function cannot wait for `delay`, and blocking the event loop for a second would
+stall the heartbeat and drop the connection. So the wait belongs to whatever is
+already async — which, in a bot, is the handler:
+
+```tandem
+async fn sendWithRetry(channel: any, payload: any): any {
+  let last: any = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return channel.send(payload);      // the same payload object, every time
+    } catch (e) {
+      if (!(e instanceof RateLimitError)) { throw e; }
+      last = e;
+      await delay(e.retryAfter);
+    }
+  }
+  throw last;
+}
+```
+
+Re-sending the same `payload` sends the same body: the transport serialises what
+it is handed and keeps nothing, so a retry cannot double-encode or lose a field
+(and a test pins it). What the library will not do for you is decide how many
+times to try — an unbounded retry on a bot being limited by its own bug is an
+outage that lasts.
+
 ### Reading history
 
 One request carries at most 100 messages, so anything past a screenful has to
@@ -675,7 +723,11 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - Long-tail structures still missing: monetization/SKUs, entitlements,
   rich presence assets, welcome-screen editing.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
-  `retryAfter`, because a synchronous function cannot wait for `delay`.
+  `retryAfter`, because a synchronous function cannot wait for `delay`. See
+  [When Discord rate-limits you](#when-discord-rate-limits-you) for the pattern
+  a handler uses. An async REST client (one the whole library awaits, the way
+  discord.js works) would allow a real bucket queue, and it would change every
+  method that returns a structure synchronously today.
 - **There is no profiler.** `ir`, `asm`, `lint` and `check` count nothing, so a
   cost can only be attributed by splitting it into parts and timing each one —
   which is what `benchmarks/hotpath.tdm` does for a message handler. Two of this

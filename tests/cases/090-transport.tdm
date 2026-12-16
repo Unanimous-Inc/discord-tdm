@@ -67,7 +67,7 @@ export async fn run(): void {
       "auth: false sends no token");
   });
 
-  await area("errors", () => {
+  await area("errors", async () => {
     const wire: any = wired();
 
     wire.fake.answer(429, JSON.stringify({ retry_after: 1.5, global: true }),
@@ -92,6 +92,107 @@ export async fn run(): void {
       bad = e;
     }
     check(bad instanceof DiscordAPIError, "a 400 with json raises DiscordAPIError");
+    // A 429 has to answer a RateLimitError whatever the body looks like: a
+    // proxy in front of Discord can return an empty or HTML body, and the bot
+    // still needs to know how long to wait.
+    wire.fake.answer(429, "", { "x-ratelimit-reset-after": "0.5",
+      "x-ratelimit-bucket": "abc" });
+    let bare: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    } catch (e) {
+      bare = e;
+    }
+    check(bare instanceof RateLimitError,
+      "429 with an empty body still raises RateLimitError" +
+      (bare instanceof RateLimitError ? "" : ": " + String(bare)));
+    eq(bare.retryAfter, 500, "the wait comes from the header when the body is empty");
+    eq(bare.bucket, "abc", "and the bucket is still reported");
+
+    // The body wins over the header when both are there, because the body is
+    // what Discord's own client waits for.
+    wire.fake.answer(429, JSON.stringify({ retry_after: 1.25, global: false }),
+      { "x-ratelimit-reset-after": "0.5", "x-ratelimit-bucket": "abc" });
+    let fractional: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    } catch (e) {
+      fractional = e;
+    }
+    eq(fractional.retryAfter, 1250, "a fractional retry_after is milliseconds, rounded up");
+
+    // A global limit says so even when only the header knows.
+    wire.fake.answer(429, "{}", { "x-ratelimit-global": "true",
+      "x-ratelimit-reset-after": "2" });
+    let global: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    } catch (e) {
+      global = e;
+    }
+    eq(global.global, true, "a global limit is reported from the header too");
+    eq(global.retryAfter, 2000, "with its wait");
+    check(String(global).indexOf("2000ms") > 0, "and the message a person reads: " + String(global));
+
+    // There is no retry in the transport: one 429 is one request, and the
+    // caller decides. That is the contract the README documents, and this
+    // pins it so a future queue cannot appear without the docs moving.
+    wire.fake.reset();
+    wire.fake.answer(429, JSON.stringify({ retry_after: 0.01 }), {});
+    wire.fake.answer(200, JSON.stringify({ ok: true }));
+    let storm: any = null;
+    try {
+      wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    } catch (e) {
+      storm = e;
+    }
+    check(storm instanceof RateLimitError, "the first 429 is thrown");
+    eq(wire.fake.count, 1, "and the request is not silently re-sent");
+
+    // A storm, driven the way the README says a handler drives it: wait out
+    // each 429 and send the same payload again. Three 429s then a 200 is four
+    // requests, one body, and an answer - the pieces a handler needs.
+    wire.fake.reset();
+    for (let i = 0; i < 3; i++) {
+      wire.fake.answer(429, JSON.stringify({ retry_after: 0.01, global: false }),
+        { "x-ratelimit-bucket": "storm" });
+    }
+    wire.fake.answer(200, JSON.stringify({ id: "920000000000000099" }));
+    const payload: any = { content: "in a storm" };
+    let result: any = null;
+    let failures: number = 0;
+    const began: number = Date.now();
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        result = wire.rest.post(Routes.channelMessages("9"), { body: payload });
+        break;
+      } catch (e) {
+        if (!(e instanceof RateLimitError)) { throw e; }
+        failures++;
+        await delay(e.retryAfter);
+      }
+    }
+    eq(failures, 3, "three 429s, each waited out");
+    eq(result.id, "920000000000000099", "and the fourth attempt gets an answer");
+    eq(wire.fake.count, 4, "four requests");
+    eq(wire.fake.at(1).body, wire.fake.at(0).body,
+      "the retry sends the same body, byte for byte");
+    eq(wire.fake.at(3).body, wire.fake.at(0).body, "and so does the last one");
+    check(Date.now() - began >= 25,
+      "the waits happened rather than being skipped: " + String(Date.now() - began) + "ms");
+
+    // A caller retrying builds the same body again: the transport does not keep
+    // or mutate the payload it was handed, which is what makes the documented
+    // "wait, then send the same payload" pattern safe.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ ok: true }));
+    wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    const first: string = wire.fake.last.body;
+    wire.fake.answer(200, JSON.stringify({ ok: true }));
+    wire.rest.post(Routes.channelMessages("9"), { body: { content: "x" } });
+    eq(wire.fake.last.body, first, "the same options make the same body, every time");
+
+
     eq(bad.code, 50035, "the Discord error code");
     eq(bad.status, 400, "the status");
     eq(bad.path, "/channels/9/messages", "the path");
