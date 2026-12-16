@@ -163,6 +163,13 @@ same way — channel overwrites beat role permissions.
 check `GuildMessages` is in `.intends(...)`, and that the prefix in `hears("!ping")`
 is what you typed.
 
+**A command fails with `RateLimitError`.** Discord is limiting the bot: the error
+carries `retryAfter` in milliseconds. Nothing is retried for you, because a
+synchronous call cannot wait — the retry belongs in the handler that can
+`await delay(e.retryAfter)`. The README's
+[When Discord rate-limits you](../README.md#when-discord-rate-limits-you)
+section has the five-line helper.
+
 **A command answers "The application did not respond".** The handler threw before
 answering, or answered after Discord's three-second window. Anything that talks
 to Discord first (`fetch`, `bulkDelete`) needs `ctx.think()` before it and

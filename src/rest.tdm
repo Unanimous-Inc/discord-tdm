@@ -249,10 +249,37 @@ export class REST {
     this.lastHeaders = res.headers;
 
     if (res.status === 429) {
-      const limited: any = JSON.parse(res.body);
-      const retry: number = optional(limited, "retry_after", 1) * 1000;
-      throw new RateLimitError(retry, optional(limited, "global", false) === true,
-        method, path, optional(res.headers, "x-ratelimit-bucket", ""));
+      // The wait arrives in the body and in the headers, and either can be the
+      // only one there: a proxy in front of Discord answers with an empty or
+      // HTML body, and parsing that used to leave the caller with a JSON error
+      // instead of a rate limit. The body wins when both are present, because
+      // that is the number Discord's own client waits for.
+      let limited: any = null;
+      if (res.body.length > 0) {
+        try {
+          limited = JSON.parse(res.body);
+        } catch (e) {
+          limited = null;
+        }
+      }
+      let seconds: number = -1;
+      let global: boolean = false;
+      if (limited !== null) {
+        const fromBody: any = optional(limited, "retry_after", null);
+        if (typeof fromBody === "number") { seconds = fromBody; }
+        else if (typeof fromBody === "string") { seconds = Number(fromBody); }
+        global = optional(limited, "global", false) === true;
+      }
+      if (!(seconds > 0)) {
+        const fromHeader: any = optional(res.headers, "x-ratelimit-reset-after", "");
+        if (fromHeader !== "") { seconds = Number(fromHeader); }
+      }
+      if (!(seconds > 0)) { seconds = 1; }
+      if (String(optional(res.headers, "x-ratelimit-global", "false")) === "true") {
+        global = true;
+      }
+      throw new RateLimitError(Math.ceil(seconds * 1000), global, method, path,
+        optional(res.headers, "x-ratelimit-bucket", ""));
     }
 
     let data: any = null;
