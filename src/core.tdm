@@ -122,6 +122,23 @@ export fn optional(obj: any, key: string, fallback: any = null): any {
   return obj?.[key] ?? fallback;
 }
 
+// True when the key is there and carries a value. Discord sends `null` for an
+// absent one - `last_message_id`, `nick`, `global_name`, `parent_id`, `icon` -
+// and `data.x !== undefined` cannot tell "absent" from "cleared". Writing that
+// null into a field typed as a string, number or boolean is a runtime type
+// error, which in Tandem ends the process rather than raising something a
+// handler could catch.
+//
+// So a `_patch` asks `present(data, key)` before writing a field that cannot
+// hold null, and handles the fields where null *is* the value itself - a
+// cleared nickname, a thread moved out of its parent - explicitly, because a
+// blanket "skip nulls" rule would quietly refuse to clear anything.
+export fn present(obj: any, key: string): boolean {
+  if (obj === null || obj === undefined) { return false; }
+  if (!(key in obj)) { return false; }
+  return obj[key] !== null;
+}
+
 // ---- Collection -----------------------------------------------------------
 // An insertion-ordered map of string keys.
 

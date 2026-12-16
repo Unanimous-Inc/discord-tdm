@@ -1,7 +1,7 @@
 // client.tdm - the Client: caches, event dispatch, command registry and the
 // gateway/REST wiring.
 
-import { Collection, Emitter, SnowflakeUtil, optional, hasKey, bitOr } from "./core.tdm";
+import { Collection, Emitter, SnowflakeUtil, optional, hasKey, present, bitOr } from "./core.tdm";
 import { Events, ChannelType, InteractionType, ComponentType } from "./constants.tdm";
 import { REST, Routes } from "./rest.tdm";
 import { Builder, CommandDefinition } from "./builders.tdm";
@@ -318,11 +318,14 @@ export class Client extends Emitter {
     return cached;
   }
 
+  // A user answer carries null for a name the person has not set, and for an
+  // avatar they do not have: the first is a string field, so null there is a
+  // type error, and the second is meaningful as null.
   _patchUser(user: User, data: any): User {
     user.raw = data;
-    user.username = data.username;
-    user.globalName = data.global_name === undefined ? "" : data.global_name;
-    user.avatar = data.avatar;
+    if (present(data, "username")) { user.username = data.username; }
+    user.globalName = optional(data, "global_name", "");
+    user.avatar = optional(data, "avatar", null);
     return user;
   }
 
@@ -679,7 +682,10 @@ export class Client extends Emitter {
 
     if (event === "guildUpdate") {
       const guild: any = this.guilds.get(data.id);
-      if (guild !== undefined) { guild.raw = data; guild.name = data.name; }
+      if (guild !== undefined) {
+        guild.raw = data;
+        if (present(data, "name")) { guild.name = data.name; }
+      }
       this.emit(Events.GuildUpdate, guild ?? data);
       return;
     }

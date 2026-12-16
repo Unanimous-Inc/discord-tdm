@@ -7,7 +7,7 @@ import {
   Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
-  bitSum, hasKey, optional,
+  bitSum, hasKey, optional, present,
 } from "../../src/core.tdm";
 import { camelEvent } from "../../src/client.tdm";
 
@@ -15,6 +15,25 @@ import { camelEvent } from "../../src/client.tdm";
 export async fn run(): void {
   // The gateway names events in SCREAMING_SNAKE and the library hands them out
   // in camelCase, so this mapping is what a handler's event name is built from.
+  // `optional` answers "what do I fall back to"; `present` answers "is this a
+  // value" - and for Discord's nulls the two questions are not the same one.
+  await area("present", () => {
+    const data: any = { name: "x", nick: null, zero: 0, no: false, empty: "" };
+    eq(present(data, "name"), true, "a string is present");
+    eq(present(data, "nick"), false, "null is not present");
+    eq(present(data, "missing"), false, "an absent key is not present");
+    eq(present(data, "zero"), true, "0 is a value, not an absence");
+    eq(present(data, "no"), true, "and so is false");
+    eq(present(data, "empty"), true, "and an empty string");
+    eq(present(null, "name"), false, "a null object has nothing present");
+    const inherited: any = { child: 1 };
+    eq(present(inherited, "child"), true, "a key that is there is present");
+
+    eq(optional(data, "nick", ""), "", "optional falls back over null");
+    eq(optional(data, "zero", 9), 0, "but keeps zero");
+    eq(optional(data, "no", true), false, "and false");
+  });
+
   await area("camel-event", () => {
     // The input is a gateway event name, which is always SCREAMING_SNAKE.
     eq(camelEvent("READY"), "ready", "one word");

@@ -583,9 +583,19 @@ src/structures.tdm:274:16: Type error: field 'color' of class 'Role' expects num
 It is not raised when the receiver is `any`: `role.color = undefined` through an
 `any` binding stores `undefined` and a later read returns it. So a `_patch`
 method — the place where a partial API answer lands — has to guard each field
-itself, which is what every `_patch` in `src/structures.tdm` now does
-(`if (data.color !== undefined) { this.color = data.color; }`) and why a
+itself, which is what every `_patch` in `src/structures.tdm` now does, and why a
 partial answer is pinned by a test.
+
+The guard is `present(data, key)` rather than `data.key !== undefined`, because
+Discord sends **null** for an absent value: `global_name` on a person who never
+set a display name, `avatar`, `banner`, `nick`, `premium_since`,
+`communication_disabled_until`, `last_message_id`, `topic`, `parent_id`. A null
+written into a field typed as a string, number or boolean ends the process the
+same way `undefined` does, and `!== undefined` cannot tell "absent" from
+"cleared". Where null *is* the answer — a nickname cleared, a thread moved out of
+its category, a topic removed — the `_patch` compares for null explicitly and
+writes the empty value, because a blanket "skip nulls" rule would quietly refuse
+to clear anything.
 
 ## Compiler limits worked around
 

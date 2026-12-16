@@ -5,7 +5,8 @@
 // methods that create a different structure return it too.
 
 import { Routes, REST } from "./rest.tdm";
-import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, bitOr, bitRemove }
+import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, bitOr,
+  bitRemove }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
@@ -271,15 +272,15 @@ export class Role {
   // in Tandem is a type error rather than a missing value.
   _patch(data: any): void {
     this.raw = data;
-    if (data.name !== undefined) { this.name = data.name; }
-    if (data.color !== undefined) { this.color = data.color; }
-    if (data.hoist !== undefined) { this.hoist = data.hoist; }
-    if (data.position !== undefined) { this.position = data.position; }
-    if (data.permissions !== undefined) {
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "color")) { this.color = data.color; }
+    if (present(data, "hoist")) { this.hoist = data.hoist; }
+    if (present(data, "position")) { this.position = data.position; }
+    if (present(data, "permissions")) {
       this.permissions = new PermissionsBitField(Number(data.permissions));
     }
-    if (data.mentionable !== undefined) { this.mentionable = data.mentionable; }
-    if (data.managed !== undefined) { this.managed = data.managed; }
+    if (present(data, "mentionable")) { this.mentionable = data.mentionable; }
+    if (present(data, "managed")) { this.managed = data.managed; }
   }
 
   setName(name: string): Role { return this.edit({ name: name }); }
@@ -541,10 +542,14 @@ export class Channel {
   }
   _patch(data: any): void {
     this.raw = data;
-    if (data.name !== undefined) { this.name = data.name; }
-    if (data.position !== undefined) { this.position = data.position; }
-    if (data.parent_id !== undefined) { this.parentId = data.parent_id === null ? "" : data.parent_id; }
-    if (data.nsfw !== undefined) { this.nsfw = data.nsfw; }
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "position")) { this.position = data.position; }
+    // null is the value here: a channel or thread moved out of its category
+    // answers with `parent_id: null`, and that has to clear the field.
+    if (hasKey(data, "parent_id")) {
+      this.parentId = data.parent_id === null ? "" : data.parent_id;
+    }
+    if (present(data, "nsfw")) { this.nsfw = data.nsfw; }
   }
   setName(name: string): Channel { return this.edit({ name: name }); }
   setPosition(position: number): Channel { return this.edit({ position: position }); }
@@ -590,14 +595,13 @@ export class TextChannel extends Channel {
 
   _patch(data: any): void {
     super._patch(data);
-    if (data.topic !== undefined) { this.topic = data.topic === null ? "" : data.topic; }
-    if (data.rate_limit_per_user !== undefined) {
+    // null clears the topic of a channel that had one, so it is the value.
+    if (hasKey(data, "topic")) { this.topic = data.topic === null ? "" : data.topic; }
+    if (present(data, "rate_limit_per_user")) {
       this.rateLimitPerUser = data.rate_limit_per_user;
     }
-    // Discord sends null for a channel nothing has been posted in, and a null
-    // written into this string field is a runtime type error that ends the bot.
-    if (data.last_message_id !== undefined) {
-      this.lastMessageId = data.last_message_id === null ? "" : data.last_message_id;
+    if (present(data, "last_message_id")) {
+      this.lastMessageId = data.last_message_id;
     }
   }
 
@@ -1247,7 +1251,7 @@ export class Guild {
     if (options.widgetEnabled !== undefined) { body.widget_enabled = options.widgetEnabled; }
     const data = this.client.rest.patch(Routes.guild(this.id), { body: body, reason: reason });
     this.raw = data;
-    if (data.name !== undefined) { this.name = data.name; }
+    if (present(data, "name")) { this.name = data.name; }
     return this;
   }
 
