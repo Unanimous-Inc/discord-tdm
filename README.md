@@ -116,7 +116,7 @@ slash("userinfo", "About a user")
   .only(PermissionFlagsBits.ManageGuild)
   .dm(false)
   .handles((ctx: any) => {
-    const who = ctx.user("who");
+    const who = ctx.userArg("who");
     ctx.say(who.username, whisper);
   });
 ```
@@ -250,11 +250,15 @@ ctx.form(modal);            // open a modal
 ```
 
 Readers: `ctx.text(name)`, `ctx.whole(name)`, `ctx.number(name)`,
-`ctx.flag(name)`, `ctx.user(name)`, `ctx.member(name)`, `ctx.channel(name)`,
+`ctx.flag(name)`, `ctx.userArg(name)`, `ctx.memberArg(name)`, `ctx.channelArg(name)`,
 `ctx.role(name)`, `ctx.mention(name)`, `ctx.file(name)`, `ctx.sub()`,
-`ctx.group()`. Autocomplete: `ctx.focused` and `ctx.pick([...])`. Modal
-submit: `ctx.value(id)`, `ctx.values(id)`, `ctx.field(id)`. Everywhere:
-`ctx.from` (user), `ctx.where` (channel), `ctx.server` (guild).
+`ctx.group()`. The three that would shadow a structure carry `Arg` — `ctx.user`
+is the person who ran the command, `ctx.channel` the channel it ran in,
+`ctx.member` their guild member — so those options are read with
+`ctx.userArg(name)`, `ctx.channelArg(name)` and `ctx.memberArg(name)`.
+Autocomplete: `ctx.focused` and `ctx.pick([...])`. Modal submit: `ctx.value(id)`,
+`ctx.values(id)`, `ctx.field(id)`. Everywhere: `ctx.from` (user), `ctx.where`
+(channel), `ctx.server` (guild).
 
 ### Embeds and components
 
@@ -308,6 +312,7 @@ bot.whenMenu("id", (interaction: StringSelectMenuInteraction) => ...);
 bot.whenComponent("id", (interaction: any) => ...);
 bot.whenComponentStarts("ticket:", (interaction: any) => ...);
 bot.whenForm("id", (interaction: ModalSubmitInteraction) => ...);
+bot.whenFormStarts("note:", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
 
@@ -419,6 +424,27 @@ bot.fetchGuildCommands(devGuildId);
 `fetchAuditLogs` takes `{ limit, before, userId, actionType }` and answers
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by
 id and users resolved through the client's cache.
+
+### Answering, and waiting on the answer
+
+`reply` answers with the message Discord created, so a view that needs another
+click keeps hold of it:
+
+```tandem
+.handles(async (ctx: CommandInteraction) => {
+  const shown = ctx.reply({ content: "Page 1", components: [row(next())] });
+  const collector = shown.componentCollector({ timeout: 60000, userId: ctx.user.id });
+  while (true) {
+    const click = await collector.next(60000);   // null when nobody clicked
+    if (click === null) { return; }
+    click.update({ content: "Page 2" });         // replaces the same message
+  }
+})
+```
+
+A resolved option is the structure, not the JSON: `ctx.userArg("who")` is a
+`User`, `ctx.memberArg("who")` a `GuildMember`, `ctx.channelArg("where")` the
+channel. That is what makes `ctx.userArg("who").toString()` a mention.
 
 ### Threads
 

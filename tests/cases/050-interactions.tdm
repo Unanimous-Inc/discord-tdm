@@ -149,7 +149,8 @@ export async fn run(): void {
       { name: "file", type: 11, value: "777777777777777777" },
     ], {
       users: { "444444444444444444": { id: "444444444444444444", username: "arti" } },
-      members: { "444444444444444444": { nick: "A" } },
+      members: { "444444444444444444": { nick: "A",
+        user: { id: "444444444444444444", username: "arti" }, roles: [] } },
       channels: { "333333333333333333": { id: "333333333333333333", name: "general" } },
       roles: { "666666666666666666": { id: "666666666666666666", name: "mod" } },
       attachments: { "777777777777777777": { id: "777777777777777777", name: "a.txt" } },
@@ -158,9 +159,9 @@ export async fn run(): void {
     eq(ctx.whole("times"), 3, "whole");
     eq(ctx.number("ratio"), 1.5, "number");
     eq(ctx.flag("loud"), true, "flag");
-    eq(ctx.user("who").username, "arti", "user");
-    eq(ctx.member("who").nick, "A", "member");
-    eq(ctx.channel("where").name, "general", "channel");
+    eq(ctx.userArg("who").username, "arti", "userArg");
+    eq(ctx.memberArg("who").nickname, "A", "memberArg is a GuildMember, so the field is nickname");
+    eq(ctx.channelArg("where").name, "general", "channelArg");
     eq(ctx.role("role").name, "mod", "role");
     eq(ctx.file("file").name, "a.txt", "file");
     eq(ctx.mention("who").username, "arti", "mention resolves a user first");
@@ -169,7 +170,7 @@ export async fn run(): void {
     eq(ctx.text("missing"), null, "a missing string is null");
     eq(ctx.whole("missing"), null, "a missing integer is null");
     eq(ctx.flag("missing"), null, "a missing boolean is null");
-    eq(ctx.user("missing"), null, "a missing user is null");
+    eq(ctx.userArg("missing"), null, "a missing user is null");
     eq(ctx.role("missing"), null, "a missing role is null");
     eq(ctx.file("missing"), null, "a missing attachment is null");
   });
@@ -181,7 +182,7 @@ export async fn run(): void {
     ]);
     eq(bare.sub(), "ban", "sub() names the subcommand");
     eq(bare.group(), null, "group() is null without a group");
-    eq(bare.user("target"), null, "a user with nothing resolved is null");
+    eq(bare.userArg("target"), null, "a user with nothing resolved is null");
     eq(bare.options.get("target"), "444444444444444444",
       "a nested value is reachable from the top");
 

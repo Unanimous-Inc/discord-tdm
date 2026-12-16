@@ -1,0 +1,300 @@
+// moderation-bot.tdm - a moderation bot a person would recognise, built out of
+// the whole library: shard-aware boot, permission-gated commands, a warning
+// store, a paginated view driven by a button collector, a confirmation, a
+// modal, an audit-log page, an automod rule list, a thread escalation and an
+// automod pass over ordinary messages.
+//
+// It is also the integration test: tests/cases/140-moderation.tdm drives every
+// handler through the fake transports and asserts what would have reached
+// Discord, the way tests/cases/100-example.tdm does for the ticket bot. An
+// example nothing runs is a claim; this one cannot rot.
+//
+//   DISCORD_TOKEN=... ../tandem/bin/tandem run examples/moderation-bot.tdm
+//
+// Without a token it builds the bot and exits, which is what the test does.
+
+import {
+  Discord, Guilds, GuildMessages, MessageContent, GuildMembers,
+  PermissionFlagsBits, required, whisper, danger, success, secondary,
+  primary, slash, button, row, form, input, display, separator, container,
+  CommandInteraction, ButtonInteraction, ModalSubmitInteraction, User,
+} from "../src/index.tdm";
+import { Collection } from "../src/core.tdm";
+
+// What the bot keeps between commands. In a real deployment this is a table;
+// here it is the cache, because the point is that it survives from one handler
+// to the next inside the process.
+export class WarningBook {
+  // key: guildId + ":" + userId, value: an array of { reason, by, at }
+  entries: Collection = new Collection();
+
+  key(guildId: string, userId: string): string { return guildId + ":" + userId; }
+
+  add(guildId: string, userId: string, reason: string, by: string, at: number): number {
+    const k: string = this.key(guildId, userId);
+    const list: any[] = this.entries.get(k) === undefined ? [] : this.entries.get(k);
+    list.push({ reason: reason, by: by, at: at });
+    this.entries.set(k, list);
+    return list.length;
+  }
+
+  of(guildId: string, userId: string): any[] {
+    const found: any = this.entries.get(this.key(guildId, userId));
+    return found === undefined ? [] : found;
+  }
+
+  count(guildId: string, userId: string): number {
+    return this.of(guildId, userId).length;
+  }
+}
+
+const PAGE: number = 2;
+const BAD_WORDS: string[] = ["slur", "spam-link"];
+
+fn pageOf(list: any[], page: number): any[] {
+  const start: number = page * PAGE;
+  const out: any[] = [];
+  for (let i = start; i < start + PAGE && i < list.length; i++) { out.push(list[i]); }
+  return out;
+}
+
+fn warningPage(name: string, list: any[], page: number): any {
+  const shown: any[] = pageOf(list, page);
+  const lines: string[] = [];
+  for (const w of shown) {
+    lines.push("- " + String(w.reason) + " (by " + String(w.by) + ")");
+  }
+  if (lines.length === 0) { lines.push("none"); }
+  const pages: number = Math.max(1, Math.ceil(list.length / PAGE));
+  return container(
+    display("**Warnings for " + name + "** (" + String(list.length) + ")"),
+    separator(),
+    display(lines.join("\n")),
+    display("page " + String(page + 1) + " of " + String(pages)),
+  );
+}
+
+fn pageRow(userId: string, page: number, pages: number): any {
+  return row(
+    button("warn:prev:" + userId, "Prev", secondary).off(page === 0),
+    button("warn:next:" + userId, "Next", secondary).off(page >= pages - 1),
+    button("warn:close:" + userId, "Close", danger),
+  );
+}
+
+// Builds the bot without connecting, so a test can replace its transports.
+export fn build(): any {
+  const bot: any = new Discord.Bot()
+    .intends(Guilds, GuildMessages, MessageContent, GuildMembers)
+    .split(2)
+    .coroutines()
+    .whenReady(() => {})
+    .whenShardReady((shard: any) => {})
+    .hears("!ping", (message: any) => { message.reply("pong"); });
+
+  const book: WarningBook = new WarningBook();
+
+  // ---- /warn : a permission-gated command with an ephemeral answer ----------
+  bot.slash(
+    slash("warn", "Warn a member")
+      .only(PermissionFlagsBits.ModerateMembers)
+      .user("member", "Who", required)
+      .text("reason", "Why", required)
+      .handles((ctx: CommandInteraction) => {
+        // Typed, not `any`: a method called through an `any` binding arrives
+        // with the wrong `this` (a compiler bug filed with the language crew),
+        // so `target.toString()` here would print the client object.
+        const target: User = ctx.userArg("member");
+        const reason: string = ctx.text("reason");
+        const total: number = book.add(ctx.guildId, target.id, reason,
+          ctx.user.id, ctx.createdTimestamp);
+        ctx.whisper("Warned " + target.toString() + " — " + String(total) +
+          " on record: " + reason);
+      }),
+  );
+
+  // ---- /warnings : a paginated view driven by a collector ------------------
+  bot.slash(
+    slash("warnings", "Show a member's warnings")
+      .user("member", "Who", required)
+      .handles(async (ctx: CommandInteraction) => {
+        // Typed, not `any`: a method called through an `any` binding arrives
+        // with the wrong `this` (a compiler bug filed with the language crew),
+        // so `target.toString()` here would print the client object.
+        const target: User = ctx.userArg("member");
+        const list: any[] = book.of(ctx.guildId, target.id);
+        const pages: number = Math.max(1, Math.ceil(list.length / PAGE));
+        let page: number = 0;
+        const shown: any = ctx.reply({
+          components: [warningPage(target.username, list, page),
+            pageRow(target.id, page, pages)],
+        });
+        // A pager has to keep listening, not wait once: the collector stays
+        // attached until Close or the timeout.
+        const collector: any = shown.componentCollector({
+          timeout: 60000, userId: ctx.user.id,
+        });
+        while (true) {
+          const click: any = await collector.next(60000);
+          if (click === null) { return null; }
+          const id: string = click.raw.data.custom_id;
+          if (id === "warn:close:" + target.id) {
+            click.update({ components: [warningPage(target.username, list, page)] });
+            return null;
+          }
+          if (id === "warn:next:" + target.id) { page = Math.min(page + 1, pages - 1); }
+          if (id === "warn:prev:" + target.id) { page = Math.max(page - 1, 0); }
+          click.update({
+            components: [warningPage(target.username, list, page),
+              pageRow(target.id, page, pages)],
+          });
+        }
+      }),
+  );
+
+  // ---- /kick : a confirmation the invoker alone can answer ------------------
+  bot.slash(
+    slash("kick", "Kick a member, after asking")
+      .only(PermissionFlagsBits.KickMembers)
+      .user("member", "Who", required)
+      .handles((ctx: CommandInteraction) => {
+        // Typed, not `any`: a method called through an `any` binding arrives
+        // with the wrong `this` (a compiler bug filed with the language crew),
+        // so `target.toString()` here would print the client object.
+        const target: User = ctx.userArg("member");
+        const shown: any = ctx.reply({
+          content: "Kick " + target.toString() + "?",
+          components: [row(
+            button("kick:yes:" + target.id, "Kick", danger),
+            button("kick:no:" + target.id, "Keep", success),
+          )],
+        });
+        const clicked: any = shown.awaitMessageComponent({
+          timeout: 20000, userId: ctx.user.id,
+        });
+        return clicked.then((click: any) => {
+          if (click === null) { return ctx.followUp("Nobody answered; nobody was kicked"); }
+          if (click.raw.data.custom_id === "kick:yes:" + target.id) {
+            const member: any = ctx.guild === undefined
+              ? null : ctx.guild.members.get(target.id);
+            if (member !== null && member !== undefined) { member.kick("confirmed"); }
+            return click.update({ content: "Kicked " + target.toString(), components: [] });
+          }
+          return click.update({ content: "Kept " + target.toString(), components: [] });
+        });
+      }),
+  );
+
+  // ---- /note : a modal, answered through whenForm --------------------------
+  bot.slash(
+    slash("note", "Add a private note about a member")
+      .only(PermissionFlagsBits.ModerateMembers)
+      .user("member", "Who", required)
+      .handles((ctx: CommandInteraction) => {
+        // Typed, not `any`: a method called through an `any` binding arrives
+        // with the wrong `this` (a compiler bug filed with the language crew),
+        // so `target.toString()` here would print the client object.
+        const target: User = ctx.userArg("member");
+        ctx.form(form("note:" + target.id, "Note about " + target.username)
+          .input(input("body", "The note").needed(true).long(true)));
+      }),
+  );
+
+  bot.whenFormStarts("note:", (ctx: ModalSubmitInteraction) => {
+    const id: string = ctx.raw.data.custom_id.slice("note:".length);
+    const body: string = ctx.value("body");
+    book.add(ctx.guildId, id, "note: " + body, ctx.user.id, ctx.createdTimestamp);
+    ctx.whisper("Noted for <@" + id + ">");
+  });
+
+  // ---- /audit : one page of the audit log, read as structures --------------
+  bot.slash(
+    slash("audit", "The last few things that happened here")
+      .only(PermissionFlagsBits.ViewAuditLog)
+      .handles((ctx: CommandInteraction) => {
+        const guild: any = ctx.guild;
+        if (guild === undefined) { ctx.whisper("Only in a server"); return; }
+        const logs: any = guild.fetchAuditLogs({ limit: 3 });
+        const lines: string[] = [];
+        for (const entry of logs.entries.values()) {
+          const who: any = logs.users.get(entry.userId);
+          lines.push(String(entry.action) + " by " +
+            (who === undefined ? "unknown" : who.username) +
+            (entry.reason === "" ? "" : ": " + entry.reason));
+        }
+        if (lines.length === 0) { lines.push("nothing yet"); }
+        ctx.reply(lines.join("\n"));
+      }),
+  );
+
+  // ---- /rules : the guild's automod rules ----------------------------------
+  bot.slash(
+    slash("rules", "What auto-moderation is switched on")
+      .handles((ctx: CommandInteraction) => {
+        const guild: any = ctx.guild;
+        if (guild === undefined) { ctx.whisper("Only in a server"); return; }
+        const rules: any = guild.fetchAutoModerationRules();
+        if (rules.size === 0) { ctx.reply("No auto-moderation rules"); return; }
+        const lines: string[] = [];
+        for (const rule of rules.values()) {
+          lines.push((rule.enabled ? "on  " : "off ") + rule.name);
+        }
+        ctx.reply(lines.join("\n"));
+      }),
+  );
+
+  // ---- /escalate : open a thread with the history in it --------------------
+  bot.slash(
+    slash("escalate", "Open a thread about a member")
+      .only(PermissionFlagsBits.ManageThreads)
+      .user("member", "Who", required)
+      .handles((ctx: CommandInteraction) => {
+        // Typed, not `any`: a method called through an `any` binding arrives
+        // with the wrong `this` (a compiler bug filed with the language crew),
+        // so `target.toString()` here would print the client object.
+        const target: User = ctx.userArg("member");
+        const channel: any = ctx.channel;
+        if (channel === undefined) { ctx.whisper("No channel to open a thread in"); return; }
+        const thread: any = channel.createThread({
+          name: "case: " + target.username, type: 11, auto_archive_duration: 1440,
+        });
+        thread.send("Case for " + target.toString() + " — " +
+          String(book.count(ctx.guildId, target.id)) + " warnings");
+        ctx.whisper("Opened " + thread.toString());
+      }),
+  );
+
+  // ---- the automod pass over ordinary messages -----------------------------
+  bot.whenMessage((message: any) => {
+    if (message.guildId === "") { return; }
+    if (message.member === null || message.member === undefined) { return; }
+    // A moderator is never moderated, and neither is the bot itself: anyone
+    // who can delete messages here is exempt from the pass.
+    if (message.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+      return;
+    }
+    const body: string = message.content.toLowerCase();
+    for (const word of BAD_WORDS) {
+      if (body.indexOf(word) >= 0) {
+        message.delete();
+        book.add(message.guildId, message.author.id, "auto: " + word, "automod",
+          message.createdTimestamp);
+        return;
+      }
+    }
+  });
+
+  return bot;
+}
+
+// Without a token the bot is built and nothing connects, which is what the
+// test does too.
+const token: string = os.getenv("DISCORD_TOKEN") ?? "";
+if (token === "") {
+  process.stdout.write("moderation-bot: built, no token, nothing connected\n");
+} else {
+  const bot: any = build();
+  os.onSignal(os.SIGINT, () => bot.stop());
+  os.onSignal(os.SIGTERM, () => bot.stop());
+  await bot.hook(token);
+}

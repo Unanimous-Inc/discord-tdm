@@ -126,6 +126,7 @@ export class Client extends Emitter {
   collectorsByMessage: any = {};
   collectorsAnyMessage: any[] = [];
   modalHandlers: any = {};
+  modalPrefixes: any[] = [];
   autocompleteHandlers: any = {};
 
   constructor(intents: number = 0) {
@@ -408,6 +409,13 @@ export class Client extends Emitter {
     return this;
   }
 
+  // A modal id often carries who or what it is about - "note:1174..." - and an
+  // exact id cannot be registered ahead of time, which components already
+  // answer with `whenComponentStarts`. Modals get the same.
+  whenFormStarts(prefix: string, handler: fn): Client {
+    this.modalPrefixes.push({ prefix: prefix, handler: handler });
+    return this;
+  }
   whenForm(customId: string, handler: fn): Client {
     this.modalHandlers[customId] = handler;
     return this;
@@ -625,7 +633,10 @@ export class Client extends Emitter {
     if (interaction.type === InteractionType.ModalSubmit) {
       const customId: string = interaction.raw.data.custom_id;
       const handler = optional(this.modalHandlers, customId, null);
-      if (handler !== null) { handler(interaction); }
+      if (handler !== null) { handler(interaction); return; }
+      for (const entry of this.modalPrefixes) {
+        if (customId.startsWith(entry.prefix)) { entry.handler(interaction); return; }
+      }
     }
   }
 

@@ -1,0 +1,350 @@
+// The integration test: examples/moderation-bot.tdm, driven entirely through
+// the fake transports. Every area here asks the bot what a person would ask it
+// in a server, and asserts what would have reached Discord.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/140-moderation.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { build } from "../../examples/moderation-bot.tdm";
+import { Guild, GuildMember } from "../../src/structures.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "910000000000000001";
+const MOD: string = "1174109840999087000";
+const MEMBER: string = "1174109840999087001";
+const MOD_ROLE: string = "930000000000000001";
+
+fn wired(): any {
+  const bot: any = build();
+  const rest = new FakeRest();
+  bot.rest.withTransport(rest);
+  bot.applicationId = "2";
+
+  const guild: any = new Guild(bot, {
+    id: GUILD, name: "The Guild", owner_id: "1",
+    roles: [
+      { id: GUILD, name: "@everyone", color: 0, hoist: false, managed: false,
+        mentionable: false, position: 0,
+        permissions: String(PermissionFlagsBits.ViewChannel +
+          PermissionFlagsBits.SendMessages) },
+      { id: MOD_ROLE, name: "mod", color: 0, hoist: false, managed: false,
+        mentionable: false, position: 1,
+        permissions: String(PermissionFlagsBits.ManageMessages +
+          PermissionFlagsBits.ModerateMembers + PermissionFlagsBits.KickMembers) },
+    ],
+  });
+  bot.guilds.set(guild.id, guild);
+  guild.members.set(MOD, new GuildMember(bot, GUILD, {
+    user: { id: MOD, username: "mod" }, roles: [MOD_ROLE],
+    joined_at: "2024-01-01T00:00:00Z",
+  }));
+  bot._addChannel({
+    id: CHANNEL, type: 0, name: "general", guild_id: GUILD, position: 0,
+    topic: null, nsfw: false, rate_limit_per_user: 0, permission_overwrites: [],
+    parent_id: null, last_message_id: null,
+  });
+  return { bot: bot, rest: rest, guild: guild };
+}
+
+// The click names the message it sits on: a collector is attached to one
+// message, so a click on another is somebody else's business.
+fn click(id: string, userId: string, custom: string,
+          messageId: string): any {
+  return {
+    id: id, application_id: "2", token: "tok-" + id, type: 3,
+    channel_id: CHANNEL, guild_id: GUILD,
+    user: { id: userId, username: "someone" },
+    message: { id: messageId, channel_id: CHANNEL },
+    data: { custom_id: custom, component_type: 2 },
+  };
+}
+
+fn modal(id: string, custom: string, body: string): any {
+  return {
+    id: id, application_id: "2", token: "tok-" + id, type: 5,
+    channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+    data: { custom_id: custom, components: [
+      { type: 1, components: [
+        { type: 4, custom_id: "body", value: body },
+      ] },
+    ] },
+  };
+}
+
+// A user option is only readable through `resolved`, which is where Discord
+// puts the object; the value is just the id.
+fn resolvedUser(id: string, username: string): any {
+  const users: any = {};
+  users[id] = { id: id, username: username };
+  return { users: users };
+}
+
+fn command(bot: any, id: string, name: string, options: any[],
+           resolved: any = null): void {
+  const data: any = { id: "5", name: name, type: 1, options: options };
+  if (resolved !== null) { data.resolved = resolved; }
+  bot._dispatch("INTERACTION_CREATE", {
+    id: id, application_id: "2", token: "tok-" + id, type: 2,
+    channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+    member: { user: { id: MOD, username: "mod" }, roles: [MOD_ROLE],
+      joined_at: "2024-01-01T00:00:00Z" },
+    data: data,
+  });
+}
+
+fn target(): any { return resolvedUser(MEMBER, "someone"); }
+
+// What a create-message answer looks like: a message, not just an id. The
+// library answers a `Message` from `reply`, which is what `awaitMessageComponent`
+// needs - a fixture that returned `{ id }` alone would be testing a shape
+// Discord never sends.
+fn fullMessage(id: string): string {
+  return JSON.stringify({
+    id: id, channel_id: CHANNEL, guild_id: GUILD, content: "",
+    author: { id: "2", username: "moderation-bot" }, timestamp: "2024-01-01T12:00:00+00:00",
+    type: 0, embeds: [], attachments: [], mentions: [], components: [],
+    pinned: false, flags: 0,
+  });
+}
+
+// Every display inside a container, joined: the page marker is its own one.
+fn texts(container: any): string {
+  const parts: string[] = [];
+  for (const c of container.components) {
+    if (c.content !== undefined) { parts.push(c.content); }
+  }
+  return parts.join("\n");
+}
+
+fn userOption(name: string, id: string): any {
+  return { name: name, type: 6, value: id };
+}
+fn textOption(name: string, value: string): any {
+  return { name: name, type: 3, value: value };
+}
+
+fn message(bot: any, id: string, author: string, roles: any[], content: string): void {
+  bot._dispatch("MESSAGE_CREATE", {
+    id: id, channel_id: CHANNEL, guild_id: GUILD,
+    author: { id: author, username: "someone" },
+    member: { user: { id: author, username: "someone" }, roles: roles,
+      joined_at: "2024-01-01T00:00:00Z" },
+    content: content, timestamp: "2024-01-01T12:00:00+00:00",
+    mentions: [], mention_roles: [], attachments: [], embeds: [], reactions: [],
+    pinned: false, type: 0, flags: 0, components: [],
+  });
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("warn", () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, fullMessage("920000000000000001"));
+    command(bot, "11", "warn", [userOption("member", MEMBER),
+      textOption("reason", "spamming")], target());
+    eq(rest.last.method, "POST", "the answer is an interaction callback");
+    check(rest.last.url.indexOf("/interactions/11/tok-11/callback") > 0,
+      "on the interaction it answers");
+    const body: any = rest.body();
+    eq(body.type, 4, "a channel message with source");
+    eq(body.data.flags, 64, "whispered: only the moderator sees it");
+    check(body.data.content.indexOf("Warned <@" + MEMBER + ">") === 0,
+      "naming the member: " + body.data.content);
+    check(body.data.content.indexOf("1 on record") > 0, "with the count");
+    check(body.data.content.indexOf("spamming") > 0, "and the reason");
+  });
+
+  await area("warnings-pages", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    // Three warnings, two to a page.
+    for (const reason of ["first", "second", "third"]) {
+      rest.answer(200, fullMessage("920000000000000001"));
+      command(bot, "w", "warn", [userOption("member", MEMBER),
+        textOption("reason", reason)], target());
+    }
+
+    rest.answer(200, fullMessage("920000000000000002"));
+    command(bot, "20", "warnings", [userOption("member", MEMBER)], target());
+    // The pager's handler is async, so its reply lands on the next tick.
+    await delay(10);
+    const first: any = rest.body().data;
+    const shown: string = texts(first.components[0]);
+    check(shown.indexOf("first") > 0, "page one shows the first warning");
+    check(shown.indexOf("second") > 0, "and the second");
+    check(shown.indexOf("third") < 0, "but not the third");
+    check(shown.indexOf("page 1 of 2") > 0, "and says which page it is");
+    const buttons: any[] = first.components[1].components;
+    eq(buttons[0].disabled, true, "prev is off on the first page");
+    eq(buttons[1].disabled, false, "next is on");
+
+    // The moderator clicks Next: the same message is replaced with page two.
+    rest.answer(200, fullMessage("920000000000000001"));
+    // The handler's coroutine starts on the next tick, which in a server is
+    // where the click always lands: a person has to see the buttons first.
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", click("21", MOD, "warn:next:" + MEMBER, "920000000000000002"));
+    await delay(30);
+    const update: any = rest.body();
+    eq(update.type, 7, "a click updates the message it was on");
+    const page: string = texts(update.data.components[0]);
+    check(page.indexOf("third") > 0, "page two has the third warning");
+    check(page.indexOf("page 2 of 2") > 0, "and says so");
+    eq(update.data.components[1].components[1].disabled, true,
+      "next is off on the last page");
+
+    rest.answer(200, fullMessage("920000000000000001"));
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", click("22", MOD, "warn:close:" + MEMBER, "920000000000000002"));
+    await delay(30);
+    eq(rest.body().data.components.length, 1,
+      "close takes the buttons away and leaves the list");
+  });
+
+  await area("kick-confirm", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, fullMessage("920000000000000003"));
+    command(bot, "30", "kick", [userOption("member", MEMBER)], target());
+    check(rest.body().data.content.indexOf("Kick <@" + MEMBER + ">?") === 0,
+      "it asks first");
+
+    // Keep: no request leaves for the member.
+    rest.answer(200, fullMessage("920000000000000003"));
+    const before: number = rest.count;
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", click("31", MOD, "kick:no:" + MEMBER, "920000000000000003"));
+    await delay(30);
+    eq(rest.body().data.content, "Kept <@" + MEMBER + ">", "keep says so");
+    eq(rest.count, before + 1, "and asks Discord for nothing else");
+
+    // Kick: the confirmation is the only thing that removes a member.
+    rest.answer(200, fullMessage("920000000000000004"));
+    command(bot, "32", "kick", [userOption("member", MEMBER)], target());
+    rest.answer(200, fullMessage("920000000000000004"));
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", click("33", MOD, "kick:yes:" + MEMBER, "920000000000000004"));
+    await delay(30);
+    eq(rest.body().data.content, "Kicked <@" + MEMBER + ">", "kick says so");
+  });
+
+  await area("note-modal", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, JSON.stringify({}));
+    command(bot, "40", "note", [userOption("member", MEMBER)], target());
+    const body: any = rest.body();
+    eq(body.type, 9, "the answer is a modal");
+    eq(body.data.custom_id, "note:" + MEMBER, "named for the member");
+    eq(body.data.components[0].components[0].custom_id, "body", "with one input");
+
+    rest.answer(200, fullMessage("920000000000000005"));
+    bot._dispatch("INTERACTION_CREATE", modal("41", "note:" + MEMBER, "watch this one"));
+    await delay(30);
+    const reply: any = rest.body().data;
+    eq(reply.flags, 64, "the modal's answer is whispered");
+    check(reply.content.indexOf("Noted for <@" + MEMBER + ">") === 0, "and names them");
+
+    // The note is in the book, so it shows on the member's warnings page.
+    rest.answer(200, fullMessage("920000000000000006"));
+    command(bot, "42", "warnings", [userOption("member", MEMBER)], target());
+    await delay(10);
+    const noted: string = texts(rest.body().data.components[0]);
+    check(noted.indexOf("note: watch this one") > 0, "the note is on record");
+  });
+
+  await area("audit-and-rules", () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, JSON.stringify({
+      audit_log_entries: [
+        { id: "1", action_type: 20, user_id: MOD, reason: "spam" },
+        { id: "2", action_type: 10 },
+      ],
+      users: [{ id: MOD, username: "mod" }],
+    }));
+    command(bot, "50", "audit", []);
+    // The read is the request before the reply, which is the last one.
+    const read: string = rest.at(rest.count - 2).url;
+    check(read.indexOf("/guilds/" + GUILD + "/audit-logs") > 0,
+      "it reads the guild's audit log: " + read);
+    check(read.indexOf("limit=3") > 0, "for one page of three: " + read);
+    const content: string = rest.body().data.content;
+    check(content.indexOf("20 by mod: spam") >= 0, "the entry and who did it: " + content);
+    check(content.indexOf("10 by unknown") >= 0, "and an entry with no user: " + content);
+
+    rest.answer(200, JSON.stringify([
+      { id: "1", guild_id: GUILD, name: "no slurs", creator_id: MOD, event_type: 1,
+        trigger_type: 1, actions: [], enabled: true },
+      { id: "2", guild_id: GUILD, name: "no links", creator_id: MOD, event_type: 1,
+        trigger_type: 1, actions: [], enabled: false },
+    ]));
+    command(bot, "51", "rules", []);
+    const rules: string = rest.body().data.content;
+    check(rules.indexOf("on  no slurs") >= 0, "an enabled rule says on: " + rules);
+    check(rules.indexOf("off no links") >= 0, "a disabled one says off: " + rules);
+  });
+
+  await area("escalate-thread", () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, JSON.stringify({ id: "910000000000000010", type: 11,
+      name: "case: someone", channel_id: CHANNEL, guild_id: GUILD }));
+    rest.answer(200, fullMessage("920000000000000010"));
+    rest.answer(200, fullMessage("920000000000000011"));
+    command(bot, "60", "escalate", [userOption("member", MEMBER)], target());
+    check(rest.at(0).url.indexOf("/channels/" + CHANNEL + "/threads") > 0,
+      "the thread is created on the channel");
+    eq(rest.body(0).name, "case: someone", "named after the member");
+    eq(rest.body(0).type, 11, "a public thread");
+    check(rest.at(1).url.indexOf("/channels/910000000000000010/messages") > 0,
+      "the case note goes into the thread");
+    check(rest.body(2).data.content.indexOf("Opened <#910000000000000010>") === 0,
+      "and the moderator is told which thread");
+  });
+
+  await area("automod", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    // A moderator saying it: the bot leaves it alone.
+    rest.reset();
+    message(bot, "70", MOD, [MOD_ROLE], "that is a slur and I am quoting it");
+    eq(rest.count, 0, "a moderator is never moderated, even in the automod pass" +
+      (rest.count === 0 ? "" : ": " + rest.at(0).method + " " + rest.at(0).url));
+
+    // A plain member saying it: the message goes and a warning is recorded.
+    rest.reset();
+    message(bot, "71", MEMBER, [], "here is a spam-link for everyone");
+    eq(rest.last.method, "DELETE", "the message is deleted");
+    eq(rest.last.url, "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/71",
+      "the one that matched");
+
+    rest.answer(200, fullMessage("920000000000000007"));
+    command(bot, "72", "warnings", [userOption("member", MEMBER)], target());
+    await delay(10);
+    const noted: string = texts(rest.body().data.components[0]);
+    check(noted.indexOf("auto: spam-link") > 0, "and the warning is on record");
+
+    // A clean message costs nothing.
+    rest.reset();
+    message(bot, "73", MEMBER, [], "good morning everyone");
+    eq(rest.count, 0, "an ordinary message sends no request at all");
+  });
+}
