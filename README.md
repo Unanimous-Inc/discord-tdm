@@ -88,10 +88,13 @@ Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
 five rounds is the number to read, and a row that moved by less than the load
 difference between two runs is not a result.
 
-`interactions` runs one row per process on purpose: this runtime segfaults
-(exit 139, no message) after a few thousand `JSON.parse` calls or structure
-constructions in one program, and `benchmarks/repro-json-parse-crash.tdm` is the
-twenty-line program that shows it with no library involved.
+`interactions` runs one row per process on purpose: a program that ran all four
+used to end with exit 139 and no message past a few thousand `JSON.parse` calls
+or structure constructions. That was a Tandem collector fault — it read an object
+map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
+`b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the twenty-line program
+that showed it with no library involved, and its header says what it really was
+rather than the cumulative-allocation reading it was first reported as.
 
 ## The syntax
 

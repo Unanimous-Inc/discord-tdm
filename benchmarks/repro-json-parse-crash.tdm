@@ -1,14 +1,41 @@
-// The Tandem runtime segfaults on repeated JSON.parse, reported with the
-// numbers this program prints.
+// A Tandem runtime segfault this library found, kept as the record of what it
+// looked like from outside. The program is unchanged; the explanation of it was
+// wrong for a day and is corrected here, because a repro with a false cause is
+// worse than no repro.
 //
 //   ../tandem/bin/tandem run benchmarks/repro-json-parse-crash.tdm -- 5000
 //   ../tandem/bin/tandem run benchmarks/repro-json-parse-crash.tdm -- 10000
 //
-// 5,000 parses of the frame below exit 0; 10,000 exit 139 with no message and
-// nothing on stderr. The threshold moves with the heap, so the count is
-// cumulative bytes, not calls: parsing a 25-byte object 50,000 times (1.2 MB of
-// input) survives, while 10,000 x 757 bytes (7.6 MB) does not. Nothing here
-// touches discord.tdm: no dispatch, no structures, no sockets.
+// What we saw: 5,000 parses of the frame below exit 0 and 10,000 exit 139 with
+// no message and nothing on stderr, and the threshold moved when the heap moved,
+// so we reported it as a cumulative-allocation limit and characterised it in
+// bytes (1.2 MB survives, 7.6 MB dies). That reading was wrong in the way that
+// matters: it pointed at allocation when the fault was in the collector's block
+// typing.
+//
+// What it actually was: `drain_marks` asked a marked block what it was by
+// reading the first four bytes of its payload as a tag. Heap blocks are untyped
+// - object map slot tables, Value buffers and string bytes share the arena with
+// tagged blocks - so a 16-slot key table whose slot 0 holds key index 5 (and 5
+// is T_CORO) read as a coroutine, and the collector then loaded `stack` and
+// `stack_size` from that table and scanned the range as a C stack. A Discord
+// frame's `author`/`user` object hashes `id` into slot 0 with key index 5, which
+// is why every parse of a frame like this one builds the right table; nothing
+// about the size of the document was ever the trigger.
+//
+// The test that separated the two readings: two iterations (about 1.5 KB
+// allocated) under TANDEM_GC_STRESS=1 died, and `TANDEM_GC_OFF=1` survives
+// 4,000 - a fault inside a collection, not a byte count. Eight-key literal
+// objects of the same byte cost survive 100,000 iterations because their slot 0
+// holds key index 3.
+//
+// Fixed in tandem at b8ba9df: `Block.kind` is written by the allocator only, and
+// a coroutine block is the only block the collector scans as one. Post-fix the
+// runtime crew recorded exit 0 at 20,000 parses, at 100,000 for the 757-byte
+// frame, and at 2 iterations under GC stress. The numbers in this file were
+// taken on d4f8288, before that fix.
+//
+// Nothing here touches discord.tdm: no dispatch, no structures, no sockets.
 const text: string = JSON.stringify({
   id: "1174109840999087623", application_id: "222222222222222222",
   token: "interaction-token-that-is-about-ninety-characters-long-aaaaaaaaaaaaaaaaaaaa",
