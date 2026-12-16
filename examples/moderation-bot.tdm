@@ -1,8 +1,9 @@
 // moderation-bot.tdm - a moderation bot a person would recognise, built out of
 // the whole library: shard-aware boot, permission-gated commands, a warning
 // store, a paginated view driven by a button collector, a confirmation, a
-// modal, an audit-log page, an automod rule list, a thread escalation and an
-// automod pass over ordinary messages.
+// modal, an audit-log page, an automod rule list, a thread escalation, a
+// deferred purge with autocomplete on its options, a select menu and a paged
+// read of channel history, and an automod pass over ordinary messages.
 //
 // It is also the integration test: tests/cases/140-moderation.tdm drives every
 // handler through the fake transports and asserts what would have reached
@@ -16,8 +17,9 @@
 import {
   Discord, Guilds, GuildMessages, MessageContent, GuildMembers,
   PermissionFlagsBits, required, whisper, danger, success, secondary,
-  primary, slash, button, row, form, input, display, separator, container,
-  CommandInteraction, ButtonInteraction, ModalSubmitInteraction, User,
+  primary, slash, button, row, menu, form, input, display, separator, container,
+  CommandInteraction, ButtonInteraction, ModalSubmitInteraction, AutocompleteInteraction,
+  User,
 } from "../src/index.tdm";
 import { Collection } from "../src/core.tdm";
 
@@ -261,6 +263,76 @@ export fn build(): any {
         thread.send("Case for " + target.toString() + " — " +
           String(book.count(ctx.guildId, target.id)) + " warnings");
         ctx.whisper("Opened " + thread.toString());
+      }),
+  );
+
+  // ---- /purge : a deferred answer, and autocomplete on its options ---------
+  bot.slash(
+    slash("purge", "Delete the last few messages")
+      .only(PermissionFlagsBits.ManageMessages)
+      .whole("count", "How many", required).range(1, 50).auto()
+      .handles((ctx: CommandInteraction) => {
+        // Anything that talks to Discord takes a moment; acknowledge first,
+        // answer later, so the click does not time out.
+        ctx.think(true);
+        const channel: any = ctx.channel;
+        const count: number = ctx.whole("count");
+        const fetched: any = channel.fetchMessages({ limit: count });
+        // Nothing to delete is nothing to send: Discord's bulk endpoint wants
+        // two to a hundred ids, and an empty one is a bad request.
+        if (fetched.size > 0) { channel.bulkDelete(fetched.keys()); }
+        ctx.edit("Deleted " + String(fetched.size) + " messages");
+      }),
+  );
+
+  // The autocomplete half: what the count field offers while it is being typed.
+  bot.whenTyping("purge", (ctx: AutocompleteInteraction) => {
+    ctx.pick(["5", "10", "25"]);
+  });
+
+  // ---- /punish : a select menu, and a rule that has to be chosen -----------
+  bot.slash(
+    slash("punish", "Choose what happens to a member")
+      .only(PermissionFlagsBits.ModerateMembers)
+      .user("member", "Who", required)
+      .handles(async (ctx: CommandInteraction) => {
+        const target: User = ctx.userArg("member");
+        const shown: any = ctx.reply({
+          content: "What happens to " + target.toString() + "?",
+          components: [row(menu("punish:pick:" + target.id)
+            .option("Warn", "warn", "Add a warning")
+            .option("Timeout", "timeout", "An hour in the corner")
+            .option("Nothing", "none", "Let it go"))],
+        });
+        const click: any = await shown.awaitMessageComponent({
+          timeout: 30000, userId: ctx.user.id,
+        });
+        if (click === null) { return null; }
+        const chosen: string = click.raw.data.values[0];
+        if (chosen === "none") {
+          return click.update({ content: "Nothing happens to " + target.toString(),
+            components: [] });
+        }
+        const total: number = book.add(ctx.guildId, target.id, "punish: " + chosen,
+          ctx.user.id, ctx.createdTimestamp);
+        return click.update({ content: target.toString() + ": " + chosen + " (" +
+          String(total) + " on record)", components: [] });
+      }),
+  );
+
+  // ---- /history : a page of history, walked a hundred at a time ----------
+  bot.slash(
+    slash("history", "How much of this channel's history is yours")
+      .whole("limit", "How far back").range(1, 100)
+      .handles(async (ctx: CommandInteraction) => {
+        const channel: any = ctx.channel;
+        const limit: number = ctx.whole("limit") === null ? 50 : ctx.whole("limit");
+        const page: any = await channel.fetchAllMessages({ limit: limit });
+        let mine: number = 0;
+        for (const m of page.values()) {
+          if (m.author.id === ctx.user.id) { mine++; }
+        }
+        ctx.reply(String(page.size) + " read, " + String(mine) + " of them yours");
       }),
   );
 
