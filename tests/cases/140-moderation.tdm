@@ -124,6 +124,11 @@ fn userOption(name: string, id: string): any {
 fn textOption(name: string, value: string): any {
   return { name: name, type: 3, value: value };
 }
+// An integer option's value is a number in the payload, not a string: the
+// resolver reads it into a `number` and refuses anything else.
+fn wholeOption(name: string, value: number): any {
+  return { name: name, type: 4, value: value };
+}
 
 fn message(bot: any, id: string, author: string, roles: any[], content: string): void {
   bot._dispatch("MESSAGE_CREATE", {
@@ -316,6 +321,182 @@ export async fn run(): void {
       "the case note goes into the thread");
     check(rest.body(2).data.content.indexOf("Opened <#910000000000000010>") === 0,
       "and the moderator is told which thread");
+  });
+
+  // A command that talks to Discord before it can answer acknowledges first:
+  // the click is answered in the second it happened, the answer follows.
+  await area("purge-deferred", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, "");
+    rest.answer(200, JSON.stringify([
+      { id: "920000000000000101", channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
+        content: "one", timestamp: "2024-01-01T12:00:00+00:00", type: 0, embeds: [],
+        attachments: [], mentions: [], components: [], pinned: false, flags: 0 },
+      { id: "920000000000000102", channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
+        content: "two", timestamp: "2024-01-01T12:00:01+00:00", type: 0, embeds: [],
+        attachments: [], mentions: [], components: [], pinned: false, flags: 0 },
+    ]));
+    rest.answer(204, "");
+    rest.answer(200, fullMessage("920000000000000103"));
+    command(bot, "80", "purge", [wholeOption("count", 10)]);
+    await delay(30);
+
+    eq(rest.count, 4, "acknowledge, read the history, delete it, answer" +
+      (rest.count === 4 ? "" : ": " + String(rest.count)));
+    eq(rest.at(0).method, "POST", "the click is answered before anything is read");
+    eq(rest.body(0).type, 5, "with \"thinking\"");
+    eq(rest.body(0).data.flags, 64, "quietly, so the purge is not announced by its own command");
+    check(rest.at(1).url.indexOf("/channels/" + CHANNEL + "/messages?limit=10") > 0,
+      "the history is read with the count asked for: " + rest.at(1).url);
+    check(rest.at(2).url.indexOf("/messages/bulk-delete") > 0, "and deleted in one call");
+    eq(rest.body(2).messages.length, 2, "both messages it read");
+    eq(rest.at(3).method, "PATCH", "then the thinking message is edited");
+    check(rest.at(3).url.indexOf("tok-80") > 0,
+      "on the interaction that started it: " + rest.at(3).url);
+    eq(rest.body(3).content, "Deleted 2 messages", "and says what it did");
+
+    // An empty page is nothing to delete, so nothing is deleted.
+    rest.reset();
+    rest.answer(200, "");
+    rest.answer(200, JSON.stringify([]));
+    rest.answer(200, fullMessage("920000000000000104"));
+    command(bot, "81", "purge", [wholeOption("count", 3)]);
+    await delay(30);
+    eq(rest.count, 3, "no delete request for an empty page");
+    eq(rest.body().content, "Deleted 0 messages", "an empty page says so, not \"undefined\"");
+  });
+
+  await area("purge-autocomplete", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, "");
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "82", application_id: "2", token: "tok-82", type: 4,
+      channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+      data: { id: "5", name: "purge", type: 1, options: [
+        { name: "count", type: 3, value: "1", focused: true },
+      ] },
+    });
+    await delay(20);
+    eq(rest.last.method, "POST", "typing is answered");
+    check(rest.last.url.indexOf("/interactions/82/tok-82/callback") > 0, "on the interaction");
+    eq(rest.body().type, 8, "with an autocomplete result");
+    const choices: any[] = rest.body().data.choices;
+    eq(choices.length, 3, "three offers");
+    eq(choices[0].value, "5", "the first is five");
+    eq(choices[2].value, "25", "the last is twenty-five");
+
+    // A command with no autocomplete handler is not answered by this one.
+    rest.reset();
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "83", application_id: "2", token: "tok-83", type: 4,
+      channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+      data: { id: "5", name: "warn", type: 1, options: [
+        { name: "member", type: 6, value: MEMBER, focused: true },
+      ] },
+    });
+    await delay(20);
+    eq(rest.count, 0, "another command's typing is somebody else's handler");
+  });
+
+  await area("punish-menu", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, fullMessage("920000000000000110"));
+    command(bot, "90", "punish", [userOption("member", MEMBER)], target());
+    await delay(20);
+    const menu: any = rest.body().data.components[0].components[0];
+    eq(menu.type, 3, "a select menu is offered");
+    eq(menu.custom_id, "punish:pick:" + MEMBER, "named for the member it is about");
+    eq(menu.options.length, 3, "with three punishments");
+    eq(menu.options[1].value, "timeout", "one of them a timeout");
+
+    // The moderator picks: the menu's message is replaced with the outcome.
+    rest.reset();
+    rest.answer(200, "");
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "91", application_id: "2", token: "tok-91", type: 3,
+      channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+      message: { id: "920000000000000110", channel_id: CHANNEL },
+      data: { custom_id: "punish:pick:" + MEMBER, component_type: 3, values: ["warn"] },
+    });
+    await delay(30);
+    eq(rest.last.method, "POST", "the click is answered through the callback");
+    check(rest.last.url.indexOf("/interactions/91/tok-91/callback") > 0,
+      "with the same token, so Discord replaces the message it is on");
+    eq(rest.body().type, 7, "an update of the message the menu sits on");
+    const done: any = rest.body().data;
+    check(done.content.indexOf("<@" + MEMBER + ">: warn (1 on record)") === 0,
+      "the choice is named and counted: " + done.content);
+    eq(done.components.length, 0, "and the menu is gone");
+
+    // Choosing "nothing" records nothing.
+    rest.reset();
+    rest.answer(200, fullMessage("920000000000000111"));
+    command(bot, "92", "punish", [userOption("member", MEMBER)], target());
+    await delay(20);
+    rest.reset();
+    rest.answer(200, "");
+    await delay(10);
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "93", application_id: "2", token: "tok-93", type: 3,
+      channel_id: CHANNEL, guild_id: GUILD, user: { id: MOD, username: "mod" },
+      message: { id: "920000000000000111", channel_id: CHANNEL },
+      data: { custom_id: "punish:pick:" + MEMBER, component_type: 3, values: ["none"] },
+    });
+    await delay(30);
+    check(rest.body().data.content.indexOf("Nothing happens to <@" + MEMBER + ">") === 0,
+      "letting it go says so: " + rest.body().data.content);
+
+    // The count did not move for it: the first punish is still the only one.
+    rest.reset();
+    rest.answer(200, fullMessage("920000000000000112"));
+    command(bot, "94", "warnings", [userOption("member", MEMBER)], target());
+    await delay(20);
+    const listed: string = texts(rest.body().data.components[0]);
+    check(listed.indexOf("punish: warn") > 0, "the punish is on record");
+    check(listed.indexOf("punish: none") < 0, "but not the one that did nothing");
+  });
+
+  await area("history-page", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    const page: any[] = [];
+    for (const [id, author] of [["920000000000000201", MOD],
+                                ["920000000000000202", MEMBER],
+                                ["920000000000000203", MOD]]) {
+      page.push({ id: id, channel_id: CHANNEL, author: { id: author, username: "someone" },
+        content: "hi", timestamp: "2024-01-01T12:00:00+00:00", type: 0, embeds: [],
+        attachments: [], mentions: [], components: [], pinned: false, flags: 0 });
+    }
+    rest.answer(200, JSON.stringify(page));
+    rest.answer(200, fullMessage("920000000000000210"));
+    command(bot, "95", "history", []);
+    await delay(40);
+
+    check(rest.at(0).url.indexOf("/channels/" + CHANNEL + "/messages?limit=50") > 0,
+      "the default page is fifty messages: " + rest.at(0).url);
+    check(rest.body(1).data.content.indexOf("3 read, 2 of them yours") === 0,
+      "it counts the page and the invoker's own: " + rest.body(1).data.content);
+
+    // An explicit limit is honoured, and a short page ends the walk: one request.
+    rest.reset();
+    rest.answer(200, JSON.stringify(page));
+    rest.answer(200, fullMessage("920000000000000211"));
+    command(bot, "96", "history", [wholeOption("limit", 2)]);
+    await delay(40);
+    eq(rest.count, 2, "a limit under a page is one read and one answer");
+    check(rest.at(0).url.indexOf("limit=2") > 0, "read with that limit");
   });
 
   await area("automod", async () => {
