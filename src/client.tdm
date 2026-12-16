@@ -1,7 +1,8 @@
 // client.tdm - the Client: caches, event dispatch, command registry and the
 // gateway/REST wiring.
 
-import { Collection, Emitter, SnowflakeUtil, optional, hasKey, present, bitOr } from "./core.tdm";
+import { Collection, Emitter, SnowflakeUtil, optional, hasKey, present, bitOr,
+  DiscordAPIError } from "./core.tdm";
 import { Events, ChannelType, InteractionType, ComponentType } from "./constants.tdm";
 import { REST, Routes } from "./rest.tdm";
 import { Builder, CommandDefinition } from "./builders.tdm";
@@ -828,6 +829,23 @@ export class Client extends Emitter {
     if (token !== "") { this.token = token; }
     if (this.token === "") { throw "client.login: a token is required"; }
     this.rest.setToken(this.token);
+    // Ask REST who the token is before opening the gateway. Discord answers a
+    // bad token by closing the socket with 4004, and Tandem's `ws` does not
+    // report close codes, so from the gateway side a wrong token is
+    // indistinguishable from a flaky connection: the bot would reconnect
+    // forever and never say why. The same wrong token over REST is a 401 whose
+    // body names the problem, so the first run fails loudly instead.
+    let me: any = null;
+    try {
+      me = this.rest.get(Routes.user("@me"));
+    } catch (e) {
+      if (e instanceof DiscordAPIError) {
+        throw "client.login: Discord refused the token (" + e.toString() +
+          "). Check that DISCORD_TOKEN is the bot token from the Developer Portal.";
+      }
+      throw e;
+    }
+    this.user = this._resolveUser(me);
     await this.shards.spawn();
   }
 
