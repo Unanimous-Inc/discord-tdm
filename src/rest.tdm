@@ -1,6 +1,7 @@
 // rest.tdm - the Discord REST client and its route table.
 
-import { DiscordAPIError, HTTPError, RateLimitError, optional, hasKey } from "./core.tdm";
+import { DiscordAPIError, HTTPError, RateLimitError, optional, hasKey, encodeSegment }
+  from "./core.tdm";
 
 export const Routes = {
   application: (id: string): string => "/applications/" + id,
@@ -16,18 +17,22 @@ export const Routes = {
     "/applications/" + id + "/role-connections/metadata",
 
   channel: (id: string): string => "/channels/" + id,
-  channels: (): string => "/channels",
   channelMessages: (id: string): string => "/channels/" + id + "/messages",
   channelMessage: (id: string, messageId: string): string =>
     "/channels/" + id + "/messages/" + messageId,
   channelMessageCrosspost: (id: string, messageId: string): string =>
     "/channels/" + id + "/messages/" + messageId + "/crosspost",
+  // The emoji is the one segment a bot supplies as text: a custom one travels
+  // as "name:id" and a unicode one as its UTF-8 bytes, both percent-encoded the
+  // way `encodeURIComponent` would. Unencoded, a unicode emoji is a 400.
   channelMessageReactions: (id: string, messageId: string,
                             emoji: string): string =>
-    "/channels/" + id + "/messages/" + messageId + "/reactions/" + emoji,
+    "/channels/" + id + "/messages/" + messageId + "/reactions/" +
+      encodeSegment(emoji),
   channelMessageReaction: (id: string, messageId: string, emoji: string,
                            userId: string): string =>
-    "/channels/" + id + "/messages/" + messageId + "/reactions/" + emoji + "/" + userId,
+    "/channels/" + id + "/messages/" + messageId + "/reactions/" +
+      encodeSegment(emoji) + "/" + userId,
   channelPins: (id: string): string => "/channels/" + id + "/pins",
   channelPin: (id: string, messageId: string): string =>
     "/channels/" + id + "/pins/" + messageId,
@@ -115,6 +120,9 @@ export const Routes = {
   sticker: (id: string): string => "/stickers/" + id,
   stickerPack: (id: string): string => "/sticker-packs/" + id,
 
+  // Create is POST /stage-instances with the channel in the body, and the other
+  // three verbs address the instance by its channel id - so one builder serves
+  // both, and the caller supplies or omits the body.
   stageInstance: (channelId: string): string =>
     "/stage-instances/" + channelId,
 

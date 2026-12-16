@@ -874,6 +874,15 @@ export class Attachment {
   }
 }
 
+// A reaction takes a literal string ("👍", "name:id") or an Emoji structure, and
+// a structure in a route has to be its identifier rather than its mention.
+fn emojiText(emoji: any): string {
+  if (emoji === null || emoji === undefined) { return ""; }
+  // A string has no properties here, so the type check has to come first.
+  if (typeof emoji === "string") { return emoji; }
+  return emoji.identifier;
+}
+
 export class Emoji {
   id: string;
   name: string;
@@ -887,6 +896,12 @@ export class Emoji {
   get url(): string {
     return this.id === "" ? "" : CDN + "/emojis/" + this.id +
       (this.animated ? ".gif" : ".png");
+  }
+  // `toString` is the display form, `<:name:id>`, which belongs in message text.
+  // A route is not a message: Discord addresses a custom emoji as "name:id" and
+  // a unicode one by its own character, which is what `identifier` answers.
+  get identifier(): string {
+    return this.id === "" ? this.name : this.name + ":" + this.id;
   }
   toString(): string {
     if (this.id === "") { return this.name; }
@@ -932,7 +947,7 @@ export class MessageReaction {
   get users(): any {
     return this.message.client.rest.get(
       Routes.channelMessageReactions(this.message.channelId, this.message.id,
-        String(this.emoji)));
+        this.emoji.identifier));
   }
 }
 
@@ -1044,13 +1059,13 @@ export class Message {
   react(emoji: any): any {
     return this.client.rest.put(
       Routes.channelMessageReaction(this.channelId, this.id,
-        String(emoji), "@me"));
+        emojiText(emoji), "@me"));
   }
 
   removeReaction(emoji: any, userId: string = "@me"): any {
     return this.client.rest.delete(
       Routes.channelMessageReaction(this.channelId, this.id,
-        String(emoji), userId));
+        emojiText(emoji), userId));
   }
 
   fetch(): Message {

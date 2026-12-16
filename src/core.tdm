@@ -139,6 +139,56 @@ export fn present(obj: any, key: string): boolean {
   return obj[key] !== null;
 }
 
+// Percent-encodes one path segment the way `encodeURIComponent` does, which is
+// what Discord wants for an emoji in a reaction route: a custom emoji travels as
+// "name:id" (encoded to "name%3Aid") and a unicode one has to reach the API as
+// its UTF-8 bytes in percent form. Tandem has neither `encodeURIComponent` nor
+// multi-byte strings - a string is indexed by code point - so this does the two
+// steps itself.
+//
+// Unreserved characters are the ones RFC 3986 allows anywhere: A-Z a-z 0-9 - _ . ~
+export fn encodeSegment(text: string): string {
+  let out: string = "";
+  for (let i = 0; i < text.length; i++) {
+    const code: number = text.charCodeAt(i);
+    if (isUnreserved(code)) {
+      out += text[i];
+      continue;
+    }
+    // UTF-8: one byte below 0x80, two below 0x800, three below 0x10000, four
+    // above it. A string here is indexed by code point, so there are no
+    // surrogate halves to reassemble.
+    if (code < 128) {
+      out += pct(code);
+    } else if (code < 2048) {
+      out += pct(192 + Math.floor(code / 64));
+      out += pct(128 + code % 64);
+    } else if (code < 65536) {
+      out += pct(224 + Math.floor(code / 4096));
+      out += pct(128 + Math.floor(code / 64) % 64);
+      out += pct(128 + code % 64);
+    } else {
+      out += pct(240 + Math.floor(code / 262144));
+      out += pct(128 + Math.floor(code / 4096) % 64);
+      out += pct(128 + Math.floor(code / 64) % 64);
+      out += pct(128 + code % 64);
+    }
+  }
+  return out;
+}
+
+fn pct(byte: number): string {
+  const hexDigits: string = "0123456789ABCDEF";
+  return "%" + hexDigits[Math.floor(byte / 16) % 16] + hexDigits[byte % 16];
+}
+
+fn isUnreserved(code: number): boolean {
+  if (code >= 65 && code <= 90) { return true; }
+  if (code >= 97 && code <= 122) { return true; }
+  if (code >= 48 && code <= 57) { return true; }
+  return code === 45 || code === 46 || code === 95 || code === 126;
+}
+
 // ---- Collection -----------------------------------------------------------
 // An insertion-ordered map of string keys.
 
