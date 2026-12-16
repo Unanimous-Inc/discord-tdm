@@ -270,18 +270,23 @@ export fn build(): any {
   bot.slash(
     slash("purge", "Delete the last few messages")
       .only(PermissionFlagsBits.ManageMessages)
-      .whole("count", "How many", required).range(1, 50).auto()
-      .handles((ctx: CommandInteraction) => {
+      .whole("count", "How many", required).range(1, 200).auto()
+      .handles(async (ctx: CommandInteraction) => {
         // Anything that talks to Discord takes a moment; acknowledge first,
         // answer later, so the click does not time out.
         ctx.think(true);
         const channel: any = ctx.channel;
         const count: number = ctx.whole("count");
-        const fetched: any = channel.fetchMessages({ limit: count });
-        // Nothing to delete is nothing to send: Discord's bulk endpoint wants
-        // two to a hundred ids, and an empty one is a bad request.
-        if (fetched.size > 0) { channel.bulkDelete(fetched.keys()); }
-        ctx.edit("Deleted " + String(fetched.size) + " messages");
+        const found: any = await channel.fetchAllMessages({ limit: count });
+        const ids: string[] = found.keys();
+        // Discord deletes a hundred at most per call, and says so only in a
+        // 400, so the batching is the caller's job: two hundred is two calls.
+        let at: number = 0;
+        while (at < ids.length) {
+          channel.bulkDelete(ids.slice(at, at + 100));
+          at = at + 100;
+        }
+        ctx.edit("Deleted " + String(ids.length) + " messages");
       }),
   );
 
