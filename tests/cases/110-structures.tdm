@@ -9,7 +9,7 @@ import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
-  Presence, Activity, StageInstance,
+  Presence, Activity, StageInstance, Emoji,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { hasKey } from "../../src/core.tdm";
@@ -299,9 +299,12 @@ export async fn run(): void {
     answered(fake, {});
     message.react("👍");
     eq(fake.last.method, "PUT", "react is a PUT");
-    check(fake.last.url.indexOf("/reactions/") > 0, "react goes to the reaction route");
-    check(fake.last.url.indexOf("👍") > 0, "the emoji is in the url, not a placeholder");
-    check(fake.last.url.endsWith("/@me"), "react is on behalf of the bot");
+    // Escaped, not raw: Discord wants the emoji as its UTF-8 bytes in percent
+    // form, and an unencoded one is a 400.
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000001/reactions/%F0%9F%91%8D/@me",
+      "react puts the escaped emoji in the url, on behalf of the bot");
 
     answered(fake, {});
     message.pin();
@@ -316,6 +319,50 @@ export async fn run(): void {
     message.delete();
     eq(fake.last.method, "DELETE", "delete is a DELETE");
     eq(fake.last.body, null, "a delete has no body");
+  });
+
+  // A reaction addressed by structure has to use the identifier form, not the
+  // display form: `<:wave:5>` in a route is a 400, "wave:5" is the emoji.
+  await area("reactions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+    const unicode: any = new Emoji({ id: null, name: "wave" });
+    const custom: any = new Emoji({ id: "5", name: "wave", animated: false });
+    const animated: any = new Emoji({ id: "6", name: "party", animated: true });
+
+    eq(unicode.identifier, "wave", "a unicode emoji identifies as its name");
+    eq(custom.identifier, "wave:5", "a custom one as name:id");
+    eq(String(custom), "<:wave:5>", "while toString stays the display form");
+    eq(String(animated), "<a:party:6>", "and an animated one says so");
+
+    const message: any = new Message(client, messageData("920000000000000051", {
+      reactions: [
+        { count: 1, me: false, emoji: { id: null, name: "wave" } },
+        { count: 2, me: false, emoji: { id: "5", name: "wave" } },
+      ],
+    }));
+    fake.reset();
+    fake.answer(200, "[]");
+    message.reactions[0].users;
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000051/reactions/wave", "a unicode reaction lists by name");
+    fake.reset();
+    fake.answer(200, "[]");
+    message.reactions[1].users;
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000051/reactions/wave%3A5",
+      "a custom one by name:id, escaped - never as its mention");
+
+    answered(fake, {});
+    message.react(custom);
+    check(fake.last.url.endsWith("/reactions/wave%3A5/@me"),
+      "react takes a structure and addresses it the same way");
+    answered(fake, {});
+    message.removeReaction(unicode);
+    check(fake.last.url.endsWith("/reactions/wave/@me"), "and so does removeReaction");
   });
 
   await area("channel", () => {

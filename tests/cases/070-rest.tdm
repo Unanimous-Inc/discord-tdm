@@ -23,7 +23,10 @@ export async fn run(): void {
     eq(Routes.channel("1"), "/channels/1", "channel");
     eq(Routes.channelMessages("1"), "/channels/1/messages", "messages");
     eq(Routes.channelMessage("1", "2"), "/channels/1/messages/2", "one message");
-    eq(Routes.channelMessageReaction("1", "2", "%F0%9F%91%8D", "@me"),
+    // The table takes the emoji as text and escapes it, so a caller never has
+    // to know that a unicode one needs percent-encoding; passing the escaped
+    // form here would double-escape it.
+    eq(Routes.channelMessageReaction("1", "2", "👍", "@me"),
       "/channels/1/messages/2/reactions/%F0%9F%91%8D/@me", "a reaction by me");
     eq(Routes.channelTyping("1"), "/channels/1/typing", "typing");
     eq(Routes.channelPins("1"), "/channels/1/pins", "pins");
@@ -65,6 +68,121 @@ export async fn run(): void {
 
   // A webhook with just an id and a token: no bot token on the request, and
   // `wait=true` so the answer is the message rather than 204.
+  // Every route string the table carries, against the path Discord documents,
+  // including the ones nothing calls yet: a wrong path in an uncalled builder is
+  // invisible until someone uses it, which is exactly how `fetchActiveThreads`
+  // sat on a route that only accepts a POST.
+  await area("routes-table", () => {
+    eq(Routes.application("1"), "/applications/1", "application");
+    eq(Routes.applicationCommands("1"), "/applications/1/commands", "application commands");
+    eq(Routes.applicationCommand("1", "2"), "/applications/1/commands/2", "one application command");
+    eq(Routes.applicationGuildCommands("1", "9"),
+      "/applications/1/guilds/9/commands", "guild-scoped application commands");
+    eq(Routes.applicationGuildCommand("1", "9", "2"),
+      "/applications/1/guilds/9/commands/2", "one guild-scoped command");
+    eq(Routes.applicationRoleConnectionMetadata("1"),
+      "/applications/1/role-connections/metadata", "role connection metadata");
+
+    eq(Routes.channel("1"), "/channels/1", "channel");
+    eq(Routes.channelMessages("1"), "/channels/1/messages", "messages");
+    eq(Routes.channelMessage("1", "2"), "/channels/1/messages/2", "one message");
+    eq(Routes.channelMessageCrosspost("1", "2"), "/channels/1/messages/2/crosspost",
+      "crosspost");
+    eq(Routes.channelMessageReactions("1", "2", "wave"),
+      "/channels/1/messages/2/reactions/wave", "the reactions on a message");
+    eq(Routes.channelMessageReaction("1", "2", "wave", "3"),
+      "/channels/1/messages/2/reactions/wave/3", "one user's reaction");
+    // An emoji is the one segment a bot supplies as text, and Discord wants it
+    // percent-encoded: unencoded, a unicode one is a 400.
+    eq(Routes.channelMessageReactions("1", "2", "👍"),
+      "/channels/1/messages/2/reactions/%F0%9F%91%8D", "a unicode emoji is UTF-8 escaped");
+    eq(Routes.channelMessageReaction("1", "2", "👍", "3"),
+      "/channels/1/messages/2/reactions/%F0%9F%91%8D/3", "on the per-user route too");
+    eq(Routes.channelMessageReactions("1", "2", "wave:1174109840999087000"),
+      "/channels/1/messages/2/reactions/wave%3A1174109840999087000",
+      "a custom emoji keeps its name and escapes the colon");
+    eq(Routes.channelPins("1"), "/channels/1/pins", "pins");
+    eq(Routes.channelPin("1", "2"), "/channels/1/pins/2", "one pin");
+    eq(Routes.channelTyping("1"), "/channels/1/typing", "typing");
+    eq(Routes.channelThreads("1"), "/channels/1/threads", "the thread create route");
+    eq(Routes.channelThreadsActive("1"), "/channels/1/threads/active",
+      "the active thread list, which is its own route");
+    eq(Routes.channelThreadMembers("1"), "/channels/1/thread-members",
+      "thread members");
+    eq(Routes.channelThreadMember("1", "@me"), "/channels/1/thread-members/@me",
+      "one thread member");
+    eq(Routes.channelWebhooks("1"), "/channels/1/webhooks", "channel webhooks");
+    eq(Routes.channelInvites("1"), "/channels/1/invites", "channel invites");
+    eq(Routes.channelFollowers("1"), "/channels/1/followers", "announcement followers");
+
+    eq(Routes.guild("1"), "/guilds/1", "guild");
+    eq(Routes.guildChannels("1"), "/guilds/1/channels", "guild channels");
+    eq(Routes.guildMembers("1"), "/guilds/1/members", "guild members");
+    eq(Routes.guildMember("1", "2"), "/guilds/1/members/2", "one member");
+    eq(Routes.guildMemberRole("1", "2", "3"), "/guilds/1/members/2/roles/3",
+      "one member role");
+    eq(Routes.guildRoles("1"), "/guilds/1/roles", "guild roles");
+    eq(Routes.guildRole("1", "2"), "/guilds/1/roles/2", "one role");
+    eq(Routes.guildBans("1"), "/guilds/1/bans", "bans");
+    eq(Routes.guildBan("1", "2"), "/guilds/1/bans/2", "one ban");
+    eq(Routes.guildEmojis("1"), "/guilds/1/emojis", "emojis");
+    eq(Routes.guildEmoji("1", "2"), "/guilds/1/emojis/2", "one emoji");
+    eq(Routes.guildStickers("1"), "/guilds/1/stickers", "stickers");
+    eq(Routes.guildSticker("1", "2"), "/guilds/1/stickers/2", "one sticker");
+    eq(Routes.guildInvites("1"), "/guilds/1/invites", "guild invites");
+    eq(Routes.guildWebhooks("1"), "/guilds/1/webhooks", "guild webhooks");
+    eq(Routes.guildScheduledEvents("1"), "/guilds/1/scheduled-events",
+      "scheduled events");
+    eq(Routes.guildScheduledEvent("1", "2"), "/guilds/1/scheduled-events/2",
+      "one scheduled event");
+    eq(Routes.guildScheduledEventUsers("1", "2"),
+      "/guilds/1/scheduled-events/2/users", "its subscribers");
+    eq(Routes.guildAutoModerationRules("1"), "/guilds/1/auto-moderation/rules",
+      "auto moderation rules");
+    eq(Routes.guildAutoModerationRule("1", "2"),
+      "/guilds/1/auto-moderation/rules/2", "one auto moderation rule");
+    eq(Routes.guildAuditLogs("1"), "/guilds/1/audit-logs", "audit logs");
+    eq(Routes.guildWidget("1"), "/guilds/1/widget", "the widget settings");
+    eq(Routes.guildWidgetJSON("1"), "/guilds/1/widget.json", "the widget itself");
+    eq(Routes.guildVanityURL("1"), "/guilds/1/vanity-url", "the vanity url");
+    eq(Routes.guildWelcomeScreen("1"), "/guilds/1/welcome-screen", "the welcome screen");
+    eq(Routes.guildOnboarding("1"), "/guilds/1/onboarding", "onboarding");
+    eq(Routes.guildPreview("1"), "/guilds/1/preview", "the preview");
+    eq(Routes.guildIntegrations("1"), "/guilds/1/integrations", "integrations");
+    eq(Routes.guildTemplates("1"), "/guilds/1/templates", "the guild's templates");
+    eq(Routes.guildPrune("1"), "/guilds/1/prune", "prune");
+
+    eq(Routes.invite("abc"), "/invites/abc", "an invite is addressed by code alone");
+    eq(Routes.template("abc"), "/guilds/templates/abc", "a template too");
+
+    eq(Routes.user("1"), "/users/1", "user");
+    eq(Routes.userChannel("1"), "/users/1/channels", "a user's channels");
+    eq(Routes.userConnections(), "/users/@me/connections", "the bot's connections");
+    eq(Routes.userGuilds(), "/users/@me/guilds", "the bot's guilds");
+    eq(Routes.userDM(), "/users/@me/channels", "opening a DM");
+    eq(Routes.usersMe(), "/users/@me", "me");
+    eq(Routes.applicationsMe(), "/applications/@me", "my application");
+    eq(Routes.oauth2ApplicationMe(), "/oauth2/applications/@me", "my oauth2 application");
+
+    eq(Routes.webhook("1"), "/webhooks/1", "a webhook with no token");
+    eq(Routes.webhook("1", "t"), "/webhooks/1/t", "with a token");
+    eq(Routes.webhookMessage("1", "t", "2"), "/webhooks/1/t/messages/2",
+      "one webhook message");
+    eq(Routes.webhookOriginal("1", "t"), "/webhooks/1/t/messages/@original",
+      "the original webhook message");
+
+    eq(Routes.interaction("1", "t"), "/interactions/1/t", "an interaction");
+    eq(Routes.interactionCallback("1", "t"), "/interactions/1/t/callback",
+      "its callback");
+
+    eq(Routes.sticker("1"), "/stickers/1", "a sticker");
+    eq(Routes.stickerPack("1"), "/sticker-packs/1", "a sticker pack");
+    eq(Routes.stageInstance("1"), "/stage-instances/1", "a stage instance by channel");
+
+    eq(Routes.gateway(), "/gateway", "the gateway");
+    eq(Routes.gatewayBot(), "/gateway/bot", "the bot gateway, which answers a shard count");
+  });
+
   await area("webhook-client", () => {
     const hook: any = new WebhookClient("1", "t");
     const fake = new FakeRest();

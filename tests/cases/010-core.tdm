@@ -7,7 +7,7 @@ import {
   Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
-  bitSum, hasKey, optional, present,
+  bitSum, hasKey, optional, present, encodeSegment,
 } from "../../src/core.tdm";
 import { camelEvent } from "../../src/client.tdm";
 
@@ -17,6 +17,21 @@ export async fn run(): void {
   // in camelCase, so this mapping is what a handler's event name is built from.
   // `optional` answers "what do I fall back to"; `present` answers "is this a
   // value" - and for Discord's nulls the two questions are not the same one.
+  // Tandem has no `encodeURIComponent`, so this has to agree with it: the emoji
+  // in a reaction route is unicode text that must reach the API as bytes.
+  await area("encode-segment", () => {
+    eq(encodeSegment("abc"), "abc", "unreserved characters pass through");
+    eq(encodeSegment("a-Z_9.~"), "a-Z_9.~", "including the four punctuation marks");
+    eq(encodeSegment("a b"), "a%20b", "a space is escaped");
+    eq(encodeSegment("name:id"), "name%3Aid", "and a colon");
+    eq(encodeSegment("a/b?c=d&e"), "a%2Fb%3Fc%3Dd%26e", "path and query characters");
+    eq(encodeSegment("👍"), "%F0%9F%91%8D", "a three-byte emoji is three escapes");
+    eq(encodeSegment("あ"), "%E3%81%82", "two-byte-class CJK");
+    eq(encodeSegment("😀"), "%F0%9F%98%80", "a four-byte emoji is four");
+    eq(encodeSegment(""), "", "nothing is nothing");
+    eq(encodeSegment("%"), "%25", "and a percent sign escapes itself");
+  });
+
   await area("present", () => {
     const data: any = { name: "x", nick: null, zero: 0, no: false, empty: "" };
     eq(present(data, "name"), true, "a string is present");

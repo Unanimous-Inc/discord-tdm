@@ -557,6 +557,10 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   not implemented.
 - Component collectors are here (`awaitMessageComponent`); message and reaction
   collectors are not.
+- Reactions take a string (`"👍"`, `"name:id"`) or an `Emoji`, and the route is
+  built with the escaped identifier — a unicode emoji reaches Discord as its
+  UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so
+  `core.tdm` does the two steps itself and the route table is the only caller.
 - discord.js Manager classes are replaced by direct methods on structures.
 - Long-tail structures still missing: monetization/SKUs, entitlements,
   rich presence assets, welcome-screen editing.
