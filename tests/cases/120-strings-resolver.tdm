@@ -8,6 +8,7 @@ import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, Emoji, Invite, Webhook,
+  CDN, cdnAvatar, cdnIcon,
 } from "../../src/structures.tdm";
 import { resolveInteraction, CommandInteractionOptionResolver }
   from "../../src/interactions.tdm";
@@ -194,4 +195,31 @@ export async fn run(): void {
     }));
     eq(missing.targetUser, null, "an unresolvable target is null, not a crash");
   });
+
+  // The URL builders under every avatar and icon the library hands out: the
+  // animated hash decides the extension, and a missing avatar is one of six
+  // default indexes derived from the id, never a 404.
+  await area("cdn", () => {
+    eq(CDN, "https://cdn.discordapp.com", "the CDN host");
+    eq(cdnAvatar("1174109840999087000", "abc123", 256),
+      "https://cdn.discordapp.com/avatars/1174109840999087000/abc123.png?size=256",
+      "a static avatar is a png");
+    eq(cdnAvatar("1174109840999087000", "a_abc123"),
+      "https://cdn.discordapp.com/avatars/1174109840999087000/a_abc123.gif?size=128",
+      "an animated avatar is a gif, and the size defaults to 128");
+    const index: number = Math.floor(Number("1174109840999087000") / 4194304) % 6;
+    eq(cdnAvatar("1174109840999087000", null),
+      "https://cdn.discordapp.com/embed/avatars/" + String(index) + ".png",
+      "no avatar falls back to the default index for that id");
+    eq(cdnAvatar("1174109840999087000", ""),
+      "https://cdn.discordapp.com/embed/avatars/" + String(index) + ".png",
+      "an empty hash is the same as none");
+    eq(cdnIcon("icons", "900000000000000001", "abc123", 64),
+      "https://cdn.discordapp.com/icons/900000000000000001/abc123.png?size=64",
+      "a guild icon");
+    eq(cdnIcon("banners", "1", "a_ff", 1024),
+      "https://cdn.discordapp.com/banners/1/a_ff.gif?size=1024",
+      "an animated banner");
+  });
+
 }

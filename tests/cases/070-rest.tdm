@@ -5,6 +5,9 @@
 
 import { area, check, eq } from "../support/harness.tdm";
 import { Routes, REST } from "../../src/rest.tdm";
+import { WebhookClient } from "../../src/structures.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { embed } from "../../src/builders.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -59,4 +62,42 @@ export async fn run(): void {
     eq(withToken.setToken("def"), withToken, "setToken chains");
     eq(withToken.token, "def", "setToken sets it");
   });
+
+  // A webhook with just an id and a token: no bot token on the request, and
+  // `wait=true` so the answer is the message rather than 204.
+  await area("webhook-client", () => {
+    const hook: any = new WebhookClient("1", "t");
+    const fake = new FakeRest();
+    hook.rest.withTransport(fake);
+    fake.answer(200, JSON.stringify({ id: "2", channel_id: "3", content: "hi" }));
+
+    const sent: any = hook.send("hi");
+    eq(fake.last.method, "POST", "a webhook send is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/webhooks/1/t?wait=true",
+      "to the webhook route, waiting for the message");
+    eq(fake.last.headers.Authorization, undefined,
+      "and carrying no bot authorization");
+    eq(fake.body(), { content: "hi" }, "the content as the body");
+    eq(sent.content, "hi", "the answer is the message");
+
+    fake.reset();
+    fake.answer(200, JSON.stringify({ id: "2", content: "" }));
+    hook.send(embed().title("Status").about("All good"));
+    eq(fake.body().embeds, [{ title: "Status", description: "All good" }],
+      "a builder becomes the embed body");
+
+    fake.reset();
+    fake.answer(200, JSON.stringify({ id: "2", content: "edited" }));
+    hook.editMessage("2", "edited");
+    eq(fake.last.method, "PATCH", "editMessage is a PATCH");
+    eq(fake.last.url, "https://discord.com/api/v10/webhooks/1/t/messages/2",
+      "to the message route");
+
+    fake.reset();
+    hook.deleteMessage("2");
+    eq(fake.last.method, "DELETE", "deleteMessage is a DELETE");
+    eq(fake.last.url, "https://discord.com/api/v10/webhooks/1/t/messages/2",
+      "of the same message");
+  });
+
 }

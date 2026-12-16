@@ -829,6 +829,11 @@ export class VoiceChannel extends Channel {
 
 export class StageChannel extends VoiceChannel {
   topic: string = "";
+
+  constructor(client: any, data: any) {
+    super(client, data);
+    this.topic = optional(data, "topic", "");
+  }
 }
 
 // ---- Message --------------------------------------------------------------

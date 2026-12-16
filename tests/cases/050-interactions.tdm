@@ -14,6 +14,7 @@ import {
   ChannelSelectMenuInteraction, ModalSubmitInteraction,
 } from "../../src/interactions.tdm";
 import { ApplicationCommandType } from "../../src/constants.tdm";
+import { Guild } from "../../src/structures.tdm";
 
 const client: any = new Client(0);
 
@@ -39,6 +40,30 @@ fn command(name: string, options: any[], resolved: any = null): any {
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
+  // The three convenience getters every handler uses instead of reaching for
+  // `user`, `channel` and `guild`, each of which has to be the same object.
+  await area("accessors", () => {
+    const own: any = new Client(0);
+    const guild: any = new Guild(own, { id: "900000000000000001", name: "g", roles: [] });
+    own.guilds.set(guild.id, guild);
+    const channel: any = own._addChannel({
+      id: "333333333333333333", type: 0, name: "general", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    const raw: any = base(2);
+    raw.guild_id = guild.id;
+    raw.data = { id: "555555555555555555", name: "echo", type: 1, options: [] };
+    const ctx: any = resolveInteraction(own, raw);
+
+    eq(ctx.from.username, "arti", "from is the user who ran it");
+    eq(ctx.from === ctx.user, true, "and the same object as user");
+    eq(ctx.where.id, channel.id, "where is the channel it ran in");
+    eq(ctx.where === ctx.channel, true, "and the same object as channel");
+    eq(ctx.server.id, guild.id, "server is the guild");
+    eq(ctx.server === ctx.guild, true, "and the same object as guild");
+  });
+
   await area("resolve", () => {
     const chat = command("echo", []);
     check(chat instanceof ChatInputCommandInteraction, "a type 2 payload is a chat input");
