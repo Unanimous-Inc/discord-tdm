@@ -13,8 +13,19 @@ the note says which.
 - **tested** — a test in `tests/` runs it offline and asserts on the result.
   `no` here is a risk: nothing catches a regression.
 
+A row is a **claim**; the test behind it is the **evidence**. A row marked
+`tested` with no assertion under it is worse than a `no`, because the next
+reader budgets against it and believes it. Sixteen waves of this suite taught
+the same lesson from both directions: rows marked `no` that were covered hid
+real work, and rows marked `yes` that rested on a fixture happened to be right
+about a payload Discord sends differently — the audit that searched the `no`
+rows for tests found two defects, and the wave that built the structures nobody
+had constructed found that five documented fetchers still handed back raw JSON,
+so the structures they name were unreachable. When a row changes, change the test
+with it.
+
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the null audit: 123 full, 6 partial, 1 not at all.
+after the long-tail wave: 125 full, 5 partial, 0 not at all.
 
 A row is only worth its `yes` if a test names the behaviour, so the audit went
 the other way round from the earlier waves: every row marked `no` or `part` was
@@ -175,15 +186,15 @@ nothing today.
 | G1 | `User` (+ `createDM`, `send`, `avatarURL`) | yes | yes | yes | profile, DM, send, fetch |
 | G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | yes | roles, `permissions`/`permissionsIn`, nickname, kick, ban, `timeout`, `rolesAdd`/`rolesRemove`, the edit body |
 | G3 | `Role` | yes | yes | yes | `edit` setters, delete, `hexColor`, mention |
-| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans |
+| G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans, audit logs, rules, welcome screen, widget, templates |
 | G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | yes | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM, threads (create, join, archive, members) |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | yes | each by type, with its own fields |
 | G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | part | edit, reply, react, pin, unpin, delete; attachments are read from the payload, never uploaded |
 | G8 | `Emoji` / `Sticker` | yes | yes | part | `Emoji` names, tags and both urls; `Sticker` only its `guildId` |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | yes | invite url/expiry, webhook url and `WebhookClient`, `Presence` with its `Activity` list |
-| G10 | `ApplicationCommand` | yes | yes | part | the structure only via the registry; the flows that use it are end to end |
+| G10 | `ApplicationCommand` | yes | yes | yes | `fetchCommands`/`fetchGuildCommands` read the registry back as structures |
 | G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | yes | all four, `StageInstance` including its `send_start_notification` mapping |
-| G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | no | yes | no | implemented, undocumented |
+| G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | yes | yes | yes | each through the guild fetcher that returns it, with a partial or null answer |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
 | G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
 | G15 | `Collection` | yes | yes | yes | 21 of 23 methods; `sort` by key and the `Raw` helpers are not covered |

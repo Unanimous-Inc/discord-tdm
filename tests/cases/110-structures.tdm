@@ -9,7 +9,8 @@ import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
-  Presence, Activity, StageInstance, Emoji,
+  Presence, Activity, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { hasKey } from "../../src/core.tdm";
@@ -323,6 +324,119 @@ export async fn run(): void {
 
   // A reaction addressed by structure has to use the identifier form, not the
   // display form: `<:wave:5>` in a route is a 400, "wave:5" is the emoji.
+  // The structures nothing constructed: each is a documented claim whose
+  // constructor had never run, and each reads a payload with optional fields in
+  // it. They are exercised through the guild methods that are supposed to
+  // return them, not built by hand - a class nothing produces is not a feature.
+  await area("long-tail", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+    const guild: any = new Guild(client, { id: "900000000000000001", name: "g", roles: [] });
+    client.guilds.set(guild.id, guild);
+
+    answered(fake, {
+      audit_log_entries: [
+        { id: "1", action_type: 20, user_id: "7", target_id: "8",
+          reason: "spam", changes: [{ key: "name" }], options: { channel_id: "9" } },
+        { id: "2", action: 10 },
+      ],
+      users: [userData({ id: "7" })],
+      webhooks: [{ id: "5" }],
+      integrations: [],
+    });
+    const logs: any = guild.fetchAuditLogs({ limit: 10, actionType: 20 });
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/audit-logs?limit=10&action_type=20",
+      "the options become the query");
+    eq(logs.entries.size, 2, "one entry per audit log entry");
+    const entry: any = logs.entries.get("1");
+    check(entry instanceof AuditLogEntry, "and they are structures");
+    eq(entry.action, 20, "the action type");
+    eq(entry.userId, "7", "who did it");
+    eq(entry.targetId, "8", "what it was done to");
+    eq(entry.reason, "spam", "the reason");
+    eq(entry.changes.length, 1, "the changes");
+    eq(entry.options.channel_id, "9", "the options");
+    const bare: any = logs.entries.get("2");
+    eq(bare.userId, "", "an entry with no user reads empty, not undefined");
+    eq(bare.reason, "", "and so does a missing reason");
+    eq(bare.changes, [], "and missing changes");
+    eq(bare.options, null, "options stay null");
+    eq(logs.users.get("7").username, "arti", "the users come resolved");
+    eq(logs.users.get("7") === client.users.get("7"), true,
+      "and they are the cached objects");
+    eq(logs.webhooks.length, 1, "webhooks pass through as sent");
+
+    answered(fake, [
+      { id: "3", guild_id: guild.id, name: "no slurs", creator_id: "7",
+        event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["x"] },
+        actions: [{ type: 1 }], enabled: true, exempt_roles: [], exempt_channels: [] },
+    ]);
+    const rules: any = guild.fetchAutoModerationRules();
+    eq(rules.size, 1, "rules are a collection keyed by id");
+    const rule: any = rules.get("3");
+    check(rule instanceof AutoModerationRule, "of structures");
+    eq(rule.name, "no slurs", "the name");
+    eq(rule.triggerMetadata.keyword_filter[0], "x", "the trigger metadata");
+    eq(rule.enabled, true, "whether it is on");
+
+    answered(fake, { name: null, enabled: null, actions: null });
+    rule.fetch();
+    eq(rule.name, "no slurs", "a rule answer with nulls keeps what it had");
+    eq(rule.enabled, true, "including whether it is on");
+    eq(rule.actions.length, 1, "and its actions");
+
+    answered(fake, { description: "Welcome!", welcome_channels: [
+      { channel_id: "9", description: "rules", emoji_id: null, emoji_name: "📜" },
+    ] });
+    const screen: any = guild.fetchWelcomeScreen();
+    check(screen instanceof WelcomeScreen, "the welcome screen is a structure");
+    eq(screen.description, "Welcome!", "with its description");
+    eq(screen.welcomeChannels[0].emoji_name, "📜", "and its channels");
+
+    answered(fake, { enabled: true, channel_id: "9" });
+    const widget: any = guild.fetchWidget();
+    check(widget instanceof Widget, "the widget is a structure");
+    eq(widget.enabled, true, "enabled");
+    eq(widget.channelId, "9", "pointing at a channel");
+    fake.reset();
+    fake.answer(200, "null");
+    eq(guild.fetchWidget(), null, "a guild with the widget off answers null, not a crash");
+
+    answered(fake, [
+      { code: "abc", name: "The Guild", creator_id: "7",
+        created_at: "2024-01-01T00:00:00+00:00", usage_count: 3,
+        serialized_source_guild: { name: "The Guild" } },
+    ]);
+    const templates: any = guild.fetchTemplates();
+    eq(templates.length, 1, "templates are a list");
+    check(templates[0] instanceof Template, "of structures");
+    eq(templates[0].url, "https://discord.new/abc", "whose url is the template code");
+    eq(templates[0].usageCount, 3, "usage_count");
+    check(templates[0].createdAt > 0, "and a creation timestamp");
+
+    // The application id arrives with READY, so a cache-less client has to be
+    // told it before it can read its own commands.
+    client.applicationId = "2";
+    answered(fake, [
+      { id: "10", application_id: "2", name: "ping", description: "Pong",
+        type: 1, version: "1" },
+    ]);
+    const commands: any = client.fetchCommands();
+    eq(fake.last.url, "https://discord.com/api/v10/applications/2/commands",
+      "fetchCommands reads the registered global commands");
+    eq(commands.length, 1, "one per command");
+    check(commands[0] instanceof ApplicationCommand, "as a structure");
+    eq(commands[0].name, "ping", "with its name");
+    eq(commands[0].options, [], "and no options where there are none");
+    answered(fake, []);
+    eq(client.fetchGuildCommands(guild.id).length, 0, "and the guild-scoped list too");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/applications/2/guilds/900000000000000001/commands",
+      "from the guild route");
+  });
+
   await area("reactions", () => {
     const wire: any = wired();
     const fake = wire.fake;
