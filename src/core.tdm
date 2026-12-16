@@ -6,8 +6,74 @@ import { Colors } from "./constants.tdm";
 // ---- bit helpers ----------------------------------------------------------
 // Tandem has no bitwise operators, so masks are done arithmetically. Every
 // Discord bit lives below 2^52, which a double represents exactly.
+//
+// The two-operand helpers work one nibble at a time through a 256-entry table
+// built once at load, tracking the mask's digits and the field's digits side by
+// side: 13 iterations for a 52-bit field instead of 52, and each iteration is
+// two divisions and a table read rather than four divisions. Bits are disjoint
+// digits in base 16, so no digit's result carries into its neighbour.
+//
+// This matters because `GuildMember#permissions` ORs one mask per role on every
+// access, so a handler's permission check is the hottest arithmetic a bot does:
+// 0.847 us -> 0.223 us per OR (benchmarks/hotpath.tdm).
+
+fn nibbleTable(op: string): number[] {
+  const table: number[] = [];
+  for (let a = 0; a < 16; a++) {
+    for (let b = 0; b < 16; b++) {
+      let digit = 0;
+      let bit = 1;
+      while (bit <= 8) {
+        const inA: boolean = Math.floor(a / bit) % 2 === 1;
+        const inB: boolean = Math.floor(b / bit) % 2 === 1;
+        let set = false;
+        if (op === "or") { set = inA || inB; }
+        else if (op === "and") { set = inA && inB; }
+        else { set = inB && !inA; }
+        if (set) { digit += bit; }
+        bit = bit * 2;
+      }
+      table.push(digit);
+    }
+  }
+  return table;
+}
+
+// table[maskDigit * 16 + fieldDigit] is the result digit; rows are the mask.
+const orNibbles: number[] = nibbleTable("or");
+const andNibbles: number[] = nibbleTable("and");
+const removeNibbles: number[] = nibbleTable("remove");
+
+// Replaces each digit of `field` with `table[maskDigit * 16 + fieldDigit]`.
+//
+// Both operands are walked to their end, not just the mask's: an AND against a
+// mask shorter than the field has to clear the field's high digits, and the
+// mask reads 0 once its own digits run out, which the table already answers
+// correctly for all three operations. `scout` mirrors `field` shifted down, so
+// no digit ever has to be found by dividing the field itself.
+fn nibbleCombine(field: number, mask: number, table: number[]): number {
+  let out = field;
+  let scout = field;
+  let rest = mask;
+  let place = 1;
+  while (scout > 0 || rest > 0) {
+    const d: number = rest % 16;
+    const e: number = scout % 16;
+    const v: number = table[d * 16 + e];
+    if (v !== e) { out += (v - e) * place; }
+    rest = Math.floor(rest / 16);
+    scout = Math.floor(scout / 16);
+    place = place * 16;
+  }
+  return out;
+}
 
 export fn bitHas(field: number, bits: number): boolean {
+  // The common case is one bit - `has(PermissionFlagsBits.SendMessages)` - and
+  // for a single power of two the test is the parity of the quotient.
+  if (bits > 0 && Math.floor(bits / 2) * 2 === bits) {
+    return Math.floor(field / bits) % 2 === 1;
+  }
   let bit = 1;
   while (bit <= bits) {
     if (Math.floor(bits / bit) % 2 === 1) {
@@ -19,39 +85,19 @@ export fn bitHas(field: number, bits: number): boolean {
 }
 
 export fn bitOr(a: number, b: number): number {
-  let out = 0;
-  let bit = 1;
-  while (bit <= a || bit <= b) {
-    if (Math.floor(a / bit) % 2 === 1 || Math.floor(b / bit) % 2 === 1) {
-      out += bit;
-    }
-    bit = bit * 2;
-  }
-  return out;
+  if (a === 0) { return b; }
+  if (b === 0) { return a; }
+  return nibbleCombine(a, b, orNibbles);
 }
 
 export fn bitAnd(a: number, b: number): number {
-  let out = 0;
-  let bit = 1;
-  while (bit <= a && bit <= b) {
-    if (Math.floor(a / bit) % 2 === 1 && Math.floor(b / bit) % 2 === 1) {
-      out += bit;
-    }
-    bit = bit * 2;
-  }
-  return out;
+  if (a === 0 || b === 0) { return 0; }
+  return nibbleCombine(a, b, andNibbles);
 }
 
 export fn bitRemove(field: number, bits: number): number {
-  let out = field;
-  let bit = 1;
-  while (bit <= bits) {
-    if (Math.floor(bits / bit) % 2 === 1 && Math.floor(out / bit) % 2 === 1) {
-      out -= bit;
-    }
-    bit = bit * 2;
-  }
-  return out;
+  if (bits === 0) { return field; }
+  return nibbleCombine(field, bits, removeNibbles);
 }
 
 // Sums distinct flags; a flag already present is not added twice.

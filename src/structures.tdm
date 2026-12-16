@@ -350,8 +350,8 @@ export class GuildMember {
     const guild: any = this.guild;
     if (guild === undefined) { return new PermissionsBitField(0); }
     if (guild.ownerId === this.id) { return new PermissionsBitField(PermissionsBitField.All); }
-    let bits = guild.roles.get(guild.id) === undefined
-      ? 0 : guild.roles.get(guild.id).permissions.bitfield;
+    const everyone: any = guild.roles.get(guild.id);
+    let bits: number = everyone === undefined ? 0 : everyone.permissions.bitfield;
     for (const roleId of this.roles.keys()) {
       const role: any = guild.roles.get(roleId);
       if (role !== undefined) { bits = bitOr(bits, role.permissions.bitfield); }
