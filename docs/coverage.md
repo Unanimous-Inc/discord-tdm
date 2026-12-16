@@ -118,7 +118,7 @@ moved five more rows from "no" to "part".
 | C15 | `bot.when(event, handler)` | yes | yes | yes | a handler registered by event name fires once through dispatch |
 | C16 | `bot.whenReady` / `ready` | yes | yes | yes | fires once, and only when every declared shard is up |
 | C17 | `bot.whenMessage` | yes | yes | yes | a dispatched message reaches the handler once |
-| C18 | `bot.whenInteraction` | yes | yes | yes | a command, a click nobody collects, a modal and an unknown command name all reach it, and it receives the same object the router hands the handler |
+| C18 | `bot.whenInteraction` | yes | yes | yes | a command, a click nobody collects, a modal and an unknown command name all reach it, and it receives the same object the router hands the handler; a handler that throws is reported through `error` with its phase and the next frame is still read |
 | C19 | `bot.whenJoin` / `whenLeave` | yes | yes | yes | join hands a `GuildMember`; leave hands a partial one, not the raw payload |
 | C20 | `bot.hears(trigger, handler)` | yes | yes | yes | answers the trigger once and ignores the rest |
 | C21 | `bot.hearsWith(trigger, handler)` | yes | yes | yes | the remainder arrives trimmed |

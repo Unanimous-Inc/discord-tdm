@@ -263,6 +263,49 @@ export async fn run(): void {
     eq(seen.length, 1, "and a modal submit");
   });
 
+  // A command that throws is a failed command: the router reports it and the
+  // client keeps working. Without this the exception unwinds into the gateway's
+  // read loop, which ends it - the bot stays up and stops hearing anything.
+  await area("command-throws", () => {
+    const bot: any = new Client(0);
+    const failures: any[] = [];
+    const ran: string[] = [];
+    bot.on("error", (error: any, phase: any) => {
+      failures.push({ error: error, phase: phase });
+    });
+    bot.slash(slash("boom", "Throws").handles((ctx: any) => {
+      throw "command exploded";
+    }));
+    bot.slash(slash("fine", "Works").handles((ctx: any) => { ran.push("fine"); }));
+
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "21", application_id: "2", token: "t21", type: 2,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { id: "5", name: "boom", type: 1, options: [] },
+    });
+    eq(failures.length, 1, "the throw is reported");
+    eq(failures[0].error, "command exploded", "with what was thrown");
+    eq(failures[0].phase, "command", "and that it came from a command");
+
+    bot._dispatch("INTERACTION_CREATE", {
+      id: "22", application_id: "2", token: "t22", type: 2,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { id: "5", name: "fine", type: 1, options: [] },
+    });
+    eq(ran.length, 1, "and the next command still runs");
+
+    // A bot with no error listener must not be silent, and must not fail
+    // either: the exception is reported to stderr and the client carries on.
+    const bare: any = new Client(0);
+    bare.slash(slash("boom", "Throws").handles((ctx: any) => { throw "no listener"; }));
+    bare._dispatch("INTERACTION_CREATE", {
+      id: "23", application_id: "2", token: "t23", type: 2,
+      channel_id: "3", guild_id: "", user: { id: "4", username: "someone" },
+      data: { id: "5", name: "boom", type: 1, options: [] },
+    });
+    eq(bare.commands.entries.length, 1, "the bot still knows its commands");
+  });
+
   await area("created-time", () => {
     const ctx: any = command("echo", []);
     eq(ctx.createdTimestamp, 1700000000000, "the timestamp comes from the id");

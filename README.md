@@ -324,6 +324,37 @@ bot.whenFormStarts("note:", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
 
+### When a handler throws
+
+A handler that throws is a failed command, not a dead bot. Every handler the
+library calls — an event listener, a command, a button, a modal, an autocomplete
+response, a collector's callback — runs inside a guard that reports the exception
+and carries on:
+
+```tandem
+bot.on("error", (error: any, phase: string) => {
+  console.error("a " + phase + " handler threw: " + String(error));
+});
+```
+
+`phase` is the event name for a listener (`"messageCreate"`) or the kind of
+interaction that failed (`"command"`, `"component"`, `"modal"`, `"autocomplete"`,
+`"collector"`). The value is whatever was thrown, including a bare string, which
+is how Tandem's own runtime errors arrive.
+
+Without a listener the same line goes to stderr, because an author who never
+learned the bot was failing has nothing to go on. What the library will not do is
+answer the interaction for you: an unanswered command shows Discord's own "The
+application did not respond", which is honest about a handler that threw before
+it replied.
+
+This is not decoration. Before it existed, a single throwing handler unwound
+through the gateway's read loop — and that loop is a coroutine, so it ended: the
+process stayed up, the shard looked connected, and the bot never read another
+frame. `tests/cases/095-gateway.tdm` drives two message frames through a fake
+gateway, one that throws and one that does not, and asserts the second one is
+still routed.
+
 ### Cache lifetimes
 
 Caches keep what they are given until you tell them otherwise:

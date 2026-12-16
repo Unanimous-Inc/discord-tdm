@@ -83,10 +83,20 @@ export class CommandRegistry {
     return out;
   }
 
-  handle(interaction: any): boolean {
+  // `client` is the one that knows where to report a thrown handler: a command
+  // that throws must fail on its own, not take the read loop with it.
+  handle(interaction: any, client: any = null): boolean {
     const entry = this.find(interaction.commandName);
     if (entry === undefined) { return false; }
-    entry.handler(interaction);
+    if (client === null) {
+      entry.handler(interaction);
+      return true;
+    }
+    try {
+      entry.handler(interaction);
+    } catch (e) {
+      client._reportError("command", e);
+    }
     return true;
   }
 }
@@ -144,6 +154,48 @@ export class Client extends Emitter {
   intends(...bits: number[]): Client {
     for (const b of bits) { this.intents = bitOr(this.intents, b); }
     return this;
+  }
+
+  // Every event this client raises on a payload passes through here, so a
+  // handler that throws is reported and forgotten instead of unwinding through
+  // the gateway's read loop. The loop is a coroutine: an exception there ends
+  // it, and the bot goes deaf while looking perfectly alive.
+  _emitSafe(event: string, ...args: any[]): boolean {
+    try {
+      return this.emit(event, ...args);
+    } catch (e) {
+      this._reportError(event, e);
+      return false;
+    }
+  }
+
+  // Where a thrown handler goes. The `error` event is the bot's own: a listener
+  // there gets the value and the event it came from. With no listener the line
+  // still goes to stderr, because silence is the one answer that leaves an
+  // author with nothing to go on.
+  _reportError(phase: string, error: any): void {
+    if (this.eventNames.indexOf(Events.Error) >= 0 &&
+        this.handlers[Events.Error].length > 0) {
+      try {
+        this.emit(Events.Error, error, phase);
+      } catch (e) {
+        process.stderr.write("discord.tdm: the error handler itself threw: " +
+          String(e) + "\n");
+      }
+      return;
+    }
+    process.stderr.write("discord.tdm: a " + phase + " handler threw: " +
+      String(error) + "\n");
+  }
+
+  // A handler the registry or a collector calls directly, rather than through
+  // an event: same rule, same report.
+  _runHandler(phase: string, handler: fn, interaction: any): void {
+    try {
+      handler(interaction);
+    } catch (e) {
+      this._reportError(phase, e);
+    }
   }
 
   when(event: string, handler: fn): Client {
@@ -614,28 +666,34 @@ export class Client extends Emitter {
     if (interaction.type === InteractionType.ApplicationCommandAutocomplete) {
       const name = interaction.raw.data.name;
       const handler = optional(this.autocompleteHandlers, name, null);
-      if (handler !== null) { handler(interaction); return; }
+      if (handler !== null) { this._runHandler("autocomplete", handler, interaction); }
       return;
     }
     if (interaction.type === InteractionType.ApplicationCommand) {
-      this.commands.handle(interaction);
+      this.commands.handle(interaction, this);
       return;
     }
     if (interaction.type === InteractionType.MessageComponent) {
       const customId: string = interaction.raw.data.custom_id;
       const exact = optional(this.componentHandlers, customId, null);
-      if (exact !== null) { exact(interaction); return; }
+      if (exact !== null) { this._runHandler("component", exact, interaction); return; }
       for (const entry of this.componentPrefixes) {
-        if (customId.startsWith(entry.prefix)) { entry.handler(interaction); return; }
+        if (customId.startsWith(entry.prefix)) {
+          this._runHandler("component", entry.handler, interaction);
+          return;
+        }
       }
       return;
     }
     if (interaction.type === InteractionType.ModalSubmit) {
       const customId: string = interaction.raw.data.custom_id;
       const handler = optional(this.modalHandlers, customId, null);
-      if (handler !== null) { handler(interaction); return; }
+      if (handler !== null) { this._runHandler("modal", handler, interaction); return; }
       for (const entry of this.modalPrefixes) {
-        if (customId.startsWith(entry.prefix)) { entry.handler(interaction); return; }
+        if (customId.startsWith(entry.prefix)) {
+          this._runHandler("modal", entry.handler, interaction);
+          return;
+        }
       }
     }
   }
@@ -650,13 +708,13 @@ export class Client extends Emitter {
       this.applicationId = data.application.id;
     }
     if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
-    this.emit(Events.ShardReady, shard);
+    this._emitSafe(Events.ShardReady, shard);
     // every() over a list that is still growing would answer yes as soon as
     // the first shard is up, so ready waits until all of them exist.
     if (!this.allReady && this.shards.list.length >= this.shards.count &&
         this.shards.every((s: Shard) => s.ready)) {
       this.allReady = true;
-      this.emit(Events.Ready, this);
+      this._emitSafe(Events.Ready, this);
       if (this.autoRegister && shard.id === 0 &&
           this.commands.entries.length > 0) {
         this.registerCommands(this.devGuildId);
@@ -666,29 +724,29 @@ export class Client extends Emitter {
 
   _dispatch(rawEvent: string, data: any): void {
     const event = camelEvent(rawEvent);
-    this.emit(Events.Raw, rawEvent, data);
+    this._emitSafe(Events.Raw, rawEvent, data);
 
     if (event === "guildCreate") {
       const guild = new Guild(this, data);
       this.guilds.set(guild.id, guild);
-      this.emit(Events.GuildCreate, guild);
+      this._emitSafe(Events.GuildCreate, guild);
       return;
     }
 
     if (event === "guildDelete") {
       const guild = this.guilds.get(data.id);
       this.guilds.delete(data.id);
-      this.emit(Events.GuildDelete, guild === undefined ? data : guild);
+      this._emitSafe(Events.GuildDelete, guild === undefined ? data : guild);
       return;
     }
 
     if (event === "channelCreate") {
-      this.emit(Events.ChannelCreate, this._addChannel(data));
+      this._emitSafe(Events.ChannelCreate, this._addChannel(data));
       return;
     }
 
     if (event === "threadCreate") {
-      this.emit(Events.ThreadCreate, this._addChannel(data), true);
+      this._emitSafe(Events.ThreadCreate, this._addChannel(data), true);
       return;
     }
 
@@ -696,9 +754,9 @@ export class Client extends Emitter {
       const cached: any = this.channels.get(data.id);
       if (cached !== undefined) {
         cached._patch(data);
-        this.emit(Events.ThreadUpdate, cached, false);
+        this._emitSafe(Events.ThreadUpdate, cached, false);
       } else {
-        this.emit(Events.ThreadUpdate, this._addChannel(data), true);
+        this._emitSafe(Events.ThreadUpdate, this._addChannel(data), true);
       }
       return;
     }
@@ -706,7 +764,7 @@ export class Client extends Emitter {
     if (event === "threadDelete") {
       const cached: any = this.channels.get(data.id);
       this.channels.delete(data.id);
-      this.emit(Events.ThreadDelete, cached ?? data);
+      this._emitSafe(Events.ThreadDelete, cached ?? data);
       return;
     }
 
@@ -716,7 +774,7 @@ export class Client extends Emitter {
         guild.raw = data;
         if (present(data, "name")) { guild.name = data.name; }
       }
-      this.emit(Events.GuildUpdate, guild ?? data);
+      this._emitSafe(Events.GuildUpdate, guild ?? data);
       return;
     }
 
@@ -724,7 +782,7 @@ export class Client extends Emitter {
       const guild: any = this.guilds.get(data.guild_id);
       const role = new Role(this, data.guild_id, data.role);
       if (guild !== undefined) { guild.roles.set(role.id, role); }
-      this.emit(event === "guildRoleCreate"
+      this._emitSafe(event === "guildRoleCreate"
         ? Events.GuildRoleCreate : Events.GuildRoleUpdate, role);
       return;
     }
@@ -734,17 +792,17 @@ export class Client extends Emitter {
       const cached: any = guild === undefined
         ? undefined : guild.roles.get(data.role_id);
       if (guild !== undefined) { guild.roles.delete(data.role_id); }
-      this.emit(Events.GuildRoleDelete, cached ?? data);
+      this._emitSafe(Events.GuildRoleDelete, cached ?? data);
       return;
     }
 
     if (event === "inviteCreate") {
-      this.emit(Events.InviteCreate, new Invite(this, data));
+      this._emitSafe(Events.InviteCreate, new Invite(this, data));
       return;
     }
 
     if (event === "inviteDelete") {
-      this.emit(Events.InviteDelete, data);
+      this._emitSafe(Events.InviteDelete, data);
       return;
     }
 
@@ -753,28 +811,34 @@ export class Client extends Emitter {
       if (event === "channelDelete") { this.channels.delete(data.id); }
       else if (cached !== undefined) { cached._patch(data); }
       else { this._addChannel(data); }
-      this.emit(event === "channelUpdate" ? Events.ChannelUpdate : Events.ChannelDelete,
+      this._emitSafe(event === "channelUpdate" ? Events.ChannelUpdate : Events.ChannelDelete,
         cached === undefined ? data : cached);
       return;
     }
 
     if (event === "messageCreate" || event === "messageUpdate") {
       const message = new Message(this, data);
-      this.emit(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
+      this._emitSafe(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
         message);
       return;
     }
 
     if (event === "messageDelete" || event === "messageBulkDelete") {
-      this.emit(event === "messageDelete" ? Events.MessageDelete : Events.MessageBulkDelete,
+      this._emitSafe(event === "messageDelete" ? Events.MessageDelete : Events.MessageBulkDelete,
         data);
       return;
     }
 
     if (event === "interactionCreate") {
       const interaction = this._addInteraction(data);
-      this.emit(Events.InteractionCreate, interaction);
-      if (!this._offerToCollectors(interaction)) {
+      this._emitSafe(Events.InteractionCreate, interaction);
+      let taken: boolean = false;
+      try {
+        taken = this._offerToCollectors(interaction);
+      } catch (e) {
+        this._reportError("collector", e);
+      }
+      if (!taken) {
         this._routeInteraction(interaction);
       }
       return;
@@ -788,12 +852,12 @@ export class Client extends Emitter {
       // second member, and `member === guild.members.get(id)` stays true.
       if (event === "guildMemberUpdate" && known !== undefined) {
         known._patch(data);
-        this.emit(Events.GuildMemberUpdate, known);
+        this._emitSafe(Events.GuildMemberUpdate, known);
         return;
       }
       const member = new GuildMember(this, data.guild_id, data);
       if (guild !== undefined) { guild.members.set(member.id, member); }
-      this.emit(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
+      this._emitSafe(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
         member);
       return;
     }
@@ -804,23 +868,23 @@ export class Client extends Emitter {
       // The payload carries only a user, so this is a partial member - but it
       // is a member: `whenLeave` documents a GuildMember and a handler reads
       // `member.id`, which a raw payload answers with undefined.
-      this.emit(Events.GuildMemberRemove, new GuildMember(this, data.guild_id, data));
+      this._emitSafe(Events.GuildMemberRemove, new GuildMember(this, data.guild_id, data));
       return;
     }
 
     if (event === "presenceUpdate") {
-      this.emit(Events.PresenceUpdate, new Presence(data));
+      this._emitSafe(Events.PresenceUpdate, new Presence(data));
       return;
     }
 
-    if (event === "typingStart") { this.emit(Events.TypingStart, data); return; }
-    if (event === "voiceStateUpdate") { this.emit(Events.VoiceStateUpdate, data); return; }
+    if (event === "typingStart") { this._emitSafe(Events.TypingStart, data); return; }
+    if (event === "voiceStateUpdate") { this._emitSafe(Events.VoiceStateUpdate, data); return; }
 
     // Nothing above claimed this event, so it goes out as the payload Discord
     // sent. Every branch returns, and that matters: emitting the raw payload at
     // the top as well made every handler below fire twice, once with the raw
     // object and once with the structure built from it.
-    this.emit(event, data);
+    this._emitSafe(event, data);
   }
 
   // ---- lifecycle ----------------------------------------------------------
