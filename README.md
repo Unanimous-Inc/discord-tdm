@@ -20,6 +20,11 @@ on any of them is the same one-line option.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
+**New here?** [docs/getting-started.md](docs/getting-started.md) goes from a clean
+machine to a bot answering in your server: installing Tandem, a token that stays
+out of your files, the intents a first bot needs, and what each failure actually
+prints.
+
 ## Quick start
 
 ```tandem

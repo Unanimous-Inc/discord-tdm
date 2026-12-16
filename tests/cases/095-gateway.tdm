@@ -31,6 +31,62 @@ fn ready(session: string, seq: number): string {
 }
 
 export async fn run(): void {
+  // Logging in: the one place a bot author's first mistake shows up, and the
+  // token is checked over REST before the gateway is opened, because a wrong
+  // token on the socket is close 4004 and Tandem's `ws` does not report close
+  // codes - it would look like a connection that keeps dropping.
+  await area("login", async () => {
+    const bare: any = new Client(0);
+    let missing: any = null;
+    try {
+      await bare.login();
+    } catch (e) {
+      missing = e;
+    }
+    eq(missing, "client.login: a token is required", "no token is refused by name");
+
+    const wrong: any = new Client(0);
+    const refusedRest = new FakeRest();
+    refusedRest.answer(401, JSON.stringify({ message: "401: Unauthorized", code: 0 }));
+    wrong.rest.withTransport(refusedRest);
+    let refused: any = null;
+    try {
+      await wrong.login("NOT-A-TOKEN");
+    } catch (e) {
+      refused = e;
+    }
+    check(typeof refused === "string", "a refused token raises a readable string");
+    check(refused.indexOf("client.login: Discord refused the token") === 0,
+      "naming the problem: " + String(refused));
+    check(refused.indexOf("401") > 0, "with the status in the message");
+    eq(wrong.shards.list.length, 0, "and the gateway is never opened");
+
+    // A good token: the bot knows who it is before the socket exists, which is
+    // what lets `whenReady` print a name.
+    const good: any = new Client(0);
+    const rest = new FakeRest();
+    rest.answer(200, JSON.stringify({ id: "1", username: "moderation-bot",
+      discriminator: "0", avatar: null }));
+    rest.answer(200, JSON.stringify({ shards: 1, max_concurrency: 1 }));
+    good.rest.withTransport(rest);
+    const socket = new FakeSocket([hello(2000)]);
+    good.gatewaySocket = socket;
+
+    const tasks: any[] = [
+      good.login("GOOD-TOKEN"),
+      (async () => {
+        await delay(30);
+        good.destroy();
+      })(),
+    ];
+    await Promise.all(tasks);
+    eq(good.user.username, "moderation-bot", "the token's own user, known at login");
+    check(rest.at(0).url.endsWith("/users/@me"),
+      "asked who the token is: " + rest.at(0).url);
+    eq(good.token, "GOOD-TOKEN", "and the token reached the client");
+    eq(socket.connects.length, 1, "then one gateway connection was opened");
+  });
+
   await area("identify", async () => {
     const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
     const gateway: any = new Gateway("BOT-TOKEN", 512, 1, 4, null, socket);
