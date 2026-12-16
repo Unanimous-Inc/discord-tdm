@@ -14,7 +14,7 @@ the note says which.
   `no` here is a risk: nothing catches a regression.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 16 Dec 2026,
-after the threads wave: 122 full, 6 partial, 1 not at all.
+after the null audit: 123 full, 6 partial, 1 not at all.
 
 A row is only worth its `yes` if a test names the behaviour, so the audit went
 the other way round from the earlier waves: every row marked `no` or `part` was
@@ -197,6 +197,7 @@ nothing today.
 | G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
 | G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
 | G23 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
+| G24 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
 
 ## Known gaps the README already states
 
