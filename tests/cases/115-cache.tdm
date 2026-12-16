@@ -48,6 +48,52 @@ export async fn run(): void {
     eq(d.get("fresh"), 2, "and keeps its newest value");
   });
 
+  // Under pressure: a cache swept on a timer, with a lifetime far longer than
+  // the timer. Most passes have nothing due, and those must cost a comparison
+  // rather than a walk of every key.
+  await area("sweep-fast-path", async () => {
+    const c = new Collection();
+    c.ttl = 3600000;
+    for (let i = 0; i < 200; i++) { c.set("k" + String(i), i); }
+    // The writes recorded the oldest timestamp, so no pass has to look for it.
+    eq(c.sweep(), 0, "nothing is due");
+    eq(c.scans, 0, "and the pass did not walk the cache");
+    for (let i = 0; i < 10; i++) { eq(c.sweep(), 0, "the next ten drop nothing too"); }
+    eq(c.scans, 0, "still without a walk");
+    eq(c.size, 200, "every entry is still there");
+
+    // An entry written before the lifetime existed is the case that does need
+    // a walk: nothing knows its timestamp until a sweep stamps it.
+    const late: any = new Collection();
+    late.set("before", 1);
+    late.ttl = 3600000;
+    eq(late.earliest, 0, "a write with no lifetime leaves no timestamp");
+    eq(late.sweep(), 0, "the first pass stamps it instead of dropping it");
+    eq(late.scans, 1, "and that pass is the walk");
+
+    // A write moves the window, and an entry still expires when its time is up.
+    const short: any = new Collection();
+    short.ttl = 20;
+    short.set("a", 1);
+    short.set("b", 2);
+    eq(short.sweep(), 0, "the stamping pass drops nothing");
+    await delay(30);
+    eq(short.sweep(), 2, "and the pass after the wait drops both");
+
+    // Deleting the oldest entry cannot leave the fast path believing the cache
+    // is younger than it is: the bound is recomputed, and expiry still works.
+    const d = new Collection();
+    d.ttl = 20;
+    d.set("old", 1);
+    await delay(15);
+    d.set("new", 2);
+    eq(d.sweep(), 0, "stamped");
+    d.delete("old");
+    await delay(30);
+    eq(d.sweep(), 1, "the remaining entry expires on its own clock");
+    eq(d.size, 0, "and the cache is empty");
+  });
+
   await area("client-sweep", async () => {
     const client = wired();
     guild(client, "900000000000000001");

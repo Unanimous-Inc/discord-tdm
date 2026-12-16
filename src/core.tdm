@@ -211,6 +211,16 @@ export class Collection {
   // charged for its timestamp.
   ttl: number = 0;
   times: any = {};
+  // The oldest timestamp among live entries, so a sweep that cannot have
+  // anything due yet answers without walking the cache. 0 means "not known":
+  // the next sweep computes it.
+  earliest: number = 0;
+  // Entries written while no lifetime was set: they have no timestamp, and the
+  // pass that stamps them has to walk, so they keep the fast path closed.
+  unstamped: number = 0;
+  // How many passes actually walked the entries. The fast path is invisible
+  // otherwise, and a benchmark that cannot see it cannot claim it.
+  scans: number = 0;
 
   get size(): number { return this.order.length - this.dead; }
 
@@ -222,7 +232,13 @@ export class Collection {
       this.seen[key] = true;
     }
     this.items[key] = value;
-    if (this.ttl > 0) { this.times[key] = Date.now(); }
+    if (this.ttl > 0) {
+      const now: number = Date.now();
+      this.times[key] = now;
+      if (this.earliest === 0 || now < this.earliest) { this.earliest = now; }
+    } else {
+      this.unstamped++;
+    }
     return value;
   }
 
@@ -234,8 +250,17 @@ export class Collection {
   sweep(now: number = Date.now(), ttl: number = 0): number {
     const life: number = ttl > 0 ? ttl : this.ttl;
     if (life === 0) { return 0; }
+    // Nothing can be due: the oldest entry is still inside the window, so this
+    // pass has no work. A busy bot sweeps on a timer, and with a lifetime
+    // measured in minutes most passes are this one - the whole point of
+    // keeping `earliest` is that they cost a comparison, not a scan.
+    if (this.earliest !== 0 && this.unstamped === 0 && now < this.earliest + life) {
+      return 0;
+    }
+    this.scans++;
     const cutoff = now - life;
     let removed = 0;
+    let oldest: number = 0;
     for (let i = 0; i < this.order.length; i++) {
       if (this.alive[i] !== true) { continue; }
       const k: string = this.order[i];
@@ -244,6 +269,7 @@ export class Collection {
       // sweeping everything the first sweep sees.
       if (this.times[k] === undefined) {
         this.times[k] = now;
+        oldest = now;
         continue;
       }
       if (this.times[k] < cutoff) {
@@ -254,9 +280,17 @@ export class Collection {
         this.alive[i] = false;
         this.dead++;
         removed++;
+        continue;
       }
+      const stamp: number = this.times[k];
+      if (oldest === 0 || stamp < oldest) { oldest = stamp; }
     }
-    if (removed > 0) { this.compact(); }
+    this.earliest = oldest;
+    this.unstamped = 0;
+    // Rebuilding the order array is the expensive half, so it waits until the
+    // dead slots are actually crowding the live ones - the same rule `delete`
+    // uses, so a sweep that drops one entry out of thousands stays cheap.
+    if (removed > 0 && this.dead * 2 > this.order.length) { this.compact(); }
     return removed;
   }
 
@@ -277,6 +311,11 @@ export class Collection {
         this.order[at] === key) {
       this.alive[at] = false;
       this.dead++;
+    }
+    if (this.times[key] !== undefined && this.times[key] === this.earliest) {
+      // The oldest entry just left, so the number is no longer a lower bound;
+      // the next sweep works it out again rather than trusting it.
+      this.earliest = 0;
     }
     this.items[key] = undefined;
     this.seen[key] = false;
@@ -310,6 +349,8 @@ export class Collection {
     this.pos = {};
     this.alive = [];
     this.dead = 0;
+    this.earliest = 0;
+    this.unstamped = 0;
   }
 
   keys(): string[] {
