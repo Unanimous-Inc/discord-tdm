@@ -31,6 +31,16 @@ jobs:
     timeout-minutes: 25
 
     steps:
+      # The runner image's git was configured (or built) to initialise sha256
+      # repositories, and GitHub serves sha1: checkout then fails with
+      # "mismatched algorithms: client sha1; server sha256". Pinning the default
+      # object format here - before checkout, which runs its own `git init` -
+      # is the one place it can be fixed.
+      - name: Pin the repository object format
+        run: |
+          git --version
+          git config --global init.defaultObjectFormat sha1 || echo "git too old for init.defaultObjectFormat; leaving default"
+
       # The head branch, not the synthetic PR merge commit: `refs/pull/N/merge`
       # is published a few seconds after a PR is created or its head moves, and a
       # job that starts inside that gap fails with "couldn't find remote ref" -
