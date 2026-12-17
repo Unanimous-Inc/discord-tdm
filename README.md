@@ -658,6 +658,15 @@ hands back a record - `messageId`, `channelId`, `userId`, `emoji`
 (`{ id, name, animated }`) and `raw` - and a bot that needs the message itself
 fetches it with `channel.fetchMessage(id)`.
 
+**What a wait costs, per frame.** Waiting collectors are bucketed the way a
+frame arrives, so a message costs a lookup and not a walk: a channel with
+1,000 waits that named a user cost 1.25x a bare message frame (3.23 µs against
+2.58 µs, min of 5 reps of 2,000 frames at load 13.3-9.7,
+`./benchmarks/run.sh collectors`). The first cut indexed only by channel and
+cost 37x (216.8 µs against 5.9 µs, load 14.95) at the same count, which is why
+the index names the author too. A wait that names no user still has to be
+offered every message in its channel - it wants them all.
+
 **What a wait costs.** There is no way in Tandem to settle a promise from
 outside the code that made it, so a wait looks for its click every `interval`
 milliseconds instead of being woken by the gateway: one timer per waiting

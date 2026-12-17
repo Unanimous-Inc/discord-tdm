@@ -166,6 +166,102 @@ async fn timerPressure(n: number, interval: number): any {
     ",window_ms=200,delay1_ticks=" + String(ticks) + "\n");
 }
 
+
+// ---- messages: the frame, the fan-out, and the wait ------------------------
+//
+// The same three questions for MESSAGE_CREATE, because a bot that waits for
+// what people type feels the same poll interval a click does.
+
+fn incoming(channelId: string, content: string, userId: string): any {
+  return {
+    id: "13000000000000000" + String(content.length),
+    channel_id: channelId,
+    guild_id: "1500000000000000001",
+    content: content,
+    author: { id: userId, username: "u" },
+  };
+}
+
+fn messageDispatchCost(): void {
+  const client = bot();
+  let seen: number = 0;
+  client.whenMessage(() => { seen++; });
+  const frame: any = incoming("1400000000000000001", "hello", "1600000000000000002");
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client._dispatch("MESSAGE_CREATE", frame); }
+    samples.push(Date.now() - started);
+  }
+  line("message-dispatch", iters, samples);
+  if (seen !== iters * reps) {
+    process.stdout.write("# handler fired " + String(seen) + " times, expected " +
+      String(iters * reps) + "\n");
+  }
+}
+
+// n waits in one channel, and a message none of them wants.
+fn messageScanCost(n: number): void {
+  const client = bot();
+  for (let i = 0; i < n; i++) {
+    client.messageCollector({
+      channelId: "1400000000000000001", userId: "nobody" + String(i),
+    });
+  }
+  const frame: any = incoming("1400000000000000001", "hello", "1600000000000000002");
+  const iters: number = 2000;
+  const samples: number[] = [];
+  for (let r = 0; r < reps; r++) {
+    const started = Date.now();
+    for (let i = 0; i < iters; i++) { client._dispatch("MESSAGE_CREATE", frame); }
+    samples.push(Date.now() - started);
+  }
+  line("message-scan-" + String(n), iters, samples);
+}
+
+// A message that DOES match, timed from the dispatch until the wait hands it
+// back, with n waits pending at poll interval <ms>.
+async fn messageWakeCost(n: number, interval: number, rounds: number): any {
+  const samples: number[] = [];
+  for (let r = 0; r < rounds; r++) {
+    const client = bot();
+    const pending: any[] = [];
+    for (let i = 0; i < n - 1; i++) {
+      const other = client.messageCollector({
+        channelId: "1400000000000000001", interval: interval,
+        userId: "someone-" + String(i),
+      });
+      pending.push(other.next(120));
+    }
+    const mine = client.messageCollector({
+      channelId: "1400000000000000001", interval: interval,
+      userId: "1600000000000000002",
+    });
+    const tasks: any[] = [
+      mine.next(120),
+      (async () => {
+        await delay(1);
+        const started: number = Date.now();
+        client._dispatch("MESSAGE_CREATE",
+          incoming("1400000000000000001", "hello", "1600000000000000002"));
+        return started;
+      })(),
+    ];
+    const both: any[] = await Promise.all(tasks);
+    const got: any = both[0];
+    if (got !== null) { samples.push((Date.now() - both[1]) * 1000); }
+    await Promise.all(pending);
+    client._dropCollector(mine);
+  }
+  samples.sort((a: any, b: any) => Number(a) - Number(b));
+  const best: number = samples.length === 0 ? 0 : samples[0];
+  process.stdout.write("bench,message-wake-" + String(n) + "-" + String(interval) +
+    ",rounds=" + String(rounds) + ",best_us=" + best.toFixed(1) +
+    ",median_us=" + (samples.length === 0 ? 0 :
+      samples[Math.floor(samples.length / 2)]).toFixed(1) + "\n");
+}
+
 process.stdout.write("# load before: " + fs.readFile("/proc/loadavg").trim() + "\n");
 dispatchCost();
 scanCost(10);
@@ -182,4 +278,12 @@ await timerPressure(10, 5);
 await timerPressure(100, 5);
 await timerPressure(1000, 5);
 await timerPressure(1000, 25);
+messageDispatchCost();
+messageScanCost(10);
+messageScanCost(100);
+messageScanCost(1000);
+await messageWakeCost(10, 5, 20);
+await messageWakeCost(100, 5, 20);
+await messageWakeCost(1000, 5, 10);
+await messageWakeCost(100, 25, 20);
 process.stdout.write("# load after: " + fs.readFile("/proc/loadavg").trim() + "\n");
