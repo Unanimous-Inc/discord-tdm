@@ -239,6 +239,40 @@ export async fn run(): void {
     eq(replayed, 1, "the dispatch replayed before RESUMED is counted");
   });
 
+  // Invalid session carries a boolean Discord set: `d: true` means the session
+  // may still be resumable and the client should RESUME after one to five
+  // seconds, `d: false` means identify again. Reading the flag as "always
+  // identify" throws away a session that would have come back.
+  await area("invalid-session-resumable", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 7)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let readies = 0;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "READY") { return; }
+      readies++;
+      if (readies === 1) {
+        // The second connection is told the session is invalid but resumable.
+        socket.play([hello(2000), JSON.stringify({ op: 9, d: true })]);
+        gateway.reconnect();
+        return;
+      }
+    });
+    gateway.on("debug", (message: string) => {
+      if (message.indexOf("invalid session") >= 0 && socket.connects.length >= 3) {
+        gateway.stop();
+      }
+    });
+    setTimeout(() => { gateway.stop(); }, 12000);
+    await gateway.start();
+
+    check(socket.connects.length >= 3, "it reconnects after an invalid session: " +
+      String(socket.connects.length));
+    eq(socket.connects[2], "wss://resume.test/?v=10&encoding=json",
+      "the resumable session goes back to the resume url");
+    eq(socket.count(2), 1, "and it identifies only once");
+    eq(socket.count(6), 2, "resuming both times");
+  });
+
   await area("client-ready", async () => {
     const bot: any = new Client(0);
     bot.token = "BOT-TOKEN";

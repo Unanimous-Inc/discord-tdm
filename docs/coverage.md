@@ -175,7 +175,7 @@ moved five more rows from "no" to "part".
 | F12 | `bot.shards.restart(i)` / `.stop()` | yes | yes | yes | coroutine shards: `start`, `close`, `reconnect`; process shards: `stop`/`restart`/`restartAll` reach the right process and leave the supervisor flags as they should, but the SIGTERM itself has no child to reach because the suite never forks |
 | F13 | `bot.shardOf(guildId)` | yes | yes | yes | the id shifts and mods by the shard count |
 | F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
-| F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | a resume accepted with RESUMED returns `connected`, resets the backoff and reports the replayed dispatch count |
+| F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | a resume accepted with RESUMED returns `connected`, resets the backoff and reports the replayed dispatch count; an invalid session keeps the session when Discord says it is resumable |
 | F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; the library does not retry |
 | F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
