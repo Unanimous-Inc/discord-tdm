@@ -329,6 +329,48 @@ export async fn run(): void {
     eq(fake.body(), { delete_message_seconds: 3600 }, "ban sends the message window");
   });
 
+  await area("guild-fetchers", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      roles: [{ id: "900000000000000001", name: "@everyone", color: 0, hoist: false,
+        position: 0, permissions: "0", managed: false, mentionable: false }],
+    });
+
+    // A fetcher that can answer a collection answers one, keyed the way
+    // discord.js keys it: bans by user id, invites by code, events by id.
+    answered(fake, [
+      { user: userData({ id: "1174109840999087001" }), reason: "spam" },
+      { user: userData({ id: "1174109840999087002" }) },
+    ]);
+    const bans: any = guild.fetchBans();
+    eq(bans.size, 2, "fetchBans answers a collection");
+    eq(bans.get("1174109840999087001").reason, "spam", "keyed by user id, reason kept");
+    eq(bans.get("1174109840999087002").reason, "", "a ban with no reason reads empty");
+
+    answered(fake, [
+      { code: "abc", uses: 2, max_uses: 0, max_age: 86400, temporary: false,
+        channel: { id: "910000000000000001", name: "general" },
+        created_at: "2024-01-01T00:00:00+00:00" },
+    ]);
+    const invites: any = guild.fetchInvites();
+    eq(invites.size, 1, "fetchInvites answers a collection");
+    eq(invites.get("abc").url, "https://discord.gg/abc", "keyed by code, as a structure");
+
+    answered(fake, [
+      { id: "950000000000000001", guild_id: "900000000000000001", name: "Town hall",
+        description: null, scheduled_start_time: "2024-02-01T18:00:00+00:00",
+        privacy_level: 2, status: 1, entity_type: 3 },
+    ]);
+    const events: any = guild.fetchScheduledEvents();
+    eq(events.size, 1, "fetchScheduledEvents answers a collection");
+    eq(events.get("950000000000000001").name, "Town hall", "keyed by id, as a structure");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/scheduled-events",
+      "from the scheduled-events route");
+  });
+
   await area("message-plumbing", () => {
     const wire: any = wired();
     const fake = wire.fake;
