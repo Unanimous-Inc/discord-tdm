@@ -183,9 +183,18 @@ export class Gateway extends Emitter {
           break;
         }
         if (payload.op === 9) {          // invalid session
-          this.emit("debug", "invalid session, identifying again");
-          this.sessionId = "";
-          this.connected = false;
+          // `d` is the part a client that ignores it gets wrong: true means the
+          // session may still be resumable and the answer is to RESUME after a
+          // second or five, false means the session is gone and the only way
+          // back is a fresh IDENTIFY.
+          const resumable: boolean = optional(payload, "d", false) === true;
+          this.emit("debug", resumable
+            ? "invalid session, resuming again"
+            : "invalid session, identifying again");
+          if (!resumable) {
+            this.sessionId = "";
+            this.connected = false;
+          }
           this.resuming = false;
           await delay(1000 + Math.floor(Math.random() * 4000));
           break;

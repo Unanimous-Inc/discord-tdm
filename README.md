@@ -250,6 +250,11 @@ replayed to fill the gap:
 bot.whenShardResume((shard, replayed) => println("shard", shard.id, "back,", replayed));
 ```
 
+An invalid session (`op 9`) carries the same distinction one level down: Discord
+sets `d` to say whether the session may still be resumed (`true`) or is gone
+(`false`). The gateway keeps the session when `d` is true and re-identifies only
+when it is false, after the one-to-five second wait the protocol asks for.
+
 ### Inside a handler
 
 ```tandem
@@ -757,7 +762,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/core.tdm` | Collection, BitField, Emitter, SnowflakeUtil, errors, formatters, safe object access, timestamp parsing |
 | `src/permissions.tdm` | PermissionsBitField, PermissionOverwrites, channel permission math |
 | `src/rest.tdm` | Routes and the REST client |
-| `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, heartbeat, zombie detection, reconnect, sharding fields |
+| `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
