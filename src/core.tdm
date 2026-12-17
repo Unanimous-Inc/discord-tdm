@@ -486,8 +486,16 @@ export class Collection {
   // is what discord.js's collection answers. A default of 1 could not tell "no
   // amount" from "one", so first(1) answered a value where the reference
   // answers a list of one - the shape a caller destructures.
+  //
+  // An empty collection answers undefined for the single-value form, the way
+  // discord.js does and the way `at()` does: a read past the end of a Tandem
+  // array is a range error that ends the program, and a cache that happens to
+  // be empty is not a bug in the caller.
   first(amount: any = undefined): any {
-    if (amount === undefined) { return this.values()[0]; }
+    if (amount === undefined) {
+      const values = this.values();
+      return values.length === 0 ? undefined : values[0];
+    }
     if (amount < 0) { return this.last(amount * -1); }
     const want = Math.min(this.size, amount);
     return this.values().slice(0, want);
@@ -495,7 +503,9 @@ export class Collection {
 
   last(amount: any = undefined): any {
     const values = this.values();
-    if (amount === undefined) { return values[values.length - 1]; }
+    if (amount === undefined) {
+      return values.length === 0 ? undefined : values[values.length - 1];
+    }
     if (amount < 0) { return this.first(amount * -1); }
     if (amount === 0) { return []; }
     const want = Math.min(this.size, amount);
