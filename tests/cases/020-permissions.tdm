@@ -148,11 +148,16 @@ export async fn run(): void {
     eq(have.missing(PermissionFlagsBits.SendMessages), [],
       "nothing is missing when the bit is set");
     eq(have.missing(PermissionFlagsBits.SendMessages + PermissionFlagsBits.BanMembers),
-      [PermissionFlagsBits.BanMembers], "missing reports the absent bit");
+      ["BanMembers"], "missing reports the absent permission by name");
     eq(have.missing(0), [], "missing nothing");
+    // The answer is the same shape toArray gives, so a caller can print it, and
+    // an administrator is missing nothing: the Administrator bit carries every
+    // permission with it, which is what discord.js's checkAdmin asks.
     const admin = new PermissionsBitField(PermissionFlagsBits.Administrator);
-    eq(admin.missing(PermissionFlagsBits.BanMembers), [PermissionFlagsBits.BanMembers],
-      "missing does not grant administrator");
+    eq(admin.missing(PermissionFlagsBits.BanMembers), [],
+      "an administrator is missing nothing");
+    eq(admin.missing(PermissionFlagsBits.BanMembers, false), ["BanMembers"],
+      "and checkAdmin false reports the bit that is not set");
   });
 
   await area("overwrites", () => {
