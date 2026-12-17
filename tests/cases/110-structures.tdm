@@ -399,13 +399,15 @@ export async fn run(): void {
       "react puts the escaped emoji in the url, on behalf of the bot");
 
     answered(fake, {});
-    message.pin();
+    const pinned: any = message.pin();
     eq(fake.last.method, "PUT", "pin is a PUT");
     check(fake.last.url.endsWith("/pins/920000000000000001"), "pin goes to the pins route");
+    eq(pinned.id, "920000000000000001", "pin answers the message, as discord.js does");
 
     answered(fake, {});
-    message.unpin();
+    const unpinned: any = message.unpin();
     eq(fake.last.method, "DELETE", "unpin is a DELETE");
+    eq(unpinned.id, "920000000000000001", "and so does unpin");
 
     answered(fake, {});
     message.delete();
