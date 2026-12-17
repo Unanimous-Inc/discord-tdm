@@ -107,6 +107,27 @@ export async fn run(): void {
       "asked who the token is: " + rest.at(0).url);
     eq(good.token, "GOOD-TOKEN", "and the token reached the client");
     eq(socket.connects.length, 1, "then one gateway connection was opened");
+
+    // The token as Discord's docs write it: "Bot <token>" is the same word the
+    // Authorization header adds, and a token pasted that way used to go out as
+    // "Bot Bot <token>" and be refused with a 401 that named nothing.
+    const prefixed: any = new Client(0);
+    const prefixRest = new FakeRest();
+    prefixRest.answer(200, JSON.stringify({ id: "1", username: "b",
+      discriminator: "0", avatar: null }));
+    prefixRest.answer(200, JSON.stringify({ shards: 1, max_concurrency: 1 }));
+    prefixed.rest.withTransport(prefixRest);
+    prefixed.gatewaySocket = new FakeSocket([hello(2000)]);
+    await Promise.all([
+      prefixed.login("Bot PREFIXED-TOKEN"),
+      (async () => {
+        await delay(30);
+        prefixed.destroy();
+      })(),
+    ]);
+    eq(prefixed.token, "PREFIXED-TOKEN", "a \"Bot \" prefix is stripped");
+    eq(prefixRest.header(0, "authorization"), "Bot PREFIXED-TOKEN",
+      "so the header carries the word once");
   });
 
   await area("identify", async () => {
