@@ -1510,7 +1510,15 @@ export class Guild {
     }
     return out;
   }
-  fetchWebhooks(): any { return this.client.rest.get(Routes.guildWebhooks(this.id)); }
+  fetchWebhooks(): Collection {
+    const data: any = this.client.rest.get(Routes.guildWebhooks(this.id));
+    const out: Collection = new Collection();
+    for (const hook of data ?? []) {
+      const webhook = new Webhook(this.client, hook);
+      out.set(webhook.id, webhook);
+    }
+    return out;
+  }
   // Discord answers one page of the log plus the users it refers to, so the
   // entries are keyed like every other collection and the users are resolved
   // through the client cache - the same object a message author would be.
