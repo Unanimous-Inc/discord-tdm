@@ -1108,5 +1108,16 @@ export async fn run(): void {
     eq(dm.recipient.username, "arti", "the recipient is a User");
     eq(dm.toString(), "<@1174109840999087000>",
       "a DM stringifies as the recipient's mention, not a channel mention");
+
+    // A message in a DM has no guild to name in its link, and discord.js
+    // answers the @me form rather than nothing: "" was a link a bot could not
+    // hand to a person.
+    const said = new Message(wire.client,
+      messageData("920000000000000009", { channel_id: "910000000000000002", guild_id: "" }));
+    eq(said.url, "https://discord.com/channels/@me/910000000000000002/920000000000000009",
+      "a DM message links through @me");
+    eq(new Message(wire.client, messageData("920000000000000010")).url,
+      "https://discord.com/channels/900000000000000001/910000000000000001/920000000000000010",
+      "and a guild message still links through its guild");
   });
 }
