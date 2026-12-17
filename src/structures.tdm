@@ -1191,14 +1191,18 @@ export class Message {
     return this.client.rest.delete(Routes.channelMessage(this.channelId, this.id));
   }
 
-  pin(reason: string = ""): any {
-    return this.client.rest.put(Routes.channelPin(this.channelId, this.id),
+  // Answers the message, as discord.js does: a pin is a change to this message
+  // and a caller chains from it rather than from an API answer with no body.
+  pin(reason: string = ""): Message {
+    this.client.rest.put(Routes.channelPin(this.channelId, this.id),
       { reason: reason });
+    return this;
   }
 
-  unpin(reason: string = ""): any {
-    return this.client.rest.delete(Routes.channelPin(this.channelId, this.id),
+  unpin(reason: string = ""): Message {
+    this.client.rest.delete(Routes.channelPin(this.channelId, this.id),
       { reason: reason });
+    return this;
   }
 
   react(emoji: any): any {
