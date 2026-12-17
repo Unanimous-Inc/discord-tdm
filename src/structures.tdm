@@ -2088,6 +2088,114 @@ export class WelcomeScreen {
   }
 }
 
+// ---- monetization ---------------------------------------------------------
+
+// What an application sells. `type` is 4 (durable) or 5 (consumable), and the
+// two behave differently: a durable purchase is a subscription the player keeps,
+// a consumable is a one-off the bot redeems with `consume()`.
+export class SKU {
+  client: any;
+  id: string;
+  type: number;
+  applicationId: string;
+  name: string;
+  slug: string;
+  flags: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.type = optional(data, "type", 0);
+    this.applicationId = optional(data, "application_id", "");
+    this.name = optional(data, "name", "");
+    this.slug = optional(data, "slug", "");
+    this.flags = optional(data, "flags", 0);
+  }
+
+  toString(): string { return "SKU(" + this.id + ", " + this.name + ")"; }
+}
+
+// Who owns what. An entitlement is addressed to a user or a guild and always
+// names the SKU it is for; `endsAt` is the field a bot checks before it grants
+// anything, because a cancelled subscription keeps its entitlement until it runs
+// out.
+export class Entitlement {
+  client: any;
+  id: string;
+  skuId: string;
+  applicationId: string;
+  type: number;
+  deleted: boolean;
+  consumed: boolean;
+  userId: string;
+  guildId: string;
+  startsTimestamp: number;
+  endsTimestamp: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.skuId = optional(data, "sku_id", "");
+    this.applicationId = optional(data, "application_id", "");
+    this.type = optional(data, "type", 0);
+    this.deleted = optional(data, "deleted", false) === true;
+    this.consumed = optional(data, "consumed", false) === true;
+    this.userId = optional(data, "user_id", "");
+    this.guildId = optional(data, "guild_id", "");
+    this.startsTimestamp = parseTimestamp(optional(data, "starts_at", null));
+    this.endsTimestamp = parseTimestamp(optional(data, "ends_at", null));
+  }
+
+  // True while the entitlement grants anything: not deleted, not ended.
+  get active(): boolean {
+    if (this.deleted) { return false; }
+    if (this.endsTimestamp === 0) { return true; }
+    return Date.now() < this.endsTimestamp;
+  }
+
+  get ownerType(): string {
+    if (this.guildId !== "") { return "guild"; }
+    if (this.userId !== "") { return "user"; }
+    return "";
+  }
+
+  toString(): string { return "Entitlement(" + this.id + ", " + this.skuId + ")"; }
+
+  fetch(): Entitlement {
+    this._patch(this.client.rest.get(
+      Routes.applicationEntitlement(this.applicationId, this.id)));
+    return this;
+  }
+
+  // A consumable is spent once: Discord answers the entitlement with
+  // `consumed: true`, and this keeps the object the caller is holding in step.
+  consume(): Entitlement {
+    this._patch(this.client.rest.post(
+      Routes.applicationEntitlementConsume(this.applicationId, this.id)));
+    return this;
+  }
+
+  // Test entitlements are the only ones that can be deleted; Discord answers
+  // 404 for a real purchase, which is the API agreeing with that.
+  delete(): Entitlement {
+    this.client.rest.delete(Routes.applicationEntitlement(this.applicationId, this.id));
+    this.deleted = true;
+    return this;
+  }
+
+  _patch(data: any): void {
+    if (present(data, "sku_id")) { this.skuId = data.sku_id; }
+    if (present(data, "user_id")) { this.userId = data.user_id; }
+    if (present(data, "guild_id")) { this.guildId = data.guild_id; }
+    if (present(data, "consumed")) { this.consumed = data.consumed === true; }
+    if (present(data, "deleted")) { this.deleted = data.deleted === true; }
+    if (present(data, "ends_at")) { this.endsTimestamp = parseTimestamp(data.ends_at); }
+    if (present(data, "starts_at")) {
+      this.startsTimestamp = parseTimestamp(data.starts_at);
+    }
+  }
+}
+
 export class Widget {
   enabled: boolean;
   channelId: string;
