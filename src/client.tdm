@@ -1023,7 +1023,10 @@ export class Client extends Emitter {
 
   // ---- lifecycle ----------------------------------------------------------
 
-  async login(token: string = ""): void {
+  // Answers the token it connected with, which is what discord.js's login
+  // resolves to - a caller that keeps the answer does not have to read the
+  // field back off the client.
+  async login(token: string = ""): string {
     if (token !== "") { this.token = token; }
     this.token = bareToken(this.token);
     if (this.token === "") { throw "client.login: a token is required"; }
@@ -1046,6 +1049,7 @@ export class Client extends Emitter {
     }
     this.user = this._resolveUser(me);
     await this.shards.spawn();
+    return this.token;
   }
 
   destroy(): void {

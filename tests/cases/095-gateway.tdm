@@ -128,6 +128,24 @@ export async fn run(): void {
     eq(prefixed.token, "PREFIXED-TOKEN", "a \"Bot \" prefix is stripped");
     eq(prefixRest.header(0, "authorization"), "Bot PREFIXED-TOKEN",
       "so the header carries the word once");
+
+    // login answers the token it used, the way discord.js's resolves to it.
+    const answered: any = new Client(0);
+    const answerRest = new FakeRest();
+    answerRest.answer(200, JSON.stringify({ id: "1", username: "b",
+      discriminator: "0", avatar: null }));
+    answerRest.answer(200, JSON.stringify({ shards: 1, max_concurrency: 1 }));
+    answered.rest.withTransport(answerRest);
+    answered.gatewaySocket = new FakeSocket([hello(2000)]);
+    let resolved: any = null;
+    await Promise.all([
+      (async () => { resolved = await answered.login("Bot ANSWERED-TOKEN"); })(),
+      (async () => {
+        await delay(30);
+        answered.destroy();
+      })(),
+    ]);
+    eq(resolved, "ANSWERED-TOKEN", "login resolves to the token it connected with");
   });
 
   await area("identify", async () => {
