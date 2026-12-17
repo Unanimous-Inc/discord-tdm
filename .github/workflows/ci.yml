@@ -28,7 +28,14 @@ jobs:
     # One core, 3 GB. Nothing here runs in parallel beyond the suite's own
     # TANDEM_TEST_JOBS=2, which is what the runner can serve.
     runs-on: [self-hosted, discord-tdm]
-    timeout-minutes: 25
+    # 45, not 25: the job builds the Tandem compiler beside this checkout before
+    # the suite runs, so the wall clock is build plus ~90 s of cases. Three
+    # completed runs took 20-22 minutes and two were cancelled at 25m28s and
+    # 25m21s on 17 Dec - straight through a 25-minute limit on a loaded box. A
+    # limit a working run has already reached is not a timeout, it is a coin
+    # toss; 45 leaves the headroom a shared machine needs and still bounds a
+    # hung job.
+    timeout-minutes: 45
 
     steps:
       # Pinned, not @v4: this runner runs dext's workflows green on v6.1.0, and
