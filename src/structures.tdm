@@ -592,7 +592,11 @@ export class Channel {
   }
   setName(name: string): Channel { return this.edit({ name: name }); }
   setPosition(position: number): Channel { return this.edit({ position: position }); }
-  setParent(channelId: string | null, lockPermissions: boolean = false): Channel {
+  // lockPermissions defaults to true in discord.js: a channel moved into a
+  // category inherits that category's overwrites unless the caller says
+  // otherwise, and the silent alternative left a moved channel readable by
+  // everyone the category had excluded.
+  setParent(channelId: string | null, lockPermissions: boolean = true): Channel {
     return this.edit({ parent_id: channelId, lock_permissions: lockPermissions });
   }
   setNSFW(nsfw: boolean = true): Channel { return this.edit({ nsfw: nsfw }); }
