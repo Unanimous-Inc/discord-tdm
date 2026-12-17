@@ -31,9 +31,14 @@ jobs:
     timeout-minutes: 25
 
     steps:
+      # The head sha, not the synthetic PR merge commit: `refs/pull/N/merge` is
+      # published a few seconds after a PR is created or its head moves, and a
+      # job that starts inside that gap fails with "couldn't find remote ref" -
+      # which is what the first two runs on this repo did.
       - name: Check out this repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: discord-tdm
 
       # `tests/run.sh` calls ../tandem/bin/tandem, so the compiler is checked out
