@@ -903,8 +903,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so
   `core.tdm` does the two steps itself and the route table is the only caller.
 - discord.js Manager classes are replaced by direct methods on structures.
-- Long-tail structures still missing: monetization/SKUs, entitlements,
-  rich presence assets, welcome-screen editing.
+- Long-tail structures still missing: rich presence assets and the
+  activity-asset helpers that ride with them.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
   `retryAfter`, because a synchronous function cannot wait for `delay`. See
   [When Discord rate-limits you](#when-discord-rate-limits-you) for the pattern

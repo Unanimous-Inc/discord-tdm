@@ -25,7 +25,8 @@ so the structures they name were unreachable. When a row changes, change the tes
 with it.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 17 Dec 2026,
-after the collectors wave: 132 full, 1 partial, 0 not at all. The one partial is
+after the SKUs and entitlements wave: 136 rows, 136 of 136 implemented, 135 full,
+1 partial, 0 not at all. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
 running the suite again, so the row says so instead of claiming a test it does
 not have.
