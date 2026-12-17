@@ -613,6 +613,24 @@ bot.fetchGuildCommands(devGuildId);
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by
 id and users resolved through the client's cache.
 
+The welcome screen is the one of those that is also editable, because the
+message a new member reads is the first thing a guild gets wrong:
+
+```tandem
+const screen = guild.fetchWelcomeScreen();
+screen.enabled;                     // false for a guild that never turned it on
+screen.setDescription("Read #rules, then say hi in #general");
+screen.setEnabled(true);
+screen.edit({ welcomeChannels: [
+  { channelId: rules.id, description: "start here", emojiName: "📜" },
+] });
+```
+
+`edit()` takes `{ enabled, description, welcomeChannels }`, sends only what you
+set, and patches the answer back onto the object you already hold - the same
+shape as `Role.edit` and `Channel.edit`. An entry in `welcomeChannels` may set
+only some of `{ channelId, description, emojiId, emojiName }`.
+
 ### Answering, and waiting on the answer
 
 `reply` answers with the message Discord created, so a view that needs another
