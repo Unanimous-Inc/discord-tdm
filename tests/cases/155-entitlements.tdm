@@ -1,0 +1,196 @@
+// Monetization: the SKUs an application sells and who owns one.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/155-entitlements.tdm
+//
+// A bot that gates a feature behind a purchase reads entitlements; a bot that
+// sells a consumable spends one. Neither was reachable before this case: no
+// route, no structure, no method. The assertions are about what would have left
+// the process, so the query Discord receives is as much of a claim as the
+// object the caller gets back.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { SKU, Entitlement } from "../../src/structures.tdm";
+
+const APP = "300000000000000001";
+const SKU_ID = "400000000000000001";
+const ENTITLEMENT = "500000000000000001";
+const GUILD_ID = "900000000000000001";
+const USER_ID = "600000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.applicationId = APP;
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn entitlementData(extra: any = null): any {
+  const out: any = {
+    id: ENTITLEMENT, sku_id: SKU_ID, application_id: APP,
+    type: 1, deleted: false, consumed: false,
+    user_id: USER_ID, guild_id: null,
+    starts_at: "2024-01-01T00:00:00+00:00", ends_at: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  // What the application sells. `type` separates a durable subscription from a
+  // consumable, which is the difference between a feature and a spend.
+  await area("skus", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify([
+      { id: SKU_ID, type: 4, application_id: APP, name: "Pro", slug: "pro",
+        flags: 1 },
+      { id: "400000000000000002", type: 5, application_id: APP, name: "Coins",
+        slug: "coins", flags: 0 },
+    ]));
+
+    const skus: any = wire.client.fetchSKUs();
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/skus",
+      "on the application's SKU route");
+    eq(skus.size, 2, "both SKUs");
+    const pro: any = skus.get(SKU_ID);
+    check(pro instanceof SKU, "a SKU is a structure");
+    eq(pro.type, 4, "the durable one says so");
+    eq(pro.slug, "pro", "with its slug");
+    eq(skus.get("400000000000000002").type, 5, "and the consumable says so");
+  });
+
+  // Who owns what, asked by guild. A bot gates a guild feature on this, and
+  // `exclude_ended` is the filter that keeps an expired subscription out.
+  await area("entitlements-by-guild", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify([
+      entitlementData({ guild_id: GUILD_ID, user_id: null }),
+    ]));
+
+    const found: any = wire.client.fetchEntitlements({
+      guildId: GUILD_ID, limit: 10, excludeEnded: true,
+    });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "guild_id=" + GUILD_ID + "&limit=10&exclude_ended=true",
+      "the filter reaches Discord as a query, in the order it was given");
+    eq(found.size, 1, "one entitlement");
+    const owned: any = found.get(ENTITLEMENT);
+    check(owned instanceof Entitlement, "an entitlement is a structure");
+    eq(owned.ownerType, "guild", "owned by the guild");
+    eq(owned.guildId, GUILD_ID, "which is the id it carries");
+    eq(owned.skuId, SKU_ID, "for this SKU");
+  });
+
+  // The same question by user, with more than one SKU: the API repeats the
+  // parameter rather than joining the ids, and a joined list is a 400.
+  await area("entitlements-by-user", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify([entitlementData()]));
+
+    const found: any = wire.client.fetchEntitlements({
+      skuIds: [SKU_ID, "400000000000000002"], userId: USER_ID,
+    });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "sku_ids=" + SKU_ID + "&sku_ids=400000000000000002&user_id=" + USER_ID,
+      "each SKU is its own parameter");
+    eq(found.get(ENTITLEMENT).ownerType, "user", "owned by the person");
+  });
+
+  // Spending a consumable. Discord answers the entitlement with consumed true,
+  // and the object the caller is holding is the thing it asked about.
+  await area("consume", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ type: 5 })));
+    const held: any = wire.client.fetchEntitlement(ENTITLEMENT);
+    eq(held.consumed, false, "not spent yet");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ type: 5, consumed: true })));
+    const after: any = held.consume();
+    eq(wire.fake.last.method, "POST", "spending is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" +
+      ENTITLEMENT + "/consume",
+      "on the entitlement's consume route");
+    eq(after === held, true, "consume answers the object the caller held");
+    eq(held.consumed, true, "and it now says it was spent");
+  });
+
+  // `active` is the field a bot actually reads, and the three ways it is false
+  // are all real: deleted, expired, or never there.
+  await area("active", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    eq(wire.client.fetchEntitlement(ENTITLEMENT).active, true,
+      "no end date is an entitlement that still grants");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({
+      ends_at: "2020-01-01T00:00:00+00:00" })));
+    eq(wire.client.fetchEntitlement(ENTITLEMENT).active, false,
+      "an end date in the past is over");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ deleted: true })));
+    eq(wire.client.fetchEntitlement(ENTITLEMENT).active, false,
+      "a deleted entitlement grants nothing even before its end date");
+  });
+
+  // Test entitlements: the only ones a bot creates, and the only ones it may
+  // delete. owner_type is the API's 1 for a guild and 2 for a user.
+  await area("test-entitlements", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ guild_id: GUILD_ID })));
+    const created: any = wire.client.createTestEntitlement({
+      skuId: SKU_ID, ownerId: GUILD_ID, ownerType: "guild",
+    });
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements",
+      "on the application's entitlement route");
+    eq(wire.fake.body().sku_id, SKU_ID, "carrying the SKU");
+    eq(wire.fake.body().owner_id, GUILD_ID, "the owner");
+    eq(wire.fake.body().owner_type, 1, "and the owner type as a number");
+    eq(created.guildId, GUILD_ID, "the answer is the entitlement");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    created.delete();
+    eq(wire.fake.last.method, "DELETE", "deleting is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" +
+      ENTITLEMENT,
+      "on the entitlement itself");
+    eq(created.deleted, true, "and the object follows");
+    eq(created.active, false, "so it stops granting");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    wire.client.createTestEntitlement({
+      skuId: SKU_ID, ownerId: USER_ID, ownerType: "user",
+    });
+    eq(wire.fake.body().owner_type, 2, "a user-owned test entitlement is 2");
+  });
+
+  // An answer that carries a subset patches only what it carries: a PATCH of
+  // the end date must not blank the owner.
+  await area("partial-answer", async () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ guild_id: GUILD_ID })));
+    const held: any = wire.client.fetchEntitlement(ENTITLEMENT);
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ ends_at: "2030-01-01T00:00:00+00:00" }));
+    held.fetch();
+    eq(held.endsTimestamp > Date.now(), true, "the end date is patched");
+    eq(held.guildId, GUILD_ID, "the owner it did not carry is untouched");
+    eq(held.skuId, SKU_ID, "and so is the SKU");
+  });
+}
