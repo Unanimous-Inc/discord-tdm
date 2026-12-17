@@ -1400,8 +1400,27 @@ export class Guild {
     const id = typeof user === "string" ? user : user.id;
     return this.client.rest.delete(Routes.guildMember(this.id, id), { reason: reason });
   }
-  fetchBans(): any { return this.client.rest.get(Routes.guildBans(this.id)); }
-  fetchInvites(): any { return this.client.rest.get(Routes.guildInvites(this.id)); }
+  // Keyed by user id, with the reason Discord gives for each ban: discord.js
+  // answers a Collection here, and the README promises a collection from
+  // every fetcher that can return one.
+  fetchBans(): Collection {
+    const data: any = this.client.rest.get(Routes.guildBans(this.id));
+    const out: Collection = new Collection();
+    for (const ban of data ?? []) {
+      const user: any = this.client._resolveUser(ban.user);
+      out.set(user.id, { user: user, reason: optional(ban, "reason", "") });
+    }
+    return out;
+  }
+  fetchInvites(): Collection {
+    const data: any = this.client.rest.get(Routes.guildInvites(this.id));
+    const out: Collection = new Collection();
+    for (const invite of data ?? []) {
+      const struct = new Invite(this.client, invite);
+      out.set(struct.code, struct);
+    }
+    return out;
+  }
   fetchWebhooks(): any { return this.client.rest.get(Routes.guildWebhooks(this.id)); }
   // Discord answers one page of the log plus the users it refers to, so the
   // entries are keyed like every other collection and the users are resolved
@@ -1453,8 +1472,14 @@ export class Guild {
     for (const t of data ?? []) { out.push(new Template(t)); }
     return out;
   }
-  fetchScheduledEvents(): any {
-    return this.client.rest.get(Routes.guildScheduledEvents(this.id));
+  fetchScheduledEvents(): Collection {
+    const data: any = this.client.rest.get(Routes.guildScheduledEvents(this.id));
+    const out: Collection = new Collection();
+    for (const event of data ?? []) {
+      const struct = new GuildScheduledEvent(this.client, event);
+      out.set(struct.id, struct);
+    }
+    return out;
   }
   fetchAutoModerationRules(): Collection {
     const data: any = this.client.rest.get(Routes.guildAutoModerationRules(this.id));
