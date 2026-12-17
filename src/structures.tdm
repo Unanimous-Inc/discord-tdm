@@ -1196,8 +1196,15 @@ export class Message {
       Routes.channelMessageCrosspost(this.channelId, this.id));
   }
 
-  suppressEmbeds(): any {
-    return this.edit({ flags: this.flags + MessageFlags.SuppressEmbeds });
+  // A flag is set or cleared, never added: `flags + SuppressEmbeds` on a
+  // message that already carried it turned 4 into 8 and crossposted the
+  // message instead, and there was no way to stop suppressing. discord.js
+  // takes the boolean and adds or removes the bit.
+  suppressEmbeds(suppress: boolean = true): Message {
+    const flags = suppress
+      ? bitOr(this.flags, MessageFlags.SuppressEmbeds)
+      : bitRemove(this.flags, MessageFlags.SuppressEmbeds);
+    return this.edit({ flags: flags });
   }
 
   forward(channelId: string): any {
