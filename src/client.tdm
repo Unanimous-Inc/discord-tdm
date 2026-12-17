@@ -17,6 +17,18 @@ import { Interaction, CommandInteraction, resolveInteraction } from "./interacti
 import { ComponentCollector, MessageCollector, ReactionCollector }
   from "./collectors.tdm";
 
+// Discord's documentation, and every snippet copied out of it, writes the
+// token as "Bot <token>" - the same word the Authorization header adds. A token
+// pasted that way went out as "Bot Bot <token>" and was a 401 that said nothing
+// about the cause. discord.js strips the prefix on login; so does this.
+export fn bareToken(token: string): string {
+  const text = token.trim();
+  const lower = text.toLowerCase();
+  if (lower.startsWith("bot ")) { return text.slice(4).trim(); }
+  if (lower.startsWith("bearer ")) { return text.slice(7).trim(); }
+  return text;
+}
+
 // SCREAMING_SNAKE gateway event -> camelCase discord.js event. Memoised: the
 // set of gateway events is small and fixed, and every frame goes through here.
 const camelCache: any = {};
@@ -1013,6 +1025,7 @@ export class Client extends Emitter {
 
   async login(token: string = ""): void {
     if (token !== "") { this.token = token; }
+    this.token = bareToken(this.token);
     if (this.token === "") { throw "client.login: a token is required"; }
     this.rest.setToken(this.token);
     // Ask REST who the token is before opening the gateway. Discord answers a
