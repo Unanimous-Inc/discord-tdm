@@ -247,6 +247,13 @@ export async fn run(): void {
                        "safety_alerts_channel_id"]) {
       check(hasKey(guildBody, key), "guild edit carries " + key);
     }
+
+    answered(fake, [
+      { id: "960000000000000001", name: "hooks", token: "t", channel_id: "910000000000000001" },
+    ]);
+    const hooks: any = guild.fetchWebhooks();
+    eq(hooks.size, 1, "fetchWebhooks answers a collection");
+    eq(hooks.get("960000000000000001").name, "hooks", "keyed by id, as a Webhook");
   });
 
   await area("member", () => {
