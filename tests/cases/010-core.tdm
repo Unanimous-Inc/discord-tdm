@@ -134,6 +134,14 @@ export async fn run(): void {
     c.clear();
     eq(c.size, 0, "clear empties");
     check(c.random() === undefined, "random of an empty collection is undefined");
+    // An amount draws that many distinct entries, and asking for more than
+    // there are answers everything rather than looping or repeating.
+    eq(three.random(2).length, 2, "random(2) answers two values");
+    const drawn: any[] = three.random(2);
+    check(drawn[0] !== drawn[1], "and they are different entries");
+    eq(three.random(0), [], "random(0) is nothing");
+    eq(three.random(9).length, 3, "an amount past the size answers the whole collection");
+    eq(c.random(2), [], "and an empty collection draws nothing");
   });
 
   await area("bits", () => {
