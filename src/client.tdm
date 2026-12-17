@@ -835,7 +835,18 @@ export class Client extends Emitter {
     }
 
     if (event === "guildDelete") {
-      const guild = this.guilds.get(data.id);
+      const guild: any = this.guilds.get(data.id);
+      // A guild outage arrives as GUILD_DELETE with `unavailable: true`, and it
+      // is not a deletion: the guild comes back, the bot is still in it, and a
+      // handler that read `guildDelete` as "I was removed" would say goodbye to
+      // a guild it never left. Discord names the two cases with this flag, so
+      // the cache keeps the guild (marked unavailable) and the event is
+      // `guildUnavailable` - the name already in Events, which nothing emitted.
+      if (data.unavailable === true) {
+        if (guild !== undefined) { guild.available = false; }
+        this._emitSafe(Events.GuildUnavailable, guild === undefined ? data : guild);
+        return;
+      }
       this.guilds.delete(data.id);
       this._emitSafe(Events.GuildDelete, guild === undefined ? data : guild);
       return;

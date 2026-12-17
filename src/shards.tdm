@@ -48,7 +48,18 @@ export class Shard {
       this.status = this.stopped ? "closed" : "connecting";
       this.bot.emit(Events.ShardDisconnect, this, 0);
     });
-    await gw.start();
+    // A socket that cannot be opened at all threw out of `gw.start()` and was
+    // swallowed by the `Promise.allSettled` in `Shards.spawn`, so a bot whose
+    // transport was broken heard nothing: no error, no disconnect, no debug.
+    // `shardError` is the name for it, and it carries Discord's own shape for
+    // the event - (error, shardId) - so a handler written for discord.js works.
+    try {
+      await gw.start();
+    } catch (e) {
+      this.ready = false;
+      this.status = "closed";
+      this.bot._emitSafe(Events.ShardError, e, this.id);
+    }
   }
 
   onDispatch(event: string, data: any): void {

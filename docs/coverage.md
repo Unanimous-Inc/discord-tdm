@@ -180,6 +180,7 @@ moved five more rows from "no" to "part".
 | F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
 | F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
+| F20 | the whole `Events` table (58 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
 
 ## G. Structures the layout table claims
 
