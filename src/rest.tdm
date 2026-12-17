@@ -15,6 +15,15 @@ export const Routes = {
     "/applications/" + id + "/guilds/" + guildId + "/commands/" + commandId,
   applicationRoleConnectionMetadata: (id: string): string =>
     "/applications/" + id + "/role-connections/metadata",
+  // Monetization: the SKUs an application sells and the entitlements that say
+  // who bought one. Both hang off the application, not off the guild.
+  applicationSKUs: (id: string): string => "/applications/" + id + "/skus",
+  applicationEntitlements: (id: string): string =>
+    "/applications/" + id + "/entitlements",
+  applicationEntitlement: (id: string, entitlementId: string): string =>
+    "/applications/" + id + "/entitlements/" + entitlementId,
+  applicationEntitlementConsume: (id: string, entitlementId: string): string =>
+    "/applications/" + id + "/entitlements/" + entitlementId + "/consume",
 
   channel: (id: string): string => "/channels/" + id,
   channelMessages: (id: string): string => "/channels/" + id + "/messages",
