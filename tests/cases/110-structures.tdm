@@ -318,6 +318,14 @@ export async fn run(): void {
     eq(fake.body().content, "hi", "reply sends the content");
     eq(fake.body().message_reference.message_id, "920000000000000001",
       "reply references the message it answers");
+    eq(fake.body().message_reference.fail_if_not_exists, true,
+      "and a missing target is an error by default, as in discord.js");
+    answered(fake, messageData("920000000000000002"));
+    message.reply({ content: "hi", failIfNotExists: false });
+    eq(fake.body().message_reference.fail_if_not_exists, false,
+      "failIfNotExists: false asks for a plain message instead");
+    check(fake.body().failIfNotExists === undefined,
+      "and the option itself does not reach the body");
 
     answered(fake, {});
     message.react("👍");

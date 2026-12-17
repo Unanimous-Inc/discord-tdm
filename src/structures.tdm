@@ -1123,12 +1123,21 @@ export class Message {
 
   say(options: any): Message { return this.reply(options); }
 
+  // A reply whose target no longer exists is an error by default, as it is in
+  // discord.js: a reply that silently arrives as a plain message is not the
+  // reply the caller wrote, and the option is where a caller says otherwise.
   reply(options: any): Message {
     const payload = messagePayload(options);
+    let failIfNotExists: boolean = true;
+    if (typeof options !== "string" && options !== null && options !== undefined) {
+      if (hasKey(options, "failIfNotExists")) {
+        failIfNotExists = options.failIfNotExists === true;
+      }
+    }
     payload.message_reference = {
       message_id: this.id,
       channel_id: this.channelId,
-      fail_if_not_exists: false,
+      fail_if_not_exists: failIfNotExists,
     };
     const data = this.client.rest.post(Routes.channelMessages(this.channelId),
       { body: payload });
