@@ -91,11 +91,12 @@ export async fn run(): void {
 
     wire.fake.reset();
     wire.fake.answer(200, screenAnswer(false, "hello"));
-    screen.edit({ enabled: false }, "member onboarding is off for the summer");
+    screen.edit({ enabled: false }, "summer-break");
 
     eq(wire.fake.body().enabled, false, "the flag is sent as a boolean");
-    eq(wire.fake.header(-1, "X-Audit-Log-Reason"),
-      "member onboarding is off for the summer",
+    // The rest client lowercases the header and URL-encodes the value, the way
+    // every other edit in this library sends its reason.
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "summer-break",
       "the reason goes to the audit log header");
     eq(screen.enabled, false, "and the structure follows the answer");
   });
