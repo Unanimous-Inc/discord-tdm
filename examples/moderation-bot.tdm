@@ -263,6 +263,32 @@ export fn build(): any {
       }),
   );
 
+  // ---- /welcome : read, and set, what a new member is told -----------------
+  bot.slash(
+    slash("welcome", "What a new member reads, and how to change it")
+      .only(PermissionFlagsBits.ManageGuild)
+      .text("description", "The message a new member reads")
+      .handles((ctx: CommandInteraction) => {
+        const guild: any = ctx.guild;
+        if (guild === undefined) { ctx.whisper("Only in a server"); return; }
+        const screen: any = guild.fetchWelcomeScreen();
+        const wanted: string | null = ctx.text("description");
+        if (wanted === null) {
+          // A guild that never turned its screen on answers 200 with
+          // `enabled: false`, which is an answer rather than an error.
+          ctx.reply((screen.enabled ? "on:  " : "off: ") +
+            (screen.description === "" ? "(no description)" : screen.description) +
+            "\n" + String(screen.welcomeChannels.length) + " welcome channel(s)");
+          return;
+        }
+        // One field set, so one field sent: edit() does not send the fields it
+        // was not given, which is what keeps this from clearing the channels.
+        screen.setDescription(wanted);
+        screen.setEnabled(true);
+        ctx.reply("The welcome screen now reads: " + screen.description);
+      }),
+  );
+
   // ---- /escalate : open a thread with the history in it --------------------
   bot.slash(
     slash("escalate", "Open a thread about a member")
