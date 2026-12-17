@@ -181,6 +181,7 @@ moved five more rows from "no" to "part".
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
 | F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
 | F20 | the whole `Events` table (58 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
+| F21 | `guild.fetchWelcomeScreen()` / `WelcomeScreen.edit()` | yes | yes | yes | fetched with `enabled`, edited by PATCH on the guild's route, only the fields set are sent, the answer patched back, and a partial answer leaves the rest alone |
 
 ## G. Structures the layout table claims
 
