@@ -284,6 +284,36 @@ export async fn run(): void {
       check(hasKey(body, key), "member edit carries " + key);
     }
 
+    // The colour a member's name is painted in: the highest role that carries
+    // one, not the highest role. discord.js reads roles.color for the same
+    // reason - the top role is often colourless.
+    const painted: any = new Guild(wire.client, {
+      id: "900000000000000002", name: "p",
+      roles: [
+        { id: "900000000000000002", name: "@everyone", color: 0, hoist: false,
+          position: 0, permissions: "0", managed: false, mentionable: false },
+        { id: "930000000000000010", name: "low", color: 255, hoist: false,
+          position: 1, permissions: "0", managed: false, mentionable: false },
+        { id: "930000000000000011", name: "top", color: 16711680, hoist: false,
+          position: 5, permissions: "0", managed: false, mentionable: false },
+        { id: "930000000000000012", name: "plain", color: 0, hoist: false,
+          position: 9, permissions: "0", managed: false, mentionable: false },
+      ],
+    });
+    wire.client.guilds.set(painted.id, painted);
+    const coloury = new GuildMember(wire.client, painted.id, {
+      user: userData(), roles: ["930000000000000010", "930000000000000011",
+        "930000000000000012"],
+    });
+    eq(coloury.displayColor, 16711680,
+      "the highest coloured role decides, above a colourless one with a higher position");
+    eq(coloury.displayHexColor, "#ff0000", "and its hex form is six digits");
+    const uncoloured = new GuildMember(wire.client, painted.id, {
+      user: userData(), roles: ["930000000000000012"],
+    });
+    eq(uncoloured.displayColor, 0, "no coloured role answers 0, as discord.js does");
+    eq(uncoloured.displayHexColor, "#000000", "and #000000 in hex");
+
     answered(fake, {});
     member.kick("because");
     eq(fake.last.method, "DELETE", "kick is a DELETE");
