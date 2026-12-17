@@ -707,11 +707,24 @@ export class TextChannel extends Channel {
     return new Message(this.client, data);
   }
 
+  // `before`, `after` and `around` are the paging options Discord takes, and
+  // discord.js hands the caller's straight through; forwarding only `limit`
+  // meant a caller paging backwards got the newest page again, forever.
   fetchMessages(options: any = null): Collection {
-    let query = "";
+    const parts: string[] = [];
     if (options !== null && options.limit !== undefined) {
-      query = "limit=" + options.limit;
+      parts.push("limit=" + String(options.limit));
     }
+    if (options !== null && options.before !== undefined) {
+      parts.push("before=" + options.before);
+    }
+    if (options !== null && options.after !== undefined) {
+      parts.push("after=" + options.after);
+    }
+    if (options !== null && options.around !== undefined) {
+      parts.push("around=" + options.around);
+    }
+    const query: string = parts.join("&");
     const data = this.client.rest.get(Routes.channelMessages(this.id),
       query === "" ? null : { query: query });
     const out = new Collection();
