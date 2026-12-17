@@ -49,6 +49,8 @@ export class Gateway extends Emitter {
   // dispatches that land in between are the events Discord replayed.
   resuming: boolean = false;
   replayed: number = 0;
+  // Set by op 7, which is Discord asking for the connection to be replaced now.
+  reconnectNow: boolean = false;
 
   constructor(token: string, intents: number = 0, shardId: number = 0,
               shardCount: number = 1, presence: any = null,
@@ -179,7 +181,12 @@ export class Gateway extends Emitter {
           continue;
         }
         if (payload.op === 7) {          // reconnect
+          // The protocol says reconnect *now*. This op is how Discord moves a
+          // client off a session that is still healthy, so a backoff interval
+          // here delays something nobody asked to slow down - and a bot that
+          // was told to reconnect is not a bot in trouble.
           this.emit("debug", "the gateway asked for a reconnect");
+          this.reconnectNow = true;
           break;
         }
         if (payload.op === 9) {          // invalid session
@@ -208,7 +215,10 @@ export class Gateway extends Emitter {
         this.socket.close(this.sock, 1000, "reconnecting");
       }
       this.emit("close");
-      if (this.running) { await this.backoff(); }
+      if (this.running) {
+        if (this.reconnectNow) { this.reconnectNow = false; }
+        else { await this.backoff(); }
+      }
     }
   }
 

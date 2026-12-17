@@ -250,6 +250,10 @@ replayed to fill the gap:
 bot.whenShardResume((shard, replayed) => println("shard", shard.id, "back,", replayed));
 ```
 
+A reconnect the gateway asks for (`op 7`) is answered at once rather than after
+a backoff: Discord sends it to move a client off a session that is still
+healthy, so waiting first delays the thing it asked for.
+
 An invalid session (`op 9`) carries the same distinction one level down: Discord
 sets `d` to say whether the session may still be resumed (`true`) or is gone
 (`false`). The gateway keeps the session when `d` is true and re-identifies only
