@@ -48,7 +48,7 @@ export {
   VoiceChannel, StageChannel, Attachment, Emoji, Sticker, MessageReaction,
   Message, Guild, Invite, Webhook, Activity, Presence, ApplicationCommand,
   Poll, GuildScheduledEvent, StageInstance, ThreadMember, AutoModerationRule,
-  AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient,
+  AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
 } from "./structures.tdm";
 
 export {
