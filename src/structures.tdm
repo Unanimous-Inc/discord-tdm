@@ -374,6 +374,31 @@ export class GuildMember {
   get displayName(): string {
     return this.nickname !== "" ? this.nickname : this.user.displayName;
   }
+
+  // The colour Discord paints this member's name in: the highest role that
+  // carries one, and 0 when none does. discord.js reads it off
+  // `roles.color` (the highest coloured role) with the same fallbacks, so a
+  // member whose colour is inherited from @everyone answers that colour here
+  // too.
+  get displayColor(): number {
+    const guild: any = this.guild;
+    if (guild === undefined) { return 0; }
+    let best: any = null;
+    for (const roleId of this.roles.keys()) {
+      const role: any = guild.roles.get(roleId);
+      if (role === undefined || role.color === 0) { continue; }
+      if (best === null || role.position > best.position) { best = role; }
+    }
+    if (best === null) {
+      const everyone: any = guild.roles.get(guild.id);
+      return everyone === undefined ? 0 : everyone.color;
+    }
+    return best.color;
+  }
+
+  get displayHexColor(): string {
+    return "#" + this.displayColor.toString(16).padStart(6, "0");
+  }
   get joinedAt(): number { return this.joinedTimestamp; }
   get premiumSince(): number | null {
     return this.premiumSinceTimestamp === 0 ? null : this.premiumSinceTimestamp;
