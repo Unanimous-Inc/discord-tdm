@@ -1258,10 +1258,16 @@ export class Message {
     return got;
   }
 
-  fetchReference(): any {
-    if (this.reference === undefined) { return null; }
-    return this.client.rest.get(
+  // discord.js answers the Message the reply points at and refuses when there
+  // is no reference at all, rather than handing back JSON a caller would have
+  // to build the structure from.
+  fetchReference(): Message {
+    if (this.reference === undefined || this.reference === null) {
+      throw "message.fetchReference: this message is not a reply";
+    }
+    const data = this.client.rest.get(
       Routes.channelMessage(this.channelId, this.reference.message_id));
+    return new Message(this.client, data);
   }
 
   crosspost(): any {

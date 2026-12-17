@@ -475,6 +475,25 @@ export async fn run(): void {
     eq(fake.last.method, "DELETE", "delete is a DELETE");
     eq(fake.last.body, null, "a delete has no body");
 
+    // A reply knows the message it answers, as a structure; a message that is
+    // not a reply says so instead of answering null.
+    const replyMessage = new Message(wire.client, messageData("920000000000000003", {
+      message_reference: { message_id: "920000000000000001",
+        channel_id: "910000000000000001" },
+    }));
+    answered(fake, messageData("920000000000000001", { content: "original" }));
+    const answer: any = replyMessage.fetchReference();
+    check(fake.last.url.endsWith("/messages/920000000000000001"),
+      "fetchReference asks for the message the reply names");
+    eq(answer instanceof Message, true, "and answers it as a Message");
+    let notAReply: string = "";
+    try {
+      message.fetchReference();
+    } catch (e) {
+      notAReply = String(e);
+    }
+    check(notAReply.indexOf("not a reply") > 0, "and a message that is not one is refused");
+
     // Suppressing embeds is a flag set and cleared, the way discord.js does
     // it. Adding the bit instead turned an already-suppressed message's 4 into
     // 8 - IsCrossposted - and there was no way to stop suppressing at all.
