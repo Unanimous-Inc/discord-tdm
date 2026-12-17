@@ -752,6 +752,18 @@ export async fn run(): void {
     check(fake.last.url.endsWith("?limit=2"), "the limit travels in the query");
     eq(channel.messages.size, 3, "fetched messages join the cache");
 
+    // The paging options Discord takes, and discord.js passes through. Only
+    // `limit` used to travel, so a caller paging backwards got the newest page
+    // again, forever.
+    answered(fake, [messageData("920000000000000006")]);
+    channel.fetchMessages({ limit: 10, before: "920000000000000004" });
+    check(fake.last.url.indexOf("before=920000000000000004") > 0,
+      "before travels in the query: " + fake.last.url);
+    answered(fake, [messageData("920000000000000007")]);
+    channel.fetchMessages({ after: "920000000000000004", around: "920000000000000005" });
+    check(fake.last.url.indexOf("after=920000000000000004") > 0, "after travels");
+    check(fake.last.url.indexOf("around=920000000000000005") > 0, "and around");
+
     // A channel moved into a category takes the category's permissions unless
     // the caller opts out, which is discord.js's default; false left it
     // readable by everyone the category excluded.
