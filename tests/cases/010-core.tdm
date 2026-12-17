@@ -100,6 +100,15 @@ export async fn run(): void {
     eq(c.first(0), [], "first(0) is nothing");
     eq(c.last(0), [], "last(0) is nothing");
 
+    // An empty collection is the case a bot hits on its first run, before the
+    // cache has anything in it. All three single-value reads answer undefined
+    // rather than ending the program.
+    const empty: any = new Collection();
+    eq(empty.first(), undefined, "first() on an empty collection is undefined");
+    eq(empty.last(), undefined, "last() on an empty collection is undefined");
+    eq(empty.first(2), [], "first(2) on an empty collection is an empty array");
+    eq(empty.last(2), [], "last(2) on an empty collection is an empty array");
+
     eq(c.map((v: any, k: string) => k + ":" + String(v)), ["a:10", "b:2"], "map");
     const bigger = c.filter((v: any) => Number(v) > 5);
     eq(bigger.size, 1, "filter keeps matching entries");
