@@ -14,6 +14,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
+  SKU, Entitlement,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1071,6 +1072,63 @@ export class Client extends Emitter {
     // the top as well made every handler below fire twice, once with the raw
     // object and once with the structure built from it.
     this._emitSafe(event, data);
+  }
+
+  // ---- monetization -------------------------------------------------------
+
+  // What the application sells, keyed by SKU id.
+  fetchSKUs(): Collection {
+    const data: any = this.rest.get(Routes.applicationSKUs(this.applicationId));
+    const out: Collection = new Collection();
+    for (const sku of data ?? []) {
+      out.set(sku.id, new SKU(this, sku));
+    }
+    return out;
+  }
+
+  // Who owns what, one page. A bot asks by guild or by user - never both, the
+  // API refuses that - so the filter it needs is the one it passes.
+  fetchEntitlements(options: any = null): Collection {
+    const parts: string[] = [];
+    if (options !== null) {
+      if (options.skuIds !== undefined) {
+        const ids: string[] = [];
+        for (const id of options.skuIds) { ids.push("sku_ids=" + id); }
+        if (ids.length > 0) { parts.push(ids.join("&")); }
+      }
+      if (options.userId !== undefined) { parts.push("user_id=" + options.userId); }
+      if (options.guildId !== undefined) { parts.push("guild_id=" + options.guildId); }
+      if (options.before !== undefined) { parts.push("before=" + options.before); }
+      if (options.after !== undefined) { parts.push("after=" + options.after); }
+      if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
+      if (options.excludeEnded !== undefined) {
+        parts.push("exclude_ended=" + (options.excludeEnded === true ? "true" : "false"));
+      }
+    }
+    const data: any = this.rest.get(Routes.applicationEntitlements(this.applicationId),
+      parts.length === 0 ? null : { query: parts.join("&") });
+    const out: Collection = new Collection();
+    for (const item of data ?? []) {
+      out.set(item.id, new Entitlement(this, item));
+    }
+    return out;
+  }
+
+  fetchEntitlement(id: string): Entitlement {
+    return new Entitlement(this, this.rest.get(
+      Routes.applicationEntitlement(this.applicationId, id)));
+  }
+
+  // A test entitlement is the only one a bot can create, and it is how a paid
+  // path is exercised without paying: ownerType is "guild" or "user".
+  createTestEntitlement(options: any): Entitlement {
+    const body: any = {
+      sku_id: options.skuId,
+      owner_id: options.ownerId,
+      owner_type: options.ownerType === "guild" ? 1 : 2,
+    };
+    return new Entitlement(this, this.rest.post(
+      Routes.applicationEntitlements(this.applicationId), { body: body }));
   }
 
   // ---- lifecycle ----------------------------------------------------------
