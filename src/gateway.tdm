@@ -45,6 +45,10 @@ export class Gateway extends Emitter {
   acked: boolean = true;
   ping: number = 0;
   heartbeatSent: number = 0;
+  // A resume is in flight from the frame being sent until RESUMED arrives;
+  // dispatches that land in between are the events Discord replayed.
+  resuming: boolean = false;
+  replayed: number = 0;
 
   constructor(token: string, intents: number = 0, shardId: number = 0,
               shardCount: number = 1, presence: any = null,
@@ -84,6 +88,8 @@ export class Gateway extends Emitter {
   }
 
   private resume(): void {
+    this.resuming = true;
+    this.replayed = 0;
     this.send(6, {
       token: this.token,
       session_id: this.sessionId,
@@ -112,12 +118,24 @@ export class Gateway extends Emitter {
     const seq = optional(payload, "s", null);
     if (seq !== null) { this.sequence = seq; }
     if (payload.op === 0) {
-      if (optional(payload, "t", "") === "READY") {
+      const t: string = optional(payload, "t", "");
+      if (t === "READY") {
         this.sessionId = payload.d.session_id;
         this.resumeUrl = payload.d.resume_gateway_url;
         this.connected = true;
         this.attempt = 0;
+        this.resuming = false;
         this.emit("ready", payload.d);
+      } else if (t === "RESUMED") {
+        // A resume is accepted: the session, the sequence and the caches are
+        // all still good, so this is a return to connected, not a fresh start.
+        this.resuming = false;
+        this.connected = true;
+        this.attempt = 0;
+        this.emit("resumed", { replayed: this.replayed });
+      } else if (this.resuming) {
+        // A dispatch Discord replayed from the gap the resume covered.
+        this.replayed++;
       }
       this.emit("dispatch", payload.t, payload.d);
     } else if (payload.op === 11) {
@@ -168,6 +186,7 @@ export class Gateway extends Emitter {
           this.emit("debug", "invalid session, identifying again");
           this.sessionId = "";
           this.connected = false;
+          this.resuming = false;
           await delay(1000 + Math.floor(Math.random() * 4000));
           break;
         }

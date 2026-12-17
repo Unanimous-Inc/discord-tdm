@@ -52,6 +52,7 @@ export const Events = {
   AutoModerationRuleDelete: "autoModerationRuleDelete",
   ApplicationCommandPermissionsUpdate: "applicationCommandPermissionsUpdate",
   ShardReady: "shardReady",
+  ShardResume: "shardResume",
   ShardDisconnect: "shardDisconnect",
   ShardReconnect: "shardReconnect",
   ShardError: "shardError",

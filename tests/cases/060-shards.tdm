@@ -21,6 +21,10 @@ fn ready(session: string, seq: number): string {
   });
 }
 
+fn resumedFrame(seq: number): string {
+  return JSON.stringify({ op: 0, t: "RESUMED", s: seq, d: { _trace: ["[\"gateway\"]"] } });
+}
+
 const fakeBot: any = {
   token: "",
   intents: 0,
@@ -182,6 +186,47 @@ export async fn run(): void {
     eq(up, 1, "whenShardReady hears the shard come up");
     eq(down, 1, "whenShardDown hears it go down");
     eq(code, 0, "with the close code");
+  });
+
+  // A resume the gateway accepts: the shard is up again, and the bot is told so
+  // with the count of dispatches Discord had to replay. Before this the shard
+  // sat on "connecting" for the rest of its life after its first reconnect,
+  // while the socket was in fact open and receiving.
+  await area("shard-resume", async () => {
+    const bot: any = new Client(0);
+    bot.token = "BOT-TOKEN";
+    bot.rest.withTransport(new FakeRest());
+    bot.split(1);
+    bot.coroutines();
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
+    bot.gatewaySocket = socket;
+    let resumes = 0;
+    let id = -1;
+    let replayed = -1;
+    let statusAtResume = "";
+    let readyAtResume = false;
+    bot.whenShardReady((shard: any) => {
+      socket.play([hello(2000), resumedFrame(1)]);
+      shard.reconnect();
+    });
+    bot.on("shardResume", (shard: any, n: number) => {
+      resumes++;
+      id = shard.id;
+      replayed = n;
+      statusAtResume = shard.status;
+      readyAtResume = shard.ready;
+      bot.destroy();
+    });
+
+    // If the shard never reports the resume, stop it anyway so a missing
+    // behaviour reads as a failed assertion rather than a hung suite.
+    setTimeout(() => { bot.destroy(); }, 1500);
+    await bot.shards.spawn();
+    eq(resumes, 1, "whenShardResume hears a resume");
+    eq(id, 0, "for the shard that resumed");
+    eq(statusAtResume, "ready", "and the shard reads as ready again");
+    eq(readyAtResume, true, "shard.ready is true");
+    eq(replayed, 0, "no dispatches were replayed in this script");
   });
 
   await area("process-manager", () => {

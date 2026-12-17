@@ -30,6 +30,13 @@ fn ready(session: string, seq: number): string {
   });
 }
 
+fn resumed(seq: number): string {
+  return JSON.stringify({
+    op: 0, t: "RESUMED", s: seq,
+    d: { _trace: ["[\"gateway\"]"] },
+  });
+}
+
 fn messageFrame(id: string, content: string): string {
   return JSON.stringify({
     op: 0, t: "MESSAGE_CREATE", s: Number(id),
@@ -193,6 +200,43 @@ export async fn run(): void {
     eq(resume.d.session_id, "sess-1", "the resume names the session");
     eq(resume.d.seq, 7, "and the last sequence number");
     eq(socket.count(2), 1, "the shard identifies only once");
+  });
+
+  // A resume that works: the second connection answers RESUMED, not READY, and
+  // the gateway is connected again afterwards. Without this the gateway reads
+  // as disconnected forever after its first reconnect, and the backoff keeps
+  // climbing even though every reconnect succeeded.
+  await area("resumed", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 7)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let resumedTimes = 0;
+    let replayed: any = -1;
+    // What a health check reads at the moment the gateway says RESUMED.
+    let connectedAtResume: any = null;
+    let attemptAtResume: any = -1;
+    gateway.on("resumed", (d: any) => {
+      resumedTimes++;
+      replayed = d.replayed;
+    });
+    // Discord replays the dispatches that were missed, then says RESUMED.
+    gateway.on("dispatch", (event: string) => {
+      if (event === "READY") {
+        socket.play([hello(2000), messageFrame("9", "late"), resumed(9)]);
+        gateway.reconnect();
+        return;
+      }
+      if (event === "RESUMED") {
+        connectedAtResume = gateway.connected;
+        attemptAtResume = gateway.attempt;
+        gateway.stop();
+      }
+    });
+    await gateway.start();
+
+    eq(resumedTimes, 1, "one RESUMED is reported as a resume");
+    eq(connectedAtResume, true, "the gateway is connected again after a resume");
+    eq(attemptAtResume, 0, "a successful resume resets the backoff");
+    eq(replayed, 1, "the dispatch replayed before RESUMED is counted");
   });
 
   await area("client-ready", async () => {
