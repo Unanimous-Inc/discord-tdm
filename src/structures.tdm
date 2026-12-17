@@ -1353,6 +1353,7 @@ export class Guild {
     if (options.explicitContentFilter !== undefined) { body.explicit_content_filter = options.explicitContentFilter; }
     if (options.defaultMessageNotifications !== undefined) { body.default_message_notifications = options.defaultMessageNotifications; }
     if (options.widgetEnabled !== undefined) { body.widget_enabled = options.widgetEnabled; }
+    if (options.owner !== undefined) { body.owner_id = options.owner; }
     const data = this.client.rest.patch(Routes.guild(this.id), { body: body, reason: reason });
     this.raw = data;
     if (present(data, "name")) { this.name = data.name; }
@@ -1487,8 +1488,11 @@ export class Guild {
     return this.client.rest.put(Routes.guildMember(this.id, userId), { body: body });
   }
 
+  // `owner` is the name discord.js's edit() takes and the one that reaches the
+  // body as owner_id; passing owner_id here sent an empty PATCH and reported
+  // success, so a transfer that never happened looked like one that had.
   setOwner(userId: string): Guild {
-    this.edit({ owner_id: userId });
+    this.edit({ owner: userId });
     return this;
   }
 

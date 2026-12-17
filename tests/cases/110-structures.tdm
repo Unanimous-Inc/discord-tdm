@@ -196,6 +196,14 @@ export async fn run(): void {
     eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001/roles",
       "createRole goes to the roles route");
     eq(fake.body(), { name: "new" }, "createRole sends the body");
+
+    // setOwner takes the id and the body carries owner_id: before this, edit()
+    // copied no owner at all, so the transfer sent an empty PATCH and returned
+    // as though it had worked.
+    answered(fake, { id: "900000000000000001", name: "Test Guild", owner_id: "42" });
+    guild.setOwner("42");
+    eq(fake.last.method, "PATCH", "setOwner is a PATCH");
+    eq(fake.body(), { owner_id: "42" }, "setOwner reaches the body as owner_id");
   });
 
   await area("member", () => {
