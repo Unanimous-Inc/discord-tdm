@@ -231,6 +231,22 @@ export async fn run(): void {
     guild.setOwner("42");
     eq(fake.last.method, "PATCH", "setOwner is a PATCH");
     eq(fake.body(), { owner_id: "42" }, "setOwner reaches the body as owner_id");
+
+    // Every option discord.js's edit() destructures has to reach the body under
+    // the name Discord uses. Each one that did not was a PATCH that reported
+    // success and changed nothing.
+    answered(fake, { id: "900000000000000001", name: "Test Guild" });
+    guild.edit({ splash: "sp", discoverySplash: "ds", banner: "bn",
+      rulesChannel: "910000000000000020", publicUpdatesChannel: "910000000000000021",
+      systemChannelFlags: 4, preferredLocale: "de", premiumProgressBarEnabled: true,
+      safetyAlertsChannel: "910000000000000022" });
+    const guildBody: any = fake.body();
+    for (const key of ["splash", "discovery_splash", "banner", "rules_channel_id",
+                       "public_updates_channel_id", "system_channel_flags",
+                       "preferred_locale", "premium_progress_bar_enabled",
+                       "safety_alerts_channel_id"]) {
+      check(hasKey(guildBody, key), "guild edit carries " + key);
+    }
   });
 
   await area("member", () => {
