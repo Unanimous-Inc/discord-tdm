@@ -25,7 +25,7 @@ so the structures they name were unreachable. When a row changes, change the tes
 with it.
 
 Regenerate the counts with `tools/coverage-count.sh`. Last counted: 17 Dec 2026,
-after the resume wave: 131 full, 1 partial, 0 not at all. The one partial is
+after the collectors wave: 132 full, 1 partial, 0 not at all. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
 running the suite again, so the row says so instead of claiming a test it does
 not have.
@@ -179,6 +179,7 @@ moved five more rows from "no" to "part".
 | F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; the library does not retry |
 | F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
+| F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
 
 ## G. Structures the layout table claims
 

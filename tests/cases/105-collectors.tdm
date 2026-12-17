@@ -41,6 +41,23 @@ fn click(name: string, customId: string, userId: string = "1700000000000000001",
   };
 }
 
+// A message as the gateway delivers it.
+fn sent(id: string, channelId: string, authorId: string, content: string): any {
+  return {
+    id: id, channel_id: channelId, guild_id: "1500000000000000001",
+    content: content, author: { id: authorId, username: "someone" },
+  };
+}
+
+// A reaction as the gateway delivers it: a name always, an id when custom.
+fn reacted(channelId: string, messageId: string, userId: string,
+           name: string, id: string = ""): any {
+  return {
+    channel_id: channelId, message_id: messageId, user_id: userId,
+    emoji: { name: name, id: id },
+  };
+}
+
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
   await area("component", async () => {
@@ -225,4 +242,95 @@ export async fn run(): void {
     eq(client.componentCollectors.length, 0,
       "a collector that timed out is removed");
   });
+  // The channel and message helpers below are held in typed bindings on
+  // purpose: a method reached through an `any` binding arrives with the wrong
+  // `this`, which is a compiler bug this suite works around rather than tests.
+  await area("await-messages", async () => {
+    const client = wired();
+    let seen: number = 0;
+    client.whenMessage(() => { seen++; });
+
+    setTimeout(() => {
+      client._dispatch("MESSAGE_CREATE", sent("1330000000000000001",
+        "1400000000000000001", "1600000000000000001", "first"));
+      client._dispatch("MESSAGE_CREATE", sent("1330000000000000002",
+        "1400000000000000001", "1600000000000000001", "second"));
+    }, 30);
+
+    const got: any = await client.awaitMessages({
+      channelId: "1400000000000000001", max: 2, time: 1000 });
+    eq(got.size, 2, "two messages are collected");
+    eq(got.get("1330000000000000001").content, "first", "in the order they arrived");
+    eq(got.get("1330000000000000002").content, "second", "keyed by id");
+    eq(seen, 2, "and whenMessage still saw both: a collector does not swallow them");
+    eq(client.messageCollectors.length, 0, "the collector is gone once it resolves");
+  });
+
+  await area("await-messages-filter", async () => {
+    const client = wired();
+    setTimeout(() => {
+      client._dispatch("MESSAGE_CREATE", sent("1330000000000000003",
+        "1400000000000000001", "1600000000000000009", "not me"));
+      client._dispatch("MESSAGE_CREATE", sent("1330000000000000004",
+        "1400000000000000001", "1600000000000000001", "me"));
+      client._dispatch("MESSAGE_CREATE", sent("1330000000000000005",
+        "1400000000000000002", "1600000000000000001", "another channel"));
+    }, 30);
+
+    const got: any = await client.awaitMessages({
+      channelId: "1400000000000000001", authorId: "1600000000000000001",
+      max: 1, time: 1000 });
+    eq(got.size, 1, "only the message that matches every field");
+    eq(got.get("1330000000000000004").content, "me", "and it is the right one");
+  });
+
+  await area("await-messages-timeout", async () => {
+    const client = wired();
+    const started = Date.now();
+    const got: any = await client.awaitMessages({ time: 25 });
+    const took = Date.now() - started;
+    eq(got.size, 0, "a wait with no message is an empty collection");
+    check(took >= 20, "and it waited for its timeout: " + String(took) + "ms");
+    eq(client.messageCollectors.length, 0, "a collector that timed out is removed");
+  });
+
+  await area("await-reactions", async () => {
+    const client = wired();
+    message(client);
+    setTimeout(() => {
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "1300000000000000001", "1700000000000000001", "thumbsup"));
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "1300000000000000001", "1700000000000000002", "tick", "12345"));
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "9999999999999", "1700000000000000003", "thumbsup"));
+    }, 30);
+
+    const got: any = await client.awaitReactions({
+      messageId: "1300000000000000001", max: 2, time: 1000 });
+    eq(got.size, 2, "two reactions on this message are collected");
+    eq(got.get("1700000000000000001:thumbsup").emoji, "thumbsup",
+      "a unicode emoji is keyed by its name");
+    eq(got.get("1700000000000000002:tick:12345").emoji, "tick:12345",
+      "a custom one carries its id, the way a reaction route does");
+    eq(got.get("1700000000000000001:thumbsup").messageId, "1300000000000000001",
+      "and the reaction names the message");
+  });
+
+  await area("await-reactions-filter", async () => {
+    const client = wired();
+    message(client);
+    setTimeout(() => {
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "1300000000000000001", "1700000000000000001", "tick"));
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "1300000000000000001", "1700000000000000001", "cross"));
+    }, 30);
+
+    const got: any = await client.awaitReactions({
+      messageId: "1300000000000000001", emoji: "tick", max: 1, time: 1000 });
+    eq(got.size, 1, "only the emoji the caller asked for");
+    eq(got.get("1700000000000000001:tick").emoji, "tick", "which is that one");
+  });
+
 }

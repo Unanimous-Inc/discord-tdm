@@ -312,6 +312,26 @@ export fn build(): any {
       }),
   );
 
+  // ---- /listen : wait for the next message in the channel -------------------
+  bot.slash(
+    slash("listen", "Say what somebody types next")
+      .only(PermissionFlagsBits.ManageMessages)
+      .handles(async (ctx: CommandInteraction) => {
+        ctx.think(true);
+        // The wait polls, so the gateway keeps reading while it waits: the
+        // message that ends it arrives on the same event loop.
+        const heard: any = await ctx.client.awaitMessages({
+          channelId: ctx.channelId, max: 1, time: 10000,
+        });
+        const said: any = heard.values();
+        if (said.length === 0) {
+          ctx.edit("Nobody said anything");
+        } else {
+          ctx.edit("Heard: " + said[0].content);
+        }
+      }),
+  );
+
   // The autocomplete half: what the count field offers while it is being typed.
   bot.whenTyping("purge", (ctx: AutocompleteInteraction) => {
     ctx.pick(["5", "10", "25"]);

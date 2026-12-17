@@ -377,6 +377,35 @@ export async fn run(): void {
     eq(rest.body().content, "Deleted 0 messages", "an empty page says so, not \"undefined\"");
   });
 
+  // The new collector seam, driven through the example: a command that waits for
+  // the next message in its channel.
+  await area("listen", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    rest.answer(200, "");
+    rest.answer(200, fullMessage("920000000000000130"));
+    command(bot, "86", "listen", []);
+    setTimeout(() => {
+      bot._dispatch("MESSAGE_CREATE", {
+        id: "920000000000000131", channel_id: CHANNEL, guild_id: GUILD,
+        content: "hello there", timestamp: "2024-01-01T12:00:00+00:00", type: 0,
+        author: { id: MEMBER, username: "someone" },
+        member: { user: { id: MEMBER, username: "someone" }, roles: [],
+          joined_at: "2024-01-01T00:00:00Z" },
+        embeds: [], attachments: [], mentions: [], components: [],
+        pinned: false, flags: 0,
+      });
+    }, 30);
+    await delay(120);
+
+    eq(rest.count, 2, "acknowledge, then answer" +
+      (rest.count === 2 ? "" : ": " + String(rest.count)));
+    eq(rest.body(0).type, 5, "the command is acknowledged first");
+    eq(rest.body(1).content, "Heard: hello there", "and the wait reports the message");
+  });
+
   await area("purge-autocomplete", async () => {
     const wire: any = wired();
     const bot = wire.bot;
