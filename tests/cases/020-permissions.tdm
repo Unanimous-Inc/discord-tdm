@@ -147,6 +147,30 @@ export async fn run(): void {
       ["UseExternalApps"], "the very highest bit has a name");
   });
 
+  await area("resolve", () => {
+    // A list of names, the way discord.js takes a permission set, and a
+    // refusal for a name that does not exist: Number("Nope") is NaN, which
+    // travelled into every comparison after it and answered false in silence.
+    eq(PermissionsBitField.resolve(["SendMessages", "ViewChannel"]),
+      PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel,
+      "a list of names resolves to their bits");
+    eq(PermissionsBitField.resolve("BanMembers"), PermissionFlagsBits.BanMembers,
+      "a name resolves");
+    eq(PermissionsBitField.resolve(String(PermissionFlagsBits.KickMembers)),
+      PermissionFlagsBits.KickMembers, "and so does a bitfield written as a string");
+    let refused: string = "";
+    try {
+      PermissionsBitField.resolve("NotAPermission");
+    } catch (e) {
+      refused = String(e);
+    }
+    check(refused.indexOf("NotAPermission") > 0,
+      "a name that does not exist is refused by name: " + refused);
+    eq(new PermissionsBitField(["SendMessages", "ViewChannel"]).has(
+      PermissionFlagsBits.ViewChannel), true,
+      "and the constructor takes the list too");
+  });
+
   await area("missing", () => {
     const have = new PermissionsBitField(PermissionFlagsBits.SendMessages);
     eq(have.missing(PermissionFlagsBits.SendMessages), [],
