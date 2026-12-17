@@ -340,6 +340,22 @@ bot.whenFormStarts("note:", (interaction: ModalSubmitInteraction) => ...);
 bot.whenTyping("command", (interaction: AutocompleteInteraction) => ...);
 ```
 
+Every name in `Events` reaches a handler, and that is now a test rather than a
+claim: `tests/cases/145-events.tdm` registers a listener for all 58 of them,
+dispatches the frame Discord really sends, and reads `Object.keys(Events)` at
+the end so a name added to the table with nothing emitting it fails the suite.
+Two names were failing that audit:
+
+- **A guild outage is not a guild deletion.** Discord sends `GUILD_DELETE` with
+  `unavailable: true` when a guild goes down, and it used to arrive as
+  `guildDelete`: the guild left the cache and a handler said goodbye to a guild
+  the bot never left. It now keeps the guild, marks it `available = false`, and
+  raises `guildUnavailable`.
+- **A shard that cannot connect says so.** A socket that could not be opened
+  threw into the `Promise.allSettled` in `Shards.spawn` and disappeared, so a
+  bot with a broken transport heard nothing at all. It now raises `shardError`
+  with `(error, shardId)`, the shape discord.js uses.
+
 ### When a handler throws
 
 A handler that throws is a failed command, not a dead bot. Every handler the

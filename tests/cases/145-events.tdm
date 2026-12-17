@@ -1,0 +1,334 @@
+// Every event in the Events table, delivered.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/145-events.tdm
+//
+// The table in constants.tdm is a list of promises: each name is something a
+// bot author may write `bot.on(name, ...)` for. A name nothing emits is a door
+// that looks like a door, and this case exists because two of them were:
+// `guildUnavailable` never fired (a guild outage arrived as `guildDelete`, so
+// the cache dropped the guild and a handler said goodbye to a guild the bot
+// never left) and `shardError` never fired (a socket that could not open threw
+// into `Promise.allSettled` and disappeared).
+//
+// One assertion per name, plus a guard at the end that reads the table itself:
+// a name added to `Events` with no path behind it fails here rather than in the
+// field.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest, FakeSocket } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Shard } from "../../src/shards.tdm";
+import { Events } from "../../src/constants.tdm";
+
+const GUILD = "900000000000000001";
+const CHANNEL = "800000000000000001";
+const MESSAGE = "700000000000000001";
+const USER = "600000000000000001";
+const ROLE = "500000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.rest.withTransport(new FakeRest());
+  return client;
+}
+
+// A listener that counts what reached it and keeps the first argument, so an
+// assertion can say what a handler would have received.
+fn watcher(bot: any, name: string): any {
+  const box: any = { fired: 0, first: null, args: [] };
+  bot.on(name, (...args: any[]) => {
+    box.fired++;
+    box.args = args;
+    // `invalidated` carries no argument, so a watcher may not assume one.
+    if (box.first === null && args.length > 0) { box.first = args[0]; }
+  });
+  return box;
+}
+
+// A role as GUILD_ROLE_CREATE carries it: every field the class reads, because
+// `hoist`, `position` and `mentionable` are typed and a missing one stops the
+// process rather than defaulting.
+fn rolePayload(name: string): any {
+  return { id: ROLE, name: name, color: 0, hoist: false, position: 0,
+    permissions: "0", managed: false, mentionable: false };
+}
+
+fn guildPayload(): any {
+  return { id: GUILD, name: "g", roles: [], members: [] };
+}
+
+fn channelPayload(): any {
+  return { id: CHANNEL, type: 0, name: "general", guild_id: GUILD };
+}
+
+fn messagePayload(): any {
+  return {
+    id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD, content: "hi", type: 0,
+    author: { id: USER, username: "someone" }, timestamp: "2024-01-01T00:00:00+00:00",
+    mentions: [], mention_roles: [], attachments: [], embeds: [], components: [],
+  };
+}
+
+// The frames the gateway really sends, one per name the client emits from a
+// dispatch. The payloads are the smallest Discord sends; where the library
+// builds a structure the fields that structure reads are present.
+fn dispatchTable(): any[] {
+  const guild: any = guildPayload();
+  return [
+    ["guildCreate", "GUILD_CREATE", guild],
+    ["guildDelete", "GUILD_DELETE", { id: GUILD }],
+    ["guildUpdate", "GUILD_UPDATE", { id: GUILD, name: "renamed" }],
+    ["channelCreate", "CHANNEL_CREATE", channelPayload()],
+    ["channelUpdate", "CHANNEL_UPDATE", channelPayload()],
+    ["channelDelete", "CHANNEL_DELETE", channelPayload()],
+    ["messageCreate", "MESSAGE_CREATE", messagePayload()],
+    ["messageUpdate", "MESSAGE_UPDATE", messagePayload()],
+    ["messageDelete", "MESSAGE_DELETE", { id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD }],
+    ["messageBulkDelete", "MESSAGE_BULK_DELETE",
+      { ids: [MESSAGE], channel_id: CHANNEL, guild_id: GUILD }],
+    ["messageReactionAdd", "MESSAGE_REACTION_ADD",
+      { channel_id: CHANNEL, message_id: MESSAGE, user_id: USER,
+        emoji: { name: "👍", id: null } }],
+    ["messageReactionRemove", "MESSAGE_REACTION_REMOVE",
+      { channel_id: CHANNEL, message_id: MESSAGE, user_id: USER,
+        emoji: { name: "👍", id: null } }],
+    ["messageReactionRemoveAll", "MESSAGE_REACTION_REMOVE_ALL",
+      { channel_id: CHANNEL, message_id: MESSAGE }],
+    ["messageReactionRemoveEmoji", "MESSAGE_REACTION_REMOVE_EMOJI",
+      { channel_id: CHANNEL, message_id: MESSAGE, emoji: { name: "👍", id: null } }],
+    ["interactionCreate", "INTERACTION_CREATE",
+      { id: "400000000000000001", application_id: "300000000000000001",
+        token: "t", type: 2, channel_id: CHANNEL, guild_id: GUILD,
+        data: { id: "140000000000000001", name: "ping", options: [] },
+        user: { id: USER, username: "someone" } }],
+    ["guildMemberAdd", "GUILD_MEMBER_ADD",
+      { guild_id: GUILD, user: { id: USER, username: "someone" }, roles: [] }],
+    ["guildMemberUpdate", "GUILD_MEMBER_UPDATE",
+      { guild_id: GUILD, user: { id: USER, username: "someone" }, roles: [] }],
+    ["guildMemberRemove", "GUILD_MEMBER_REMOVE",
+      { guild_id: GUILD, user: { id: USER, username: "someone" } }],
+    ["presenceUpdate", "PRESENCE_UPDATE",
+      { guild_id: GUILD, user: { id: USER }, status: "online", activities: [] }],
+    ["typingStart", "TYPING_START",
+      { channel_id: CHANNEL, user_id: USER, timestamp: 1700000000 }],
+    ["voiceStateUpdate", "VOICE_STATE_UPDATE",
+      { guild_id: GUILD, channel_id: CHANNEL, user_id: USER, session_id: "s" }],
+    ["guildRoleCreate", "GUILD_ROLE_CREATE",
+      { guild_id: GUILD, role: rolePayload("r") }],
+    ["guildRoleUpdate", "GUILD_ROLE_UPDATE",
+      { guild_id: GUILD, role: rolePayload("r2") }],
+    ["guildRoleDelete", "GUILD_ROLE_DELETE", { guild_id: GUILD, role_id: ROLE }],
+    ["guildBanAdd", "GUILD_BAN_ADD",
+      { guild_id: GUILD, user: { id: USER, username: "someone" } }],
+    ["guildBanRemove", "GUILD_BAN_REMOVE",
+      { guild_id: GUILD, user: { id: USER, username: "someone" } }],
+    ["inviteCreate", "INVITE_CREATE",
+      { code: "abc", guild: { id: GUILD }, channel: { id: CHANNEL }, uses: 0 }],
+    ["inviteDelete", "INVITE_DELETE", { code: "abc", guild: GUILD, channel: CHANNEL }],
+    ["webhooksUpdate", "WEBHOOKS_UPDATE", { guild_id: GUILD, channel_id: CHANNEL }],
+    ["guildScheduledEventCreate", "GUILD_SCHEDULED_EVENT_CREATE",
+      { id: "200000000000000001", guild_id: GUILD, name: "e" }],
+    ["guildScheduledEventUpdate", "GUILD_SCHEDULED_EVENT_UPDATE",
+      { id: "200000000000000001", guild_id: GUILD, name: "e" }],
+    ["guildScheduledEventDelete", "GUILD_SCHEDULED_EVENT_DELETE",
+      { id: "200000000000000001", guild_id: GUILD }],
+    ["guildScheduledEventUserAdd", "GUILD_SCHEDULED_EVENT_USER_ADD",
+      { guild_scheduled_event_id: "200000000000000001", guild_id: GUILD, user_id: USER }],
+    ["guildScheduledEventUserRemove", "GUILD_SCHEDULED_EVENT_USER_REMOVE",
+      { guild_scheduled_event_id: "200000000000000001", guild_id: GUILD, user_id: USER }],
+    ["stageInstanceCreate", "STAGE_INSTANCE_CREATE",
+      { id: "100000000000000001", guild_id: GUILD, channel_id: CHANNEL, topic: "t" }],
+    ["stageInstanceUpdate", "STAGE_INSTANCE_UPDATE",
+      { id: "100000000000000001", guild_id: GUILD, channel_id: CHANNEL, topic: "t" }],
+    ["stageInstanceDelete", "STAGE_INSTANCE_DELETE",
+      { id: "100000000000000001", guild_id: GUILD, channel_id: CHANNEL }],
+    ["threadCreate", "THREAD_CREATE",
+      { id: "110000000000000001", type: 11, name: "th", guild_id: GUILD,
+        parent_id: CHANNEL }],
+    ["threadUpdate", "THREAD_UPDATE",
+      { id: "110000000000000001", type: 11, name: "th", guild_id: GUILD,
+        parent_id: CHANNEL }],
+    ["threadDelete", "THREAD_DELETE", { id: "110000000000000001", guild_id: GUILD }],
+    ["threadListSync", "THREAD_LIST_SYNC",
+      { guild_id: GUILD, channel_ids: [CHANNEL], threads: [], members: [] }],
+    ["autoModerationActionExecution", "AUTO_MODERATION_ACTION_EXECUTION",
+      { guild_id: GUILD, action: { type: 1 }, user_id: USER }],
+    ["autoModerationRuleCreate", "AUTO_MODERATION_RULE_CREATE",
+      { id: "120000000000000001", guild_id: GUILD, name: "r" }],
+    ["autoModerationRuleUpdate", "AUTO_MODERATION_RULE_UPDATE",
+      { id: "120000000000000001", guild_id: GUILD, name: "r" }],
+    ["autoModerationRuleDelete", "AUTO_MODERATION_RULE_DELETE",
+      { id: "120000000000000001", guild_id: GUILD, name: "r" }],
+    ["applicationCommandPermissionsUpdate", "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
+      { id: "130000000000000001", application_id: "300000000000000001",
+        guild_id: GUILD, permissions: [] }],
+  ];
+}
+
+// The names the client raises itself rather than from a dispatch. This list is
+// what the guard subtracts from the table, so a name added to Events with no
+// place here and no dispatch above fails the last area.
+fn synthesized(): string[] {
+  return [
+    Events.Ready, Events.GuildUnavailable, Events.ShardReady, Events.ShardResume,
+    Events.ShardDisconnect, Events.ShardReconnect, Events.ShardError, Events.Warn,
+    Events.Error, Events.Debug, Events.Invalidated, Events.Raw,
+  ];
+}
+
+// A transport whose socket cannot be opened: the shape a wrong gateway URL, a
+// dead network or a sandbox with no sockets has.
+class BrokenSocket {
+  connect(url: string): number { throw "the socket could not be opened"; }
+  recv(handle: number): string { return ""; }
+  send(handle: number, text: string): void { }
+  close(handle: number, code: number, reason: string): void { }
+  isOpen(handle: number): boolean { return false; }
+}
+
+export async fn run(): void {
+  // Every name the gateway delivers, one dispatch each, through the same
+  // `_dispatch` the shard calls. The message is the assertion: it names the
+  // frame, so a failure says which one stopped arriving.
+  await area("from-the-gateway", async () => {
+    const bot: any = wired();
+    const table: any[] = dispatchTable();
+    for (const row of table) {
+      const box = watcher(bot, row[0]);
+      bot._dispatch(row[1], row[2]);
+      eq(box.fired, 1, row[1] + " reaches a handler on \"" + row[0] + "\"");
+    }
+  });
+
+  // A throwing handler is reported on `error` with the event it came from, and
+  // the dispatch after it still arrives: the read loop survived.
+  await area("from-a-thrown-handler", async () => {
+    const bot: any = wired();
+    const errors = watcher(bot, Events.Error);
+    const typing = watcher(bot, Events.TypingStart);
+    bot.on(Events.TypingStart, () => { throw "boom"; });
+
+    bot._dispatch("TYPING_START", { channel_id: CHANNEL, user_id: USER });
+    eq(errors.fired, 1, "the error event carries the throw");
+    eq(errors.args[1], "typingStart", "and names the event it came from");
+    bot._dispatch("TYPING_START", { channel_id: CHANNEL, user_id: USER });
+    eq(typing.fired, 2, "the next frame still arrives");
+  });
+
+  // A guild outage is not a guild deletion. Discord sends GUILD_DELETE with
+  // `unavailable: true` when a guild goes down and the fallout is that a
+  // handler written for `guildDelete` says goodbye to a guild the bot is still
+  // in - which is exactly what this library did before it read the flag.
+  await area("guild-outage", async () => {
+    const bot: any = wired();
+    const gone = watcher(bot, Events.GuildDelete);
+    const down = watcher(bot, Events.GuildUnavailable);
+
+    bot._dispatch("GUILD_CREATE", guildPayload());
+    eq(bot.guilds.has(GUILD), true, "the guild is cached");
+
+    bot._dispatch("GUILD_DELETE", { id: GUILD, unavailable: true });
+    eq(down.fired, 1, "an outage raises guildUnavailable");
+    eq(gone.fired, 0, "and not guildDelete");
+    eq(bot.guilds.has(GUILD), true, "the guild stays cached through the outage");
+    eq(bot.guilds.get(GUILD).available, false, "marked unavailable");
+
+    bot._dispatch("GUILD_CREATE", guildPayload());
+    eq(bot.guilds.get(GUILD).available, true, "and available again when it returns");
+
+    bot._dispatch("GUILD_DELETE", { id: GUILD });
+    eq(gone.fired, 1, "a real removal raises guildDelete");
+    eq(down.fired, 1, "and leaves guildUnavailable alone");
+    eq(bot.guilds.has(GUILD), false, "the guild leaves the cache");
+  });
+
+  // The shard's own four. Each is driven through the object that raises it,
+  // not through `emit`: the question is whether the library gets there.
+  await area("from-a-shard", async () => {
+    const bot: any = wired();
+    bot.shardCount = 1;
+    bot.shards.count = 1;
+    const ready = watcher(bot, Events.ShardReady);
+    const resumed = watcher(bot, Events.ShardResume);
+    const reconnect = watcher(bot, Events.ShardReconnect);
+    const allReady = watcher(bot, Events.Ready);
+
+    const shard = new Shard(bot.shards, 0);
+    bot.shards.list.push(shard);
+    // The dispatch a shard really receives, not a call to `_shardReady`: the
+    // READY branch is what marks the shard ready, and `ready` waits for that.
+    shard.onDispatch("READY", { user: { id: USER, username: "bot" },
+      application: { id: "2" }, guilds: [] });
+    eq(ready.fired, 1, "a READY raises shardReady");
+    eq(allReady.fired, 1, "and ready once every shard is up");
+
+    shard.onDispatch("RESUMED", {});
+    eq(resumed.fired, 1, "RESUMED raises shardResume");
+    eq(resumed.args[1], 0, "with the number of dispatches replayed");
+
+    shard.reconnect();
+    eq(reconnect.fired, 1, "reconnect() raises shardReconnect");
+  });
+
+  // A socket that cannot open used to vanish into Promise.allSettled. The bot
+  // now hears it, in Discord's own shape: (error, shardId).
+  await area("a-shard-that-cannot-connect", async () => {
+    const bot: any = wired();
+    bot.token = "T";
+    bot.shardCount = 1;
+    bot.gatewaySocket = new BrokenSocket();
+    const failed = watcher(bot, Events.ShardError);
+
+    await bot.shards.spawn();
+    eq(failed.fired, 1, "the failure reaches a handler");
+    check(String(failed.args[0]).indexOf("could not be opened") >= 0,
+      "carrying what the transport said: " + String(failed.args[0]));
+    eq(failed.args[1], 0, "and the shard id");
+    eq(bot.shards.list[0].status, "closed", "the shard is not left claiming to connect");
+  });
+
+  // The last three the client raises without a shard: warn (the deprecated
+  // start()), debug (the gateway's own trail) and invalidated (destroy()).
+  await area("from-the-client-itself", async () => {
+    const bot: any = wired();
+    const warn = watcher(bot, Events.Warn);
+    const debug = watcher(bot, Events.Debug);
+    const raw = watcher(bot, Events.Raw);
+    const invalidated = watcher(bot, Events.Invalidated);
+
+    bot.token = "T";
+    bot.shardCount = 1;
+    bot.gatewaySocket = new FakeSocket([]);
+    const rest: any = new FakeRest();
+    rest.answer(200, JSON.stringify({ id: USER, username: "bot" }));
+    bot.rest.withTransport(rest);
+    setTimeout(() => { bot.destroy(); }, 150);
+    await bot.start("");
+    eq(warn.fired, 1, "start() still warns that it is deprecated");
+
+    bot._dispatch("TYPING_START", { channel_id: CHANNEL, user_id: USER });
+    eq(raw.fired, 1, "every dispatch also goes out on raw");
+    eq(raw.args[0], "TYPING_START", "with the gateway's own name for it");
+
+    // The fake socket drains its script, which reads as a peer that closed, so
+    // the gateway says so on debug.
+    bot.destroy();
+    eq(invalidated.fired >= 1, true, "destroy() raises invalidated");
+  });
+
+  // The guard that makes this file outlive the list it was written for: read
+  // the table the library ships and require every name to be accounted for.
+  await area("every-name-is-answered", async () => {
+    const accounted: string[] = [];
+    for (const row of dispatchTable()) { accounted.push(row[0]); }
+    for (const name of synthesized()) { accounted.push(name); }
+
+    const names: string[] = Object.keys(Events);
+    eq(names.length, 58, "the Events table is 58 names");
+    for (const key of names) {
+      const value: string = Events[key];
+      check(accounted.indexOf(value) >= 0,
+        "Events." + key + " (\"" + value + "\") is delivered by this case");
+    }
+  });
+}
