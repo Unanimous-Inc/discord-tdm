@@ -1418,7 +1418,8 @@ export class Guild {
     return data === null || data === undefined ? null : new Widget(data);
   }
   fetchWelcomeScreen(): any {
-    return new WelcomeScreen(this.client.rest.get(Routes.guildWelcomeScreen(this.id)));
+    return new WelcomeScreen(this.client, this.id,
+      this.client.rest.get(Routes.guildWelcomeScreen(this.id)));
   }
   fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
   fetchTemplates(): Template[] {
@@ -1925,12 +1926,60 @@ export class AuditLogEntry {
 }
 
 export class WelcomeScreen {
+  client: any;
+  guildId: string;
   description: string;
+  enabled: boolean;
   welcomeChannels: any[];
 
-  constructor(data: any) {
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.guildId = guildId;
     this.description = data?.description ?? "";
+    // A guild with the screen switched off still answers, and `enabled` is the
+    // field that says which answer you got: the welcome screen of a guild that
+    // never turned it on is not an error.
+    this.enabled = data?.enabled === true;
     this.welcomeChannels = data?.welcome_channels ?? [];
+  }
+
+  // The screen is the guild's, so it is edited through the guild's route and
+  // the answer is patched back onto this object - the same shape Role.edit and
+  // Channel.edit use.
+  edit(options: any, reason: string = ""): WelcomeScreen {
+    const body: any = {};
+    if (options.enabled !== undefined) { body.enabled = options.enabled; }
+    if (options.description !== undefined) { body.description = options.description; }
+    if (options.welcomeChannels !== undefined) {
+      const channels: any[] = [];
+      for (const channel of options.welcomeChannels) {
+        const entry: any = {};
+        if (channel.channelId !== undefined) { entry.channel_id = channel.channelId; }
+        if (channel.description !== undefined) { entry.description = channel.description; }
+        if (channel.emojiId !== undefined) { entry.emoji_id = channel.emojiId; }
+        if (channel.emojiName !== undefined) { entry.emoji_name = channel.emojiName; }
+        channels.push(entry);
+      }
+      body.welcome_channels = channels;
+    }
+    const data = this.client.rest.patch(Routes.guildWelcomeScreen(this.guildId),
+      { body: body, reason: reason });
+    this._patch(data);
+    return this;
+  }
+
+  // Only the fields the answer carries: an axios-shaped payload from a proxy
+  // may hold a subset, and in Tandem a partial object is a type error, not a
+  // missing value.
+  _patch(data: any): void {
+    if (present(data, "description")) { this.description = data.description; }
+    if (present(data, "enabled")) { this.enabled = data.enabled === true; }
+    if (present(data, "welcome_channels")) { this.welcomeChannels = data.welcome_channels; }
+  }
+
+  setEnabled(enabled: boolean = true): WelcomeScreen { return this.edit({ enabled: enabled }); }
+  setDescription(description: string): WelcomeScreen {
+    return this.edit({ description: description });
   }
 }
 
