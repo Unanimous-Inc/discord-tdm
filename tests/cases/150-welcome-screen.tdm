@@ -1,0 +1,148 @@
+// Editing a guild's welcome screen, which was readable and not editable.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/150-welcome-screen.tdm
+//
+// `fetchWelcomeScreen()` returned a structure nothing could change, so a bot
+// that wanted to set the message a new member reads had to reach past the
+// library. `WelcomeScreen.edit()` PATCHes the guild's own route and patches the
+// answer back, the shape Role.edit() and Channel.edit() already use - and it
+// learns `enabled`, which the GET answer carries and the structure ignored.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, WelcomeScreen } from "../../src/structures.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_ID = "140000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild: any = new Guild(client, { id: GUILD_ID, name: "g", roles: [] });
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn screenAnswer(enabled: boolean, description: string): string {
+  return JSON.stringify({
+    enabled: enabled, description: description,
+    welcome_channels: [
+      { channel_id: CHANNEL_ID, description: "read this first",
+        emoji_id: null, emoji_name: "📜" },
+    ],
+  });
+}
+
+export async fn run(): void {
+  // What the GET really answers, including `enabled` - a guild that never
+  // turned its welcome screen on answers 200 with enabled: false, which is an
+  // answer and not a failure.
+  await area("fetch", async () => {
+    const wire = wired();
+    wire.fake.answer(200, screenAnswer(true, "Welcome!"));
+    const screen: any = wire.guild.fetchWelcomeScreen();
+
+    check(screen instanceof WelcomeScreen, "the welcome screen is a structure");
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/guilds/" + GUILD_ID + "/welcome-screen",
+      "on the guild's welcome-screen route");
+    eq(screen.enabled, true, "the screen says it is on");
+    eq(screen.description, "Welcome!", "with its description");
+    eq(screen.welcomeChannels.length, 1, "and one channel");
+    eq(screen.welcomeChannels[0].emoji_name, "📜", "with the emoji as the API sends it");
+
+    wire.fake.reset();
+    wire.fake.answer(200, screenAnswer(false, ""));
+    const off: any = wire.guild.fetchWelcomeScreen();
+    eq(off.enabled, false, "a guild with the screen switched off answers false");
+    eq(off.description, "", "and an empty description is a value");
+  });
+
+  // The edit itself: one field set means one field on the wire, PATCH, on the
+  // same route, and the answer patched back onto the object the caller holds.
+  await area("edit-description", async () => {
+    const wire = wired();
+    wire.fake.answer(200, screenAnswer(true, "Welcome!"));
+    const screen: any = wire.guild.fetchWelcomeScreen();
+
+    wire.fake.reset();
+    wire.fake.answer(200, screenAnswer(true, "Read the rules, then say hi"));
+    const edited: any = screen.setDescription("Read the rules, then say hi");
+
+    eq(wire.fake.last.method, "PATCH", "the edit is a PATCH");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/guilds/" + GUILD_ID + "/welcome-screen",
+      "on the guild's welcome-screen route");
+    eq(wire.fake.body().description, "Read the rules, then say hi", "carrying the description");
+    eq(Object.keys(wire.fake.body()).length, 1,
+      "and nothing else - an unset field is not sent as null");
+    eq(edited === screen, true, "edit answers the structure the caller already had");
+    eq(screen.description, "Read the rules, then say hi", "patched from the answer");
+    eq(screen.welcomeChannels.length, 1, "keeping the channels it did not send");
+  });
+
+  // `enabled` and the audit-log reason travel the same way as every other
+  // structure's edit.
+  await area("edit-enabled-and-reason", async () => {
+    const wire = wired();
+    wire.fake.answer(200, screenAnswer(true, "hello"));
+    const screen: any = wire.guild.fetchWelcomeScreen();
+
+    wire.fake.reset();
+    wire.fake.answer(200, screenAnswer(false, "hello"));
+    screen.edit({ enabled: false }, "member onboarding is off for the summer");
+
+    eq(wire.fake.body().enabled, false, "the flag is sent as a boolean");
+    eq(wire.fake.header(-1, "X-Audit-Log-Reason"),
+      "member onboarding is off for the summer",
+      "the reason goes to the audit log header");
+    eq(screen.enabled, false, "and the structure follows the answer");
+  });
+
+  // The channels array is the one field with a shape: a caller writes
+  // camelCase, the API wants snake_case, and an entry may set only some of it.
+  await area("welcome-channels", async () => {
+    const wire = wired();
+    wire.fake.answer(200, screenAnswer(true, "hello"));
+    const screen: any = wire.guild.fetchWelcomeScreen();
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      enabled: true, description: "hello",
+      welcome_channels: [
+        { channel_id: CHANNEL_ID, description: "rules", emoji_id: null, emoji_name: "📜" },
+        { channel_id: "140000000000000002", description: null, emoji_id: "5", emoji_name: null },
+      ],
+    }));
+    screen.edit({ welcomeChannels: [
+      { channelId: CHANNEL_ID, description: "rules", emojiName: "📜" },
+      { channelId: "140000000000000002", emojiId: "5" },
+    ] });
+
+    const sent: any[] = wire.fake.body().welcome_channels;
+    eq(sent.length, 2, "both channels are sent");
+    eq(sent[0].channel_id, CHANNEL_ID, "the channel id under the API's name");
+    eq(sent[0].emoji_name, "📜", "the emoji name likewise");
+    eq(sent[0].emoji_id, undefined, "and an unset emoji id is left out");
+    eq(sent[1].description, undefined, "a second entry may set only the id and the emoji");
+    eq(sent[1].emoji_id, "5", "which still travels");
+    eq(screen.welcomeChannels.length, 2, "and the answer's channels are what the caller sees");
+  });
+
+  // A PATCH that answers a subset must not blank the rest: in Tandem a field
+  // left undefined is a type error, not a missing value.
+  await area("partial-answer", async () => {
+    const wire = wired();
+    wire.fake.answer(200, screenAnswer(true, "hello"));
+    const screen: any = wire.guild.fetchWelcomeScreen();
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ description: "changed" }));
+    screen.setDescription("changed");
+
+    eq(screen.description, "changed", "the field the answer carried is patched");
+    eq(screen.enabled, true, "the flag it did not carry is untouched");
+    eq(screen.welcomeChannels.length, 1, "and so are the channels");
+  });
+}
