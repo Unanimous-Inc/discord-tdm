@@ -619,7 +619,10 @@ export class Channel {
     this._patch(data);
     return this;
   }
-  toString(): string { return this.isTextBased() ? "<#" + this.id + ">" : this.name; }
+  // Every channel but a DM answers as a mention, which is what discord.js's
+  // BaseChannel#toString does: a bot that interpolates a channel into a
+  // message wants a clickable reference, and a voice channel's name is not one.
+  toString(): string { return "<#" + this.id + ">"; }
   toJSON(): any { return this.raw; }
 }
 

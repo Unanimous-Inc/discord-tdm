@@ -63,11 +63,13 @@ export async fn run(): void {
 
     const category: any = wire._addChannel({ id: "910000000000000002", type: 4,
       name: "Info", guild_id: "4", permission_overwrites: [] });
-    eq(category.toString(), "Info", "a category has no mention, so it is its name");
+    // Every channel but a DM mentions itself, which is what discord.js's
+    // BaseChannel#toString does for a category and a voice channel too.
+    eq(category.toString(), "<#910000000000000002>", "a category is a mention");
 
     const voice: any = wire._addChannel({ id: "910000000000000003", type: 2,
       name: "Lounge", guild_id: "4", permission_overwrites: [] });
-    eq(voice.toString(), "Lounge", "nor does a voice channel");
+    eq(voice.toString(), "<#910000000000000003>", "and so is a voice channel");
 
     const message = new Message(wire, {
       id: "920000000000000001", channel_id: "910000000000000001",
