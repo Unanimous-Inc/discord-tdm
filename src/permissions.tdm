@@ -62,17 +62,17 @@ export class PermissionsBitField extends BitField {
     return bitHas(this.bitfield, bits);
   }
 
-  missing(bits: any): number[] {
+  // Names, like toArray, and nothing at all when the bitfield grants
+  // Administrator: that bit carries every permission, so a check that reports
+  // what an administrator lacks reports work that is not there. Both are what
+  // discord.js answers; the numbers this used to return could not be compared
+  // with toArray's output.
+  missing(bits: any, checkAdmin: boolean = true): string[] {
     const wanted = PermissionsBitField.resolve(bits);
-    const out: number[] = [];
-    let bit = 1;
-    while (bit <= wanted) {
-      if (Math.floor(wanted / bit) % 2 === 1 && !bitHas(this.bitfield, bit)) {
-        out.push(bit);
-      }
-      bit = bit * 2;
+    if (checkAdmin && bitHas(this.bitfield, PermissionFlagsBits.Administrator)) {
+      return [];
     }
-    return out;
+    return PermissionsBitField.toName(bitRemove(wanted, this.bitfield));
   }
 
   toArray(): string[] { return PermissionsBitField.toName(this.bitfield); }
