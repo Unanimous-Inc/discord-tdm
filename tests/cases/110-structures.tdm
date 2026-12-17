@@ -221,6 +221,19 @@ export async fn run(): void {
       "setNickname goes to the member route");
     eq(fake.body(), { nick: "new" }, "setNickname sends the nickname");
 
+    // A cleared nickname is `nick: null` on the wire - the answer to an edit
+    // that clears one, and the field on most member payloads. Writing it into
+    // the string field ended the process, and a patch that skipped null left
+    // the old nickname answering after Discord had dropped it.
+    answered(fake, { user: userData(), roles: [], nick: null });
+    member.edit({ nick: null });
+    eq(fake.body(), { nick: null }, "an edit may clear a nickname");
+    eq(member.nickname, "", "and the member stops carrying one");
+    member._patch({ nick: null });
+    eq(member.nickname, "", "a patch carrying null clears it too");
+    const unnamed = new GuildMember(wire.client, guild.id, { user: userData(), roles: [] });
+    eq(unnamed.nickname, "", "a member payload with no nick reads empty");
+
     // A timeout is an ISO8601 string, not milliseconds since the epoch: the
     // API answers a number with a 400 and the mute never lands.
     answered(fake, { user: userData(), roles: [], nick: "new" });
