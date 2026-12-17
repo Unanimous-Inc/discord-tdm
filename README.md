@@ -561,6 +561,14 @@ back. A `limit` below 1 is refused rather than answering an empty collection,
 because "no messages" and "a limit nobody meant to pass" look identical
 downstream.
 
+Wherever a `Collection` is what you get back, the single-value reads answer
+`undefined` instead of ending the program: `first()`, `last()` and `at()` on an
+empty collection, and any of them past either end. That is the shape a caller
+guards on — `const last = history.last(); if (last === undefined) { ... }` — and
+on this runtime a read past the end of an array is an error that stops the
+process, so the guard has to be answered by the library rather than written by
+every author.
+
 ### Bulk deleting
 
 `channel.bulkDelete(messages, filterOld)` takes a list of ids or `Message`s, one
