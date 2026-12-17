@@ -6,7 +6,7 @@
 
 import { Routes, REST } from "./rest.tdm";
 import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, bitOr,
-  bitRemove }
+  bitRemove, resolveColor }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
@@ -256,7 +256,10 @@ export class Role {
   edit(options: any, reason: string = ""): Role {
     const body: any = {};
     if (options.name !== undefined) { body.name = options.name; }
-    if (options.color !== undefined) { body.color = options.color; }
+    // A colour arrives as whatever a caller had - "#ff0000", "Blurple", 255 -
+    // and the API takes a number, which is what discord.js's resolveColor turns
+    // it into before the request goes out.
+    if (options.color !== undefined) { body.color = resolveColor(options.color); }
     if (options.hoist !== undefined) { body.hoist = options.hoist; }
     if (options.icon !== undefined) { body.icon = options.icon; }
     if (options.unicodeEmoji !== undefined) { body.unicode_emoji = options.unicodeEmoji; }
@@ -1508,7 +1511,7 @@ export class Guild {
     const body: any = { name: "new role" };
     if (options !== null) {
       if (options.name !== undefined) { body.name = options.name; }
-      if (options.color !== undefined) { body.color = options.color; }
+      if (options.color !== undefined) { body.color = resolveColor(options.color); }
       if (options.permissions !== undefined) { body.permissions = String(PermissionsBitField.resolve(options.permissions)); }
       if (options.hoist !== undefined) { body.hoist = options.hoist; }
       if (options.mentionable !== undefined) { body.mentionable = options.mentionable; }

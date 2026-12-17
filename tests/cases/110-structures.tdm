@@ -146,6 +146,16 @@ export async fn run(): void {
     role.setColor(0);
     eq(fake.body(), { color: 0 }, "setColor sends the colour as a number");
 
+    // A colour is whatever the caller had: discord.js resolves a hex string or
+    // a name from Colors before the request, and sending "#ff0000" is a 400.
+    answered(fake, { id: "930000000000000001", color: 16711680 });
+    role.setColor("#ff0000");
+    eq(fake.body(), { color: 16711680 }, "setColor resolves a hex string");
+    answered(fake, { id: "930000000000000001", color: 10181046 });
+    role.setColor("Blurple");
+    eq(fake.body(), { color: 10181046 }, "and a name from Colors");
+    eq(fake.last.body.indexOf("#") < 0, true, "no colour string reaches the wire");
+
     answered(fake, { id: "930000000000000001" });
     role.setPermissions(PermissionFlagsBits.BanMembers);
     eq(fake.body(), { permissions: String(PermissionFlagsBits.BanMembers) },
@@ -196,6 +206,13 @@ export async fn run(): void {
     eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001/roles",
       "createRole goes to the roles route");
     eq(fake.body(), { name: "new" }, "createRole sends the body");
+
+    answered(fake, {
+      id: "930000000000000003", name: "coloured", color: 65280, hoist: false,
+      position: 2, permissions: "0", managed: false, mentionable: false,
+    });
+    guild.createRole({ name: "coloured", color: "#00ff00" });
+    eq(fake.body().color, 65280, "createRole resolves a colour string the same way");
 
     // setOwner takes the id and the body carries owner_id: before this, edit()
     // copied no owner at all, so the transfer sent an empty PATCH and returned
