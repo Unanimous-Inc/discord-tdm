@@ -3,8 +3,10 @@
 
 import { Collection, Emitter, SnowflakeUtil, optional, hasKey, present, bitOr,
   DiscordAPIError } from "./core.tdm";
-import { Events, ChannelType, InteractionType, ComponentType } from "./constants.tdm";
+import { Events, ChannelType, InteractionType, ComponentType, OAuth2Scopes }
+  from "./constants.tdm";
 import { REST, Routes } from "./rest.tdm";
+import { PermissionsBitField } from "./permissions.tdm";
 import { Builder, CommandDefinition } from "./builders.tdm";
 import { Shards, Shard, auto } from "./shards.tdm";
 import { Gateway } from "./gateway.tdm";
@@ -458,6 +460,52 @@ export class Client extends Emitter {
     const cached: any = this.channels.get(id);
     if (cached !== undefined) { cached._patch(data); return cached; }
     return this._addChannel(data);
+  }
+
+  // The link a bot's README puts behind "invite me". Nothing is asked of
+  // Discord: the application id, the scopes and the permissions are the client's
+  // own, which is why discord.js builds it here too. Scopes are joined by %20,
+  // where discord.js's URLSearchParams writes "+": both decode to the same
+  // request and %20 survives being pasted into a markdown link.
+  generateInvite(options: any = null): string {
+    const opts: any = options === null ? {} : options;
+    if (this.user === null) {
+      throw "client.generateInvite: log in first, the link is built from the application id";
+    }
+    const scopes: any = opts.scopes;
+    if (scopes === undefined) {
+      throw "client.generateInvite: scopes are required, e.g. " +
+        "{ scopes: ['bot', 'applications.commands'] }";
+    }
+    if (!Array.isArray(scopes)) {
+      throw "client.generateInvite: scopes must be an array of scope names";
+    }
+    let bot: boolean = false;
+    let commands: boolean = false;
+    const names: string[] = [];
+    for (const scope of scopes) {
+      if (scope === OAuth2Scopes.Bot) { bot = true; }
+      if (scope === OAuth2Scopes.ApplicationsCommands) { commands = true; }
+      names.push(String(scope));
+    }
+    if (!bot && !commands) {
+      throw "client.generateInvite: a link needs the bot or applications.commands scope";
+    }
+    if (!bot && opts.permissions !== undefined && opts.permissions !== null) {
+      throw "client.generateInvite: permissions need the bot scope; " +
+        "applications.commands alone grants none";
+    }
+    const id: string = this.applicationId === "" ? this.user.id : this.applicationId;
+    let url: string = this.rest.base + Routes.oauth2Authorization() +
+      "?client_id=" + id + "&scope=" + names.join("%20");
+    if (opts.disableGuildSelect === true) { url = url + "&disable_guild_select=true"; }
+    if (opts.permissions !== undefined && opts.permissions !== null) {
+      url = url + "&permissions=" + String(PermissionsBitField.resolve(opts.permissions));
+    }
+    if (opts.guild !== undefined && opts.guild !== null) {
+      url = url + "&guild_id=" + String(opts.guild);
+    }
+    return url;
   }
 
   fetchWebhook(id: string, token: string = ""): Webhook {

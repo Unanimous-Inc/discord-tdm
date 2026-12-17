@@ -8,6 +8,8 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Gateway } from "../../src/gateway.tdm";
 import { Client } from "../../src/client.tdm";
 import { slash } from "../../src/builders.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { User } from "../../src/structures.tdm";
 
 const GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -156,6 +158,51 @@ export async fn run(): void {
     client.destroy();
     eq(client.destroyed, true, "destroy marks the client destroyed");
     eq(client.isReady(), false, "and a destroyed client is not ready");
+  });
+
+  await area("invite", () => {
+    const client: any = new Client(0);
+    client.user = new User(client, { id: "1", username: "b", discriminator: "0" });
+    eq(client.generateInvite({ scopes: ["bot", "applications.commands"] }),
+      "https://discord.com/api/oauth2/authorize?client_id=1" +
+        "&scope=bot%20applications.commands",
+      "an invite names the application and both scopes");
+    eq(client.generateInvite({ scopes: ["bot"], permissions: PermissionFlagsBits.ManageGuild }),
+      "https://discord.com/api/oauth2/authorize?client_id=1&scope=bot&permissions=32",
+      "and asks for the permissions as a number");
+    check(client.generateInvite({ scopes: ["bot"], permissions: "ManageGuild" })
+      .indexOf("permissions=32") > 0,
+      "a permission name resolves the way the flags constants do");
+    eq(client.generateInvite({ scopes: ["bot"], guild: "9", disableGuildSelect: true }),
+      "https://discord.com/api/oauth2/authorize?client_id=1&scope=bot" +
+        "&disable_guild_select=true&guild_id=9",
+      "a guild preselection and a locked picker travel too");
+
+    // The two refusals discord.js makes: no scopes at all, and a link that
+    // cannot be granted anything.
+    let noScopes: string = "";
+    try {
+      client.generateInvite();
+    } catch (e) {
+      noScopes = String(e);
+    }
+    check(noScopes.indexOf("scopes are required") > 0, "scopes are required: " + noScopes);
+    let noBot: string = "";
+    try {
+      client.generateInvite({ scopes: ["identify"] });
+    } catch (e) {
+      noBot = String(e);
+    }
+    check(noBot.indexOf("bot or applications.commands") > 0,
+      "a link needs one of the two scopes: " + noBot);
+    let permsWithoutBot: string = "";
+    try {
+      client.generateInvite({ scopes: ["applications.commands"], permissions: 8 });
+    } catch (e) {
+      permsWithoutBot = String(e);
+    }
+    check(permsWithoutBot.indexOf("permissions need the bot scope") > 0,
+      "permissions without the bot scope are refused: " + permsWithoutBot);
   });
 
   await area("identify", async () => {
