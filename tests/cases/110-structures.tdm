@@ -627,6 +627,18 @@ export async fn run(): void {
     check(fake.last.url.endsWith("?limit=2"), "the limit travels in the query");
     eq(channel.messages.size, 3, "fetched messages join the cache");
 
+    // A channel moved into a category takes the category's permissions unless
+    // the caller opts out, which is discord.js's default; false left it
+    // readable by everyone the category excluded.
+    answered(fake, channelData("910000000000000001", { parent_id: "910000000000000003" }));
+    channel.setParent("910000000000000003");
+    eq(fake.body(), { parent_id: "910000000000000003", lock_permissions: true },
+      "setParent locks permissions by default");
+    answered(fake, channelData("910000000000000001", { parent_id: "910000000000000003" }));
+    channel.setParent("910000000000000003", false);
+    eq(fake.body(), { parent_id: "910000000000000003", lock_permissions: false },
+      "and a caller may still pass false");
+
     answered(fake, {});
     channel.bulkDelete(["920000000000000004", "920000000000000005"]);
     eq(fake.last.url,
