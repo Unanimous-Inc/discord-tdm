@@ -161,6 +161,16 @@ export async fn run(): void {
     eq(fake.body(), { permissions: String(PermissionFlagsBits.BanMembers) },
       "setPermissions sends the bitfield as a string, as the API wants");
 
+    // A role knows where it sits: positive means above, which is the check a
+    // moderation bot makes before it tries to touch a role.
+    const higher = new Role(wire.client, "900000000000000001", {
+      id: "930000000000000002", name: "Admin", color: 0, hoist: false,
+      position: 7, permissions: "0", managed: false, mentionable: false,
+    });
+    eq(higher.comparePositionTo(role), 4, "a higher role compares positive");
+    eq(role.comparePositionTo(higher), -4, "and the lower one negative");
+    eq(role.comparePositionTo(role), 0, "a role against itself is nothing");
+
     answered(fake, {});
     role.delete();
     eq(fake.last.method, "DELETE", "delete is a DELETE");

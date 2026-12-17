@@ -290,6 +290,14 @@ export class Role {
     if (present(data, "managed")) { this.managed = data.managed; }
   }
 
+  // Positive when this role sits above the other one, which is how a bot asks
+  // "may I manage that role?" before it tries; discord.js compares positions
+  // the same way.
+  comparePositionTo(role: any): number {
+    const other: number = role instanceof Role ? role.position : Number(role);
+    return this.position - other;
+  }
+
   setName(name: string): Role { return this.edit({ name: name }); }
   setColor(color: any): Role { return this.edit({ color: color }); }
   setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }
