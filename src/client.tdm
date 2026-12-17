@@ -345,7 +345,11 @@ export class Client extends Emitter {
     return this.readyTimestamp === 0 ? null : Date.now() - this.readyTimestamp;
   }
 
-  isReady(): boolean { return this.readyTimestamp !== 0; }
+  // A destroyed client is not ready even when it was: discord.js asks its own
+  // socket (`!ws.destroyed && ws.status === Ready`), and a bot that rechecked
+  // this after stop() used to keep believing it was connected and never
+  // reconnect.
+  isReady(): boolean { return !this.destroyed && this.readyTimestamp !== 0; }
 
   // ---- caches -------------------------------------------------------------
 
