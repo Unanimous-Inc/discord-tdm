@@ -305,6 +305,15 @@ export class Role {
 
 // ---- GuildMember ----------------------------------------------------------
 
+// `nick` is null when a member has no nickname, which is most members on most
+// payloads and what an edit that clears one answers with. Writing that null
+// into the string field ends the process, and skipping it in a `_patch` leaves
+// the old nickname in place after it was cleared; "" is the value both want.
+fn memberNick(data: any): string {
+  const nick = optional(data, "nick", null);
+  return nick === null || nick === undefined ? "" : nick;
+}
+
 export class GuildMember {
   client: any;
   raw: any;
@@ -323,7 +332,7 @@ export class GuildMember {
     this.raw = data;
     this.guildId = guildId;
     this.user = client._resolveUser(data.user);
-    this.nickname = optional(data, "nick", "");
+    this.nickname = memberNick(data);
     this.roles = new Collection();
     for (const id of optional(data, "roles", [])) { this.roles.set(id, id); }
     this.joinedTimestamp = parseTimestamp(optional(data, "joined_at", null));
@@ -341,7 +350,7 @@ export class GuildMember {
   _patch(data: any): void {
     this.raw = data;
     if (present(data, "user")) { this.user = this.client._resolveUser(data.user); }
-    if (present(data, "nick")) { this.nickname = data.nick; }
+    if (hasKey(data, "nick")) { this.nickname = memberNick(data); }
     if (present(data, "roles")) {
       this.roles = new Collection();
       for (const id of data.roles) { this.roles.set(id, id); }
@@ -436,7 +445,7 @@ export class GuildMember {
     }
     const data = this.client.rest.patch(Routes.guildMember(this.guildId, this.id),
       { body: body, reason: reason });
-    this.nickname = data.nick === undefined ? "" : data.nick;
+    this.nickname = memberNick(data);
     this.raw = data;
     return this;
   }
@@ -495,7 +504,7 @@ export class GuildMember {
   fetch(): GuildMember {
     const data = this.client.rest.get(Routes.guildMember(this.guildId, this.id));
     this.raw = data;
-    this.nickname = data.nick === undefined ? "" : data.nick;
+    this.nickname = memberNick(data);
     return this;
   }
 
