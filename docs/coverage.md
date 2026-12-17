@@ -182,6 +182,7 @@ moved five more rows from "no" to "part".
 | F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
 | F20 | the whole `Events` table (58 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
 | F21 | `guild.fetchWelcomeScreen()` / `WelcomeScreen.edit()` | yes | yes | yes | fetched with `enabled`, edited by PATCH on the guild's route, only the fields set are sent, the answer patched back, and a partial answer leaves the rest alone |
+| F22 | SKUs and entitlements (`fetchSKUs`, `fetchEntitlements`, `consume`, test entitlements) | yes | yes | yes | SKUs keyed by id; entitlements filtered by guild or user with `sku_ids` repeated; `consume` posts on the entitlement's route and patches `consumed`; `active` false for deleted or expired; a test entitlement created and deleted |
 
 ## G. Structures the layout table claims
 
