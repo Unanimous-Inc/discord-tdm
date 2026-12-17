@@ -483,10 +483,28 @@ export class Collection {
     return values[i];
   }
 
-  random(): any {
+  // With an amount it answers that many distinct values, never more than the
+  // collection holds, and never the same entry twice - which is what
+  // discord.js's random(amount) promises and what a caller drawing a winner
+  // relies on. Without one it is a single value, as before.
+  random(amount: any = undefined): any {
     const values = this.values();
-    if (values.length === 0) { return undefined; }
-    return values[Math.floor(Math.random() * values.length)];
+    if (amount === undefined) {
+      if (values.length === 0) { return undefined; }
+      return values[Math.floor(Math.random() * values.length)];
+    }
+    const count: number = Math.min(amount, values.length);
+    const taken: any[] = [];
+    if (count <= 0) { return taken; }
+    const used: boolean[] = [];
+    for (let i = 0; i < values.length; i++) { used.push(false); }
+    while (taken.length < count) {
+      const at: number = Math.floor(Math.random() * values.length);
+      if (used[at] === true) { continue; }
+      used[at] = true;
+      taken.push(values[at]);
+    }
+    return taken;
   }
 
   // Sorted by value, keys kept: a collection keyed on snowflakes that comes
