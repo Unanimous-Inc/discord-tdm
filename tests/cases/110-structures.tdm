@@ -342,6 +342,21 @@ export async fn run(): void {
     message.delete();
     eq(fake.last.method, "DELETE", "delete is a DELETE");
     eq(fake.last.body, null, "a delete has no body");
+
+    // Suppressing embeds is a flag set and cleared, the way discord.js does
+    // it. Adding the bit instead turned an already-suppressed message's 4 into
+    // 8 - IsCrossposted - and there was no way to stop suppressing at all.
+    answered(fake, messageData("920000000000000001", { flags: 4 }));
+    const quiet = new Message(wire.client, messageData("920000000000000001", { flags: 4 }));
+    quiet.suppressEmbeds();
+    eq(fake.body(), { flags: 4 }, "suppressing an already-suppressed message keeps the flag");
+    answered(fake, messageData("920000000000000001", { flags: 4 }));
+    quiet.suppressEmbeds(false);
+    eq(fake.body(), { flags: 0 }, "suppressEmbeds(false) clears it");
+    answered(fake, messageData("920000000000000001"));
+    const loud = new Message(wire.client, messageData("920000000000000001"));
+    loud.suppressEmbeds();
+    eq(fake.body(), { flags: 4 }, "and an unsuppressed one gains it");
   });
 
   // A reaction addressed by structure has to use the identifier form, not the
