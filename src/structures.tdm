@@ -1270,9 +1270,12 @@ export class Message {
     return new Message(this.client, data);
   }
 
-  crosspost(): any {
-    return this.client.rest.post(
+  // Answers the message, as discord.js does, so a caller chains from it rather
+  // than from an answer with no body.
+  crosspost(): Message {
+    this.client.rest.post(
       Routes.channelMessageCrosspost(this.channelId, this.id));
+    return this;
   }
 
   // A flag is set or cleared, never added: `flags + SuppressEmbeds` on a
