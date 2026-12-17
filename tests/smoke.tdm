@@ -37,6 +37,7 @@ import * as flows from "./cases/125-flows.tdm";
 import * as primitives from "./cases/130-primitives.tdm";
 import * as moderation from "./cases/140-moderation.tdm";
 import * as events from "./cases/145-events.tdm";
+import * as welcome from "./cases/150-welcome-screen.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -58,6 +59,7 @@ const names: string[] = [
   "tests/cases/130-primitives.tdm",
   "tests/cases/140-moderation.tdm",
   "tests/cases/145-events.tdm",
+  "tests/cases/150-welcome-screen.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -80,6 +82,7 @@ const runners: (() => any)[] = [
   primitives.run,
   moderation.run,
   events.run,
+  welcome.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
