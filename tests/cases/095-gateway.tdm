@@ -148,6 +148,16 @@ export async fn run(): void {
     eq(resolved, "ANSWERED-TOKEN", "login resolves to the token it connected with");
   });
 
+  await area("lifecycle", () => {
+    const client: any = new Client(0);
+    eq(client.isReady(), false, "a fresh client is not ready");
+    client.readyTimestamp = Date.now();
+    eq(client.isReady(), true, "one that has seen READY is");
+    client.destroy();
+    eq(client.destroyed, true, "destroy marks the client destroyed");
+    eq(client.isReady(), false, "and a destroyed client is not ready");
+  });
+
   await area("identify", async () => {
     const socket = new FakeSocket([hello(2000), ready("sess-1", 1)]);
     const gateway: any = new Gateway("BOT-TOKEN", 512, 1, 4, null, socket);
@@ -358,8 +368,10 @@ export async fn run(): void {
     rest.answer(200, "[]");
 
     let readies = 0;
+    let readyWhenFired = false;
     bot.whenReady(() => {
       readies++;
+      readyWhenFired = bot.isReady();
       bot.destroy();
     });
     await bot.shards.spawn();
@@ -367,7 +379,9 @@ export async fn run(): void {
     eq(readies, 1, "ready fires once");
     eq(bot.user.username, "bot", "the bot user comes from READY");
     eq(bot.applicationId, "2", "the application id comes from READY");
-    eq(bot.isReady(), true, "the client reports itself ready");
+    eq(readyWhenFired, true, "the client is ready when ready fires");
+    eq(bot.isReady(), false,
+      "and a destroyed client stops reporting itself ready, as discord.js does");
     eq(rest.count, 1, "registration is one request");
     eq(rest.last.method, "PUT", "commands are registered with a PUT");
     eq(rest.last.url, "https://discord.com/api/v10/applications/2/commands",
