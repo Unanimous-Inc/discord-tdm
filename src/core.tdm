@@ -456,15 +456,25 @@ export class Collection {
     return acc;
   }
 
-  first(amount: number = 1): any {
-    if (amount === 1) { return this.values()[0]; }
-    return this.values().slice(0, amount);
+  // `amount` is absent, or a count from one end, and a negative count means
+  // the other end: first(-2) is the last two and last(-2) the first two, which
+  // is what discord.js's collection answers. A default of 1 could not tell "no
+  // amount" from "one", so first(1) answered a value where the reference
+  // answers a list of one - the shape a caller destructures.
+  first(amount: any = undefined): any {
+    if (amount === undefined) { return this.values()[0]; }
+    if (amount < 0) { return this.last(amount * -1); }
+    const want = Math.min(this.size, amount);
+    return this.values().slice(0, want);
   }
 
-  last(amount: number = 1): any {
+  last(amount: any = undefined): any {
     const values = this.values();
-    if (amount === 1) { return values[values.length - 1]; }
-    return values.slice(values.length - amount);
+    if (amount === undefined) { return values[values.length - 1]; }
+    if (amount < 0) { return this.first(amount * -1); }
+    if (amount === 0) { return []; }
+    const want = Math.min(this.size, amount);
+    return values.slice(values.length - want);
   }
 
   at(index: number): any {

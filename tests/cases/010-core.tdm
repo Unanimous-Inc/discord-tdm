@@ -80,7 +80,19 @@ export async fn run(): void {
     eq(c.at(-1), 2, "at(-1) counts from the end");
     eq(c.first(2), [10, 2], "first(2) is an array");
     eq(c.last(2), [10, 2], "last(2) is an array");
-    eq(c.last(1), 2, "last(1) is one value, as in discord.js");
+    eq(c.last(1), [2], "last(1) is a list of one, as in discord.js");
+    eq(c.first(1), [10], "and so is first(1)");
+    // A negative amount counts from the other end, and an amount past the end
+    // answers the whole collection rather than holes.
+    const three = new Collection();
+    three.set("p", 1);
+    three.set("q", 2);
+    three.set("r", 3);
+    eq(three.first(-2), [2, 3], "first(-2) is the last two");
+    eq(three.last(-2), [1, 2], "last(-2) is the first two");
+    eq(c.first(9), [10, 2], "an amount past the size answers everything");
+    eq(c.first(0), [], "first(0) is nothing");
+    eq(c.last(0), [], "last(0) is nothing");
 
     eq(c.map((v: any, k: string) => k + ":" + String(v)), ["a:10", "b:2"], "map");
     const bigger = c.filter((v: any) => Number(v) > 5);
