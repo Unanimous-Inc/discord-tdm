@@ -1102,8 +1102,12 @@ export class Message {
   get editedAt(): number | null {
     return this.editedTimestamp === 0 ? null : this.editedTimestamp;
   }
+  // discord.js's message link is the guild form in a guild and the @me form in
+  // a DM, where a message has no guild to name.
   get url(): string {
-    if (this.guildId === "") { return ""; }
+    if (this.guildId === "") {
+      return "https://discord.com/channels/@me/" + this.channelId + "/" + this.id;
+    }
     return "https://discord.com/channels/" + this.guildId + "/" + this.channelId + "/" + this.id;
   }
   get hasThread(): boolean {
