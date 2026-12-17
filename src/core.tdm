@@ -470,6 +470,10 @@ export class Collection {
   at(index: number): any {
     const values = this.values();
     const i = index < 0 ? values.length + index : index;
+    // An index outside the collection is a value, not a crash: discord.js
+    // answers undefined and that is what a caller guards on, so `c.at(-1)` on
+    // an empty collection has to answer rather than end the program.
+    if (i < 0 || i >= values.length) { return undefined; }
     return values[i];
   }
 
