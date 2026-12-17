@@ -712,9 +712,9 @@ export async fn run(): void {
     eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
   });
 
-  // The four channel classes a bot names by type: a voice channel stringifies
-  // as its name rather than a mention, a forum carries its tags, a category
-  // collects its children, and a stage carries the topic it was given.
+  // The four channel classes a bot names by type: a voice channel is a mention
+  // like every other channel, a forum carries its tags, a category collects its
+  // children, and a stage carries the topic it was given.
   await area("channel-classes", () => {
     const client: any = wired().client;
 
@@ -751,7 +751,8 @@ export async fn run(): void {
     eq(voice.userLimit, 5, "user_limit");
     eq(voice.rtcRegion, "europe", "rtc_region");
     eq(voice.isVoiceBased(), true, "a voice channel is voice based");
-    eq(voice.toString(), "General VC", "a voice channel stringifies as its name");
+    eq(voice.toString(), "<#910000000000000012>",
+      "a voice channel stringifies as a mention, as discord.js does");
 
     const stage: any = client._addChannel(channelData("910000000000000013", {
       type: 13, name: "Town hall", topic: "Ask anything",
