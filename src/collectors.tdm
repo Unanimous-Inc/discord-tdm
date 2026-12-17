@@ -8,10 +8,11 @@
 // made it, so the wait is a short poll on `delay`: the gateway runs on the same
 // event loop, so each `delay` lets the frame that carries the click through.
 
-import { optional } from "./core.tdm";
+import { Collection, optional } from "./core.tdm";
 
 export class ComponentCollector {
   client: any;
+  kind: string = "component";
   messageId: string = "";
   channelId: string = "";
   userId: string = "";
@@ -89,4 +90,138 @@ export class ComponentCollector {
       waited += this.interval;
     }
   }
+}
+
+
+// ---- messages and reactions ------------------------------------------------
+
+// The queue-and-poll half of a collector, shared by the two below: a collector
+// is a queue the client fills plus a wait loop over it. Tandem cannot settle a
+// promise from outside the code that made it, so the wait polls `delay`, which
+// also lets the frame carrying the event through on the same event loop.
+export class QueueCollector {
+  client: any;
+  kind: string = "message";
+  interval: number = 5;
+  queue: any[] = [];
+  head: number = 0;
+  stopped: boolean = false;
+  filter: any = null;
+
+  constructor(client: any, options: any = null) {
+    this.client = client;
+    this.interval = optional(options, "interval", 5);
+    this.filter = optional(options, "filter", null);
+  }
+
+  wants(item: any): boolean {
+    if (this.filter === null) { return true; }
+    return this.filter(item) === true;
+  }
+
+  keyOf(item: any): string { return ""; }
+
+  push(item: any): void {
+    if (this.stopped) { return; }
+    if (this.head > 32) {
+      this.queue = this.queue.slice(this.head);
+      this.head = 0;
+    }
+    this.queue.push(item);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.client._dropCollector(this);
+  }
+
+  // The next item nobody has been handed yet, or null after `timeout` ms.
+  async next(timeout: number = 15000): any {
+    let waited = 0;
+    while (true) {
+      if (this.head < this.queue.length) {
+        const got = this.queue[this.head];
+        this.head++;
+        return got;
+      }
+      if (this.stopped) { return null; }
+      if (timeout > 0 && waited >= timeout) { return null; }
+      await delay(this.interval);
+      waited += this.interval;
+    }
+  }
+
+  // Collects until `max` items have arrived or `time` ms have gone by, and
+  // returns them in a Collection keyed the way the caller looks them up: the
+  // reference answers `awaitMessages` and `awaitReactions` with one.
+  async collect(options: any = null): any {
+    const max: number = optional(options, "max", 0);
+    const time: number = optional(options, "time", 0);
+    const out: Collection = new Collection();
+    let waited = 0;
+    while (!this.stopped) {
+      if (max > 0 && out.size >= max) { break; }
+      if (time > 0 && waited >= time) { break; }
+      await delay(this.interval);
+      waited += this.interval;
+      while (this.head < this.queue.length) {
+        const item = this.queue[this.head];
+        this.head++;
+        out.set(this.keyOf(item), item);
+        if (max > 0 && out.size >= max) { break; }
+      }
+    }
+    return out;
+  }
+}
+
+export class MessageCollector extends QueueCollector {
+  channelId: string = "";
+  guildId: string = "";
+  authorId: string = "";
+
+  constructor(client: any, options: any = null) {
+    super(client, options);
+    this.kind = "message";
+    this.channelId = optional(options, "channelId", "");
+    this.guildId = optional(options, "guildId", "");
+    this.authorId = optional(options, "authorId", "");
+  }
+
+  wants(message: any): boolean {
+    if (this.channelId !== "" && message.channelId !== this.channelId) { return false; }
+    if (this.guildId !== "" && message.guildId !== this.guildId) { return false; }
+    if (this.authorId !== "" && message.author.id !== this.authorId) { return false; }
+    return super.wants(message);
+  }
+
+  keyOf(item: any): string { return item.id; }
+}
+
+// One reaction the gateway reported: who reacted, with what, on which message.
+export class ReactionCollector extends QueueCollector {
+  messageId: string = "";
+  channelId: string = "";
+  userId: string = "";
+  emoji: string = "";
+
+  constructor(client: any, options: any = null) {
+    super(client, options);
+    this.kind = "reaction";
+    this.messageId = optional(options, "messageId", "");
+    this.channelId = optional(options, "channelId", "");
+    this.userId = optional(options, "userId", "");
+    this.emoji = optional(options, "emoji", "");
+  }
+
+  wants(reaction: any): boolean {
+    if (this.messageId !== "" && reaction.messageId !== this.messageId) { return false; }
+    if (this.channelId !== "" && reaction.channelId !== this.channelId) { return false; }
+    if (this.userId !== "" && reaction.userId !== this.userId) { return false; }
+    if (this.emoji !== "" && reaction.emoji !== this.emoji) { return false; }
+    return super.wants(reaction);
+  }
+
+  // A user can react with each emoji once, so the pair is what identifies one.
+  keyOf(item: any): string { return item.userId + ":" + item.emoji; }
 }

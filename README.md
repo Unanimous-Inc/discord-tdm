@@ -681,6 +681,34 @@ while (true) {
 collector.stop();                          // done: unregister it
 ```
 
+### Waiting for messages and reactions
+
+The same seam collects messages and reactions, on the client rather than on a
+channel or a message, so the id is an option like any other filter:
+
+```tandem
+const said: Collection = await bot.awaitMessages({
+  channelId: channel.id, authorId: userId, max: 1, time: 60000 });
+
+const votes: Collection = await bot.awaitReactions({
+  messageId: poll.id, emoji: "\u{1F44D}", max: 5, time: 300000 });
+```
+
+`awaitMessages` resolves with a `Collection` keyed by message id and
+`awaitReactions` with one keyed `userId:emoji` — the pair identifies a reaction,
+because a user can only react once with each emoji. Both stop at `max` items or
+after `time` milliseconds, whichever comes first, and answer an empty
+`Collection` when nothing arrived: a bot that reads `.size` needs no null check.
+`filter` (a function) narrows beyond the fields the options name, `channelId`,
+`guildId`, `authorId` do it without one, and `emoji`/`userId` are the reaction
+equivalents. A custom emoji is matched as `name:id`, the same form the reaction
+route takes.
+
+A collector takes the message before any `whenMessage` handler sees it, so a
+wait does not stop the rest of the bot from working; `bot.messageCollector()`
+and `bot.reactionCollector()` register one you drive with `collector.next()`
+and `collector.stop()`, the way `componentCollector` works.
+
 `next()` hands out each click once: a second call waits for the next one
 rather than repeating the first. `collector.stop()` unregisters the collector,
 so the client stops scanning it on every interaction and a pending `next()`
@@ -780,8 +808,12 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - Sharding is in-process (`Shards` runs N gateway connections in one event
   loop). Cross-process sharding is now possible with the `os` module but is
   not implemented.
-- Component collectors are here (`awaitMessageComponent`); message and reaction
-  collectors are not.
+- Collectors are client-level for messages and reactions:
+  `bot.awaitMessages({ channelId })` and `bot.awaitReactions({ messageId })`, not
+  `channel.awaitMessages()` / `message.awaitReactions()`. The wrapper form as an
+  `async` method on the structure ends the process on this compiler build with no
+  message and no exit status to read, and that is not reduced yet, so the option
+  is the documented way in.
 - Reactions take a string (`"👍"`, `"name:id"`) or an `Emoji`, and the route is
   built with the escaped identifier — a unicode emoji reaches Discord as its
   UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so

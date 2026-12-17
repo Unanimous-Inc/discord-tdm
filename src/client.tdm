@@ -14,7 +14,8 @@ import {
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
-import { ComponentCollector } from "./collectors.tdm";
+import { ComponentCollector, MessageCollector, ReactionCollector }
+  from "./collectors.tdm";
 
 // SCREAMING_SNAKE gateway event -> camelCase discord.js event. Memoised: the
 // set of gateway events is small and fixed, and every frame goes through here.
@@ -136,6 +137,10 @@ export class Client extends Emitter {
   // collectors that name no message are scanned for every interaction.
   collectorsByMessage: any = {};
   collectorsAnyMessage: any[] = [];
+  // Message and reaction collectors are a flat list: their filters are the
+  // channel, author and emoji the caller named, so there is nothing to bucket.
+  messageCollectors: any[] = [];
+  reactionCollectors: any[] = [];
   modalHandlers: any = {};
   modalPrefixes: any[] = [];
   autocompleteHandlers: any = {};
@@ -614,6 +619,18 @@ export class Client extends Emitter {
   }
 
   _dropCollector(collector: any): void {
+    // A typed class instance cannot be read through a computed key, so each
+    // collector carries its own `kind` field and this reads it directly.
+    const kind: string = collector.kind;
+    if (kind === "message" || kind === "reaction") {
+      const list: any[] = kind === "message" ? this.messageCollectors
+        : this.reactionCollectors;
+      const kept: any[] = [];
+      for (const c of list) { if (c !== collector) { kept.push(c); } }
+      if (kind === "message") { this.messageCollectors = kept; }
+      else { this.reactionCollectors = kept; }
+      return;
+    }
     const left: any[] = [];
     for (const c of this.componentCollectors) {
       if (c !== collector) { left.push(c); }
@@ -644,6 +661,83 @@ export class Client extends Emitter {
     const got = await collector.next(optional(options, "timeout", 15000));
     this._dropCollector(collector);
     return got;
+  }
+
+  // The same seam for messages: registers, hands back, and takes each message
+  // before any whenMessage handler sees it.
+  messageCollector(options: any = null): any {
+    const collector = new MessageCollector(this, options);
+    this.messageCollectors.push(collector);
+    return collector;
+  }
+
+  // Waits for matching messages: up to `max` of them, or for `time` ms,
+  // whichever comes first. Returns a Collection keyed by message id, empty when
+  // nothing arrived in time.
+  async awaitMessages(options: any = null): any {
+    const collector: any = this.messageCollector(options);
+    const out: any = await collector.collect(options);
+    this._dropCollector(collector);
+    return out;
+  }
+
+  reactionCollector(options: any = null): any {
+    const collector = new ReactionCollector(this, options);
+    this.reactionCollectors.push(collector);
+    return collector;
+  }
+
+  // Waits for reactions: up to `max` of them, or for `time` ms. Keyed
+  // `userId:emoji`, because that is what identifies one reaction.
+  async awaitReactions(options: any = null): any {
+    const collector: any = this.reactionCollector(options);
+    const out: any = await collector.collect(options);
+    this._dropCollector(collector);
+    return out;
+  }
+
+  _offerToMessageCollectors(message: any): void {
+    if (this.messageCollectors.length === 0) { return; }
+    for (const collector of this.messageCollectors) {
+      if (collector.stopped) { continue; }
+      try {
+        if (collector.wants(message)) { collector.push(message); }
+      } catch (e) {
+        this._reportError("collector", e);
+      }
+    }
+  }
+
+  _offerToReactionCollectors(payload: any): void {
+    if (this.reactionCollectors.length === 0) { return; }
+    const messageId: string = optional(payload, "message_id", "");
+    const channelId: string = optional(payload, "channel_id", "");
+    const user: any = optional(payload, "user_id", "");
+    const emoji: any = optional(payload, "emoji", null);
+    const name: string = emoji === null ? "" : optional(emoji, "name", "");
+    const id: string = emoji === null ? "" : optional(emoji, "id", "");
+    // The message cache lives on the channel, not on the client, and a reaction
+    // can arrive for a channel the bot has never read from: then `message` is
+    // undefined and the collector still has the ids to work with.
+    const channel: any = this.channels.get(channelId);
+    let message: any = undefined;
+    if (channel !== undefined && channel.messages !== undefined) {
+      message = channel.messages.get(messageId);
+    }
+    const reaction: any = {
+      messageId: messageId, channelId: channelId, userId: user,
+      emoji: id === "" || id === undefined ? name : name + ":" + id,
+      message: message,
+      raw: payload,
+    };
+    for (const collector of this.reactionCollectors) {
+      if (collector.stopped) { continue; }
+      try {
+        if (collector.wants(reaction)) { collector.push(reaction); }
+      } catch (e) {
+        this._reportError("collector", e);
+      }
+    }
   }
 
   // Feeds an interaction to the waiting collectors. True when one took it.
@@ -825,8 +919,18 @@ export class Client extends Emitter {
 
     if (event === "messageCreate" || event === "messageUpdate") {
       const message = new Message(this, data);
+      if (event === "messageCreate") { this._offerToMessageCollectors(message); }
       this._emitSafe(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
         message);
+      return;
+    }
+
+    // A reaction collector needs the payload before it goes out: the gateway
+    // names the emoji, the user and the message by id, and the collector hands
+    // back the message when the cache still holds it.
+    if (event === "messageReactionAdd") {
+      this._offerToReactionCollectors(data);
+      this._emitSafe(event, data);
       return;
     }
 
