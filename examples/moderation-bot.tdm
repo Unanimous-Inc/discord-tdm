@@ -289,6 +289,29 @@ export fn build(): any {
       }),
   );
 
+  // ---- /premium : what this guild has bought -------------------------------
+  // The gate a paid feature hangs off, in the form a moderator can ask about:
+  // entitlements are the application's, so this asks for this guild's.
+  bot.slash(
+    slash("premium", "Whether this server has an active purchase")
+      .handles((ctx: CommandInteraction) => {
+        const guild: any = ctx.guild;
+        if (guild === undefined) { ctx.whisper("Only in a server"); return; }
+        const owned: any = ctx.client.fetchEntitlements({
+          guildId: guild.id, excludeEnded: true,
+        });
+        if (owned.size === 0) { ctx.reply("This server has no purchases"); return; }
+        const skus: any = ctx.client.fetchSKUs();
+        const lines: string[] = [];
+        for (const entry of owned.values()) {
+          const sku: any = skus.get(entry.skuId);
+          const name: string = sku === undefined ? entry.skuId : sku.name;
+          lines.push((entry.active ? "active  " : "expired ") + name);
+        }
+        ctx.reply(lines.join("\n"));
+      }),
+  );
+
   // ---- /escalate : open a thread with the history in it --------------------
   bot.slash(
     slash("escalate", "Open a thread about a member")
