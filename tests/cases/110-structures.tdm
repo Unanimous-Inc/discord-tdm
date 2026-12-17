@@ -494,6 +494,11 @@ export async fn run(): void {
     }
     check(notAReply.indexOf("not a reply") > 0, "and a message that is not one is refused");
 
+    answered(fake, {});
+    const posted: any = message.crosspost();
+    eq(fake.last.method, "POST", "crosspost is a POST");
+    eq(posted.id, "920000000000000001", "and answers the message, as discord.js does");
+
     // Suppressing embeds is a flag set and cleared, the way discord.js does
     // it. Adding the bit instead turned an already-suppressed message's 4 into
     // 8 - IsCrossposted - and there was no way to stop suppressing at all.
