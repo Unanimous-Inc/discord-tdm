@@ -78,6 +78,12 @@ export async fn run(): void {
     eq(c.last(), 2, "last");
     eq(c.at(0), 10, "at(0)");
     eq(c.at(-1), 2, "at(-1) counts from the end");
+    // Out of range is a value: a Tandem array read past its end is a range
+    // error that ends the program, so these three are the difference between a
+    // caller's empty branch and a dead bot.
+    eq(c.at(5), undefined, "at() past the end is undefined, as in discord.js");
+    eq(c.at(-5), undefined, "at() before the start is undefined");
+    eq(new Collection().at(0), undefined, "at() on an empty collection is undefined");
     eq(c.first(2), [10, 2], "first(2) is an array");
     eq(c.last(2), [10, 2], "last(2) is an array");
     eq(c.last(1), 2, "last(1) is one value, as in discord.js");
