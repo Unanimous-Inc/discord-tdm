@@ -191,7 +191,7 @@ nothing today.
 | G2 | `GuildMember` (+ roles, permissions, kick/ban) | yes | yes | yes | roles, `permissions`/`permissionsIn`, nickname, kick, ban, `timeout`, `rolesAdd`/`rolesRemove`, the edit body |
 | G3 | `Role` | yes | yes | yes | `edit` setters, delete, `hexColor`, mention |
 | G4 | `Guild` (+ channels, roles, bans, edit) | yes | yes | yes | construction, `nameAcronym`, `setName`, `createRole`, channels, bans, audit logs, rules, welcome screen, widget, templates |
-| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | yes | send, fetch, `fetchAllMessages` paging, bulk delete, typing, invites, DM, threads (create, join, archive, members) |
+| G5 | `Channel` / `TextChannel` / `DMChannel` / `ThreadChannel` | yes | yes | yes | send, fetch, `fetchAllMessages` paging, bulk delete (list, one id, count; `filterOld`; returns the deleted ids), typing, invites, DM, threads (create, join, archive, members) |
 | G6 | `ForumChannel` / `CategoryChannel` / `VoiceChannel` / `StageChannel` | yes | yes | yes | each by type, with its own fields |
 | G7 | `Message` / `Attachment` / `MessageReaction` | yes | yes | yes | edit, reply, react, pin, unpin, delete; every attachment field including the legacy `name` key and `spoiler`; an upload goes multipart with the payload in its own part, an empty file list stays JSON |
 | G8 | `Emoji` / `Sticker` | yes | yes | yes | `Emoji` names, tags and both urls; `Sticker` fields, its url, the type a message sticker implies when the payload omits one, and `sticker_ids` on send |
