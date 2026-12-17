@@ -536,6 +536,26 @@ back. A `limit` below 1 is refused rather than answering an empty collection,
 because "no messages" and "a limit nobody meant to pass" look identical
 downstream.
 
+### Bulk deleting
+
+`channel.bulkDelete(messages, filterOld)` takes a list of ids or `Message`s, one
+id, or a count meaning "the newest N", and returns the ids it deleted rather
+than the API's (empty) answer. Discord refuses a bulk delete that contains a
+message older than two weeks, so `filterOld` — default `false`, as in discord.js
+— drops those client-side first, rather than letting the whole request come
+back as a 400 that names none of the offenders. What survives goes out as one
+request when two or more remain, as a plain delete when exactly one does, and
+nowhere at all when the filter leaves none:
+
+```tandem
+channel.bulkDelete(50, true);               // the newest 50 it is allowed to delete
+channel.bulkDelete(recent.values(), true);  // a Collection of messages
+```
+
+More than 100 ids is refused with a message that says so, because the endpoint
+takes at most a hundred and the caller is the only one who can decide how to
+page.
+
 `Webhook#url` is `https://discord.com/api/webhooks/<id>/<token>` and
 `Webhook#toString()` returns it, as discord.js does — which means **the url is
 a live credential**. Do not log a webhook object or an error message that

@@ -10,12 +10,19 @@ import { build, reported } from "../../examples/moderation-bot.tdm";
 import { Guild, GuildMember } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { slash } from "../../src/builders.tdm";
+import { SnowflakeUtil } from "../../src/core.tdm";
 
 const GUILD: string = "900000000000000001";
 const CHANNEL: string = "910000000000000001";
 const MOD: string = "1174109840999087000";
 const MEMBER: string = "1174109840999087001";
 const MOD_ROLE: string = "930000000000000001";
+
+// A message fresh enough to be bulk-deletable: Discord refuses anything past
+// two weeks, so a fixture pinned to 2022 is a fixture the purge has to skip.
+fn freshId(minutesAgo: number = 0): string {
+  return SnowflakeUtil.generate(Date.now() - minutesAgo * 60000);
+}
 
 fn wired(): any {
   const bot: any = build();
@@ -333,10 +340,10 @@ export async fn run(): void {
 
     rest.answer(200, "");
     rest.answer(200, JSON.stringify([
-      { id: "920000000000000101", channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
+      { id: freshId(1), channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
         content: "one", timestamp: "2024-01-01T12:00:00+00:00", type: 0, embeds: [],
         attachments: [], mentions: [], components: [], pinned: false, flags: 0 },
-      { id: "920000000000000102", channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
+      { id: freshId(0), channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
         content: "two", timestamp: "2024-01-01T12:00:01+00:00", type: 0, embeds: [],
         attachments: [], mentions: [], components: [], pinned: false, flags: 0 },
     ]));
@@ -415,7 +422,7 @@ export async fn run(): void {
     const page = (from: number, count: number): string => {
       const out: any[] = [];
       for (let i = 0; i < count; i++) {
-        out.push({ id: "92000000100000" + String(1000 + from + i),
+        out.push({ id: SnowflakeUtil.generate(Date.now() - (from + i) * 1000),
           channel_id: CHANNEL, author: { id: MEMBER, username: "someone" },
           content: "spam", timestamp: "2024-01-01T12:00:00+00:00", type: 0,
           embeds: [], attachments: [], mentions: [], components: [],

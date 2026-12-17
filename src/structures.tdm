@@ -14,6 +14,10 @@ import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.td
 
 export const CDN: string = "https://cdn.discordapp.com";
 
+// Two weeks: Discord refuses to bulk-delete a message older than this, and
+// the reference library filters those out client-side for the same reason.
+const BULK_DELETE_MAX_AGE_MS: number = 1209600000;
+
 export fn cdnAvatar(userId: string, hash: any, size: number = 128): string {
   if (hash === null || hash === undefined || hash === "") {
     const index = Math.floor(Number(userId) / 4194304) % 6;
@@ -706,18 +710,42 @@ export class TextChannel extends Channel {
     return out;
   }
 
-  bulkDelete(messages: any, filterOld: boolean = true): any {
-    const ids: string[] = [];
-    if (typeof messages === "string") {
+  // Three forms, as the reference has them: a list of ids or messages, one id,
+  // or a count meaning "the newest N". Discord refuses a bulk delete containing
+  // anything past two weeks, so `filterOld` drops those here rather than letting
+  // the whole request come back as a 400 that names none of the offenders. The
+  // return value is the ids that were deleted, not the API's answer.
+  bulkDelete(messages: any, filterOld: boolean = false): any {
+    let ids: string[] = [];
+    if (typeof messages === "number") {
+      if (messages <= 0) {
+        throw "bulkDelete: a count must be positive, got " + String(messages);
+      }
+      // Typed, not `any`: a method called through an `any` binding arrives with
+      // the wrong `this` (a compiler bug filed with the language crew), and
+      // `page.values()` through one answers empty.
+      const page: Collection = this.fetchMessages({ limit: messages > 100 ? 100 : messages });
+      for (const m of page.values()) { ids.push(m.id); }
+    } else if (typeof messages === "string") {
       ids.push(messages);
     } else {
       for (const m of messages) {
         ids.push(typeof m === "string" ? m : m.id);
       }
     }
-    if (ids.length === 0) {
-      throw "bulkDelete: nothing to delete";
+
+    if (filterOld) {
+      const fresh: string[] = [];
+      for (const id of ids) {
+        if (Date.now() - SnowflakeUtil.decompose(id).timestamp <
+            BULK_DELETE_MAX_AGE_MS) {
+          fresh.push(id);
+        }
+      }
+      ids = fresh;
     }
+
+    if (ids.length === 0) { return []; }
     // Discord's bulk endpoint takes two to a hundred ids and refuses the rest,
     // so a caller with more has to page. Refusing here names the limit instead
     // of letting a request come back as an unexplained 400.
@@ -725,11 +753,13 @@ export class TextChannel extends Channel {
       throw "bulkDelete: at most 100 messages per call, got " + String(ids.length) +
         "; delete in batches";
     }
-    if (ids.length < 2) {
-      return this.client.rest.delete(Routes.channelMessage(this.id, ids[0]));
+    if (ids.length === 1) {
+      this.client.rest.delete(Routes.channelMessage(this.id, ids[0]));
+      return ids;
     }
-    return this.client.rest.post(Routes.channelMessages(this.id) + "/bulk-delete",
+    this.client.rest.post(Routes.channelMessages(this.id) + "/bulk-delete",
       { body: { messages: ids } });
+    return ids;
   }
 
   pins(): any {

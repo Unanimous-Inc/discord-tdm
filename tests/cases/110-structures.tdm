@@ -14,7 +14,7 @@ import {
   Attachment,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
-import { hasKey } from "../../src/core.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
 import { embed, row, button } from "../../src/builders.tdm";
 
 fn wired(): any {
@@ -610,13 +610,9 @@ export async fn run(): void {
     // here with a message that says what to do, rather than becoming a 400 the
     // caller has to guess at, and neither sends a request.
     fake.reset();
-    let empty: boolean = false;
-    try {
-      channel.bulkDelete([]);
-    } catch (e) {
-      empty = true;
-    }
-    eq(empty, true, "deleting nothing is refused");
+    eq(channel.bulkDelete([]).length, 0,
+      "deleting nothing is an empty result, the way the reference answers it");
+    eq(fake.count, 0, "and it sends no request");
     let tooMany: boolean = false;
     const many: string[] = [];
     for (let i = 0; i < 101; i++) { many.push("9200000000000000" + String(i)); }
@@ -627,6 +623,37 @@ export async fn run(): void {
     }
     eq(tooMany, true, "a hundred and one ids are refused, not truncated");
     eq(fake.count, 0, "and neither attempt reaches Discord");
+
+    // The reference signature has two forms this one did not: a count means
+    // "the newest N", and filterOld actually drops the ids Discord refuses
+    // (anything over two weeks old). Both return the ids they deleted.
+    // `answered()` resets the fake, so the page and the bulk-delete answer are
+    // queued by hand: two requests, in order.
+    fake.reset();
+    fake.answer(200, JSON.stringify(
+      [messageData("920000000000000011"), messageData("920000000000000012")]));
+    fake.answer(200, "{}");
+    const byCount: any = channel.bulkDelete(2);
+    eq(fake.at(0).method, "GET", "a count fetches the newest messages first");
+    check(fake.at(0).url.endsWith("?limit=2"), "asking for that many");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/bulk-delete",
+      "then bulk-deletes them");
+    eq(byCount.length, 2, "bulkDelete returns the ids it deleted");
+    eq(byCount[0], "920000000000000011", "the first one");
+    eq(byCount[1], "920000000000000012", "and the second");
+
+    const fresh: string = SnowflakeUtil.generate(Date.now());
+    fake.reset();
+    channel.bulkDelete(["920000000000000004", fresh], true);
+    eq(fake.count, 1, "filterOld drops the id older than two weeks");
+    eq(fake.last.method, "DELETE", "leaving one message, which is a plain delete");
+    check(fake.last.url.endsWith("/messages/" + fresh), "and it is the fresh one");
+
+    fake.reset();
+    eq(channel.bulkDelete(["920000000000000004"], true).length, 0,
+      "nothing inside two weeks is an empty result");
+    eq(fake.count, 0, "with no request sent");
 
     answered(fake, {});
     channel.typing();
