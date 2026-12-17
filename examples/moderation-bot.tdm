@@ -96,6 +96,10 @@ export fn build(): any {
     .coroutines()
     .whenReady(() => {})
     .whenShardReady((shard: any) => {})
+    // A resume is not a restart: the session and the caches survived, so
+    // nothing is re-registered - the second argument is how many events
+    // Discord replayed to fill the gap, which a deployment logs.
+    .whenShardResume((shard: any, replayed: number) => {})
     .hears("!ping", (message: any) => { message.reply("pong"); });
 
   // Every handler below can throw, and a throw is a failed command rather than a

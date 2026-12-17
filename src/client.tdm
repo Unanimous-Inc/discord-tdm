@@ -230,6 +230,13 @@ export class Client extends Emitter {
     return this;
   }
 
+  // A shard that came back on its session rather than identifying again; the
+  // count is the dispatches Discord replayed to fill the gap.
+  whenShardResume(handler: (shard: Shard, replayed: number) => any): Client {
+    this.on(Events.ShardResume, handler);
+    return this;
+  }
+
   // Which shard owns a guild (snowflake >> 22 % shard count).
   shardOf(guildId: string): number {
     if (this.shards.count < 1) { return 0; }

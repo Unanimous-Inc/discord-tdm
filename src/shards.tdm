@@ -58,6 +58,16 @@ export class Shard {
       this.bot._shardReady(this, data);
       return;
     }
+    // A resumed connection is up without a new READY: the session, the
+    // sequence and the caches all survived, so the shard is ready again and
+    // the bot hears how many dispatches Discord had to replay to catch up.
+    if (event === "RESUMED") {
+      this.ready = true;
+      this.status = "ready";
+      const replayed: number = this.gateway === null ? 0 : this.gateway.replayed;
+      this.bot._emitSafe(Events.ShardResume, this, replayed);
+      return;
+    }
     this.bot._dispatch(event, data);
   }
 

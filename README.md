@@ -242,6 +242,13 @@ bot.shards.stop();                   // all
 shard `i` belongs to bucket `i % max_concurrency`. `bot.shards.identifySpacing`
 changes that interval, which a test or a local gateway wants small.
 `ready` fires once when every shard is ready; `shardReady` fires per shard.
+A shard that comes back on its existing session rather than identifying again
+is `shardResume`, and its second argument is how many dispatches Discord
+replayed to fill the gap:
+
+```tandem
+bot.whenShardResume((shard, replayed) => println("shard", shard.id, "back,", replayed));
+```
 
 ### Inside a handler
 
@@ -730,7 +737,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/core.tdm` | Collection, BitField, Emitter, SnowflakeUtil, errors, formatters, safe object access, timestamp parsing |
 | `src/permissions.tdm` | PermissionsBitField, PermissionOverwrites, channel permission math |
 | `src/rest.tdm` | Routes and the REST client |
-| `src/gateway.tdm` | WebSocket gateway: identify/resume, heartbeat, zombie detection, reconnect, sharding fields |
+| `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
