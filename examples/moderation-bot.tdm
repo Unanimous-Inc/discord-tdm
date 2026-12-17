@@ -84,6 +84,10 @@ fn pageRow(userId: string, page: number, pages: number): any {
   );
 }
 
+// What the bot's own error handler has reported: a real deployment would log it,
+// count it or page somebody, and the test reads it here.
+export const reported: string[] = [];
+
 // Builds the bot without connecting, so a test can replace its transports.
 export fn build(): any {
   const bot: any = new Discord.Bot()
@@ -93,6 +97,16 @@ export fn build(): any {
     .whenReady(() => {})
     .whenShardReady((shard: any) => {})
     .hears("!ping", (message: any) => { message.reply("pong"); });
+
+  // Every handler below can throw, and a throw is a failed command rather than a
+  // dead bot - but only if somebody is listening. Without this the library still
+  // keeps the bot reading, and the author never learns why a command stopped
+  // answering.
+  bot.on("error", (error: any, phase: string) => {
+    reported.push(phase + ": " + String(error));
+    process.stderr.write("moderation-bot: a " + phase + " handler threw: " +
+      String(error) + "\n");
+  });
 
   const book: WarningBook = new WarningBook();
 

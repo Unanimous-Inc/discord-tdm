@@ -1,0 +1,77 @@
+name: CI
+
+# The offline suite, on a self-hosted runner. The suite never touches Discord:
+# it drives the library through fake transports, so this job needs no token, no
+# service container and no network beyond checking out the two repositories.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  suite:
+    # One core, 3 GB. Nothing here runs in parallel beyond the suite's own
+    # TANDEM_TEST_JOBS=2, which is what the runner can serve.
+    runs-on: [self-hosted, discord-tdm]
+    timeout-minutes: 25
+
+    steps:
+      # Pinned, not @v4: this runner runs dext's workflows green on v6.1.0, and
+      # @v4 is the version that failed twice here - once racing
+      # `refs/pull/N/merge` and once initialising a sha256 repository against a
+      # sha1 server. Default behaviour checks out the merge ref, which is what
+      # the other repo does too.
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
+
+      - name: Check out the Tandem compiler beside it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
+        with:
+          repository: Unanimous-Inc/tandem
+          path: tandem
+          token: ${{ github.token }}
+
+      # The suite needs the tools the compiler builds with. Runners get
+      # replaced, so this fails with the missing name rather than a link error
+      # twenty steps later.
+      - name: Check the toolchain
+        run: |
+          missing=""
+          for tool in make cc clang lld ld.lld; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "ci: the runner image is missing:$missing" >&2
+            exit 1
+          fi
+          cc --version | head -1
+          clang --version | head -1
+
+      - name: Build the compiler
+        run: make -C tandem -j2
+
+      # TANDEM is exported rather than left to run.sh's `../tandem` default: the
+      # compiler is a subdirectory here, not a sibling checkout.
+      - name: Run the offline suite
+        env:
+          TANDEM: ${{ github.workspace }}/tandem/bin/tandem
+          TANDEM_TEST_JOBS: "2"
+          # One process per case file, each under the suite's own 180 s bound,
+          # so a case that takes the process down (a Tandem runtime type error
+          # is not catchable) fails one file instead of hiding the rest.
+        run: ./tests/run.sh

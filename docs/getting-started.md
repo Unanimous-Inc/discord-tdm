@@ -70,6 +70,13 @@ bot.slash(
     .handles((ctx: any) => ctx.reply("pong")),
 );
 
+// A handler that throws is a failed command, not a dead bot - but only if
+// somebody is listening. Without this line the library keeps the bot reading
+// and you never learn why a command stopped answering.
+bot.on("error", (error: any, phase: string) => {
+  console.error("a " + phase + " handler threw: " + String(error));
+});
+
 await bot.hook();            // reads DISCORD_TOKEN
 ```
 
@@ -162,6 +169,12 @@ same way — channel overwrites beat role permissions.
 **Nothing happens on `!ping`.** The message reached the bot but no handler ran:
 check `GuildMessages` is in `.intends(...)`, and that the prefix in `hears("!ping")`
 is what you typed.
+
+**Nothing happens, and the bot looks fine.** Check you attached an `error`
+listener: the library catches a throwing handler so the bot keeps reading, and
+without a listener the only evidence is a line on stderr — `discord.tdm: a
+command handler threw: …`. `phase` says where it came from (`command`,
+`component`, `modal`, `messageCreate`).
 
 **A command fails with `RateLimitError`.** Discord is limiting the bot: the error
 carries `retryAfter` in milliseconds. Nothing is retried for you, because a

@@ -6,9 +6,10 @@
 
 import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
-import { build } from "../../examples/moderation-bot.tdm";
+import { build, reported } from "../../examples/moderation-bot.tdm";
 import { Guild, GuildMember } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { slash } from "../../src/builders.tdm";
 
 const GUILD: string = "900000000000000001";
 const CHANNEL: string = "910000000000000001";
@@ -538,6 +539,34 @@ export async fn run(): void {
     await delay(40);
     eq(rest.count, 2, "a limit under a page is one read and one answer");
     check(rest.at(0).url.indexOf("limit=2") > 0, "read with that limit");
+  });
+
+  // The example listens for its own failures. A handler that throws is a failed
+  // command, and the bot says which one rather than going quiet.
+  await area("errors", async () => {
+    const wire: any = wired();
+    const bot = wire.bot;
+    const rest = wire.rest;
+
+    const before: number = reported.length;
+    bot.slash(slash("debug-throw", "Throws on purpose").handles((ctx: any) => {
+      throw "deliberate";
+    }));
+    command(bot, "97", "debug-throw", []);
+    await delay(20);
+    eq(reported.length, before + 1, "the bot reports the handler that threw" +
+      (reported.length === before + 1 ? "" : ": " + String(reported.length - before)));
+    eq(reported[reported.length - 1], "command: deliberate",
+      "with the phase and what was thrown");
+
+    // And it is still answering afterwards: a failed command is not a dead bot.
+    rest.reset();
+    rest.answer(200, fullMessage("920000000000000130"));
+    command(bot, "98", "ping", []);
+    await delay(20);
+    eq(rest.count, 0, "no request is sent for the answered !ping");
+    eq(bot.commands.find("debug-throw").name, "debug-throw",
+      "the registry is intact after the throw");
   });
 
   await area("automod", async () => {
