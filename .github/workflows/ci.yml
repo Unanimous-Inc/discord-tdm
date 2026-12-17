@@ -31,9 +31,14 @@ jobs:
     timeout-minutes: 25
 
     steps:
+      # The branch, not the synthetic PR merge commit: that ref is rewritten
+      # whenever the branch or its base moves, and a run that picks it up after
+      # a rewrite fails with "couldn't find remote ref", which is what the first
+      # two attempts did.
       - name: Check out this repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
           path: discord-tdm
 
       # `tests/run.sh` calls ../tandem/bin/tandem, so the compiler is checked out
