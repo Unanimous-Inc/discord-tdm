@@ -41,6 +41,10 @@ export async fn run(): void {
     eq(admin.has(PermissionFlagsBits.BanMembers), true, "administrator implies a permission");
     eq(admin.has(PermissionFlagsBits.BanMembers, false), false,
       "administrator implies nothing with checkAdmin false");
+    eq(admin.any(PermissionFlagsBits.BanMembers), true,
+      "any() is true for an administrator, as has() is");
+    eq(admin.any(PermissionFlagsBits.BanMembers, false), false,
+      "and asks the raw bits with checkAdmin false");
   });
 
   // The two-operand helpers rewrite each nibble through a table, so the guard is

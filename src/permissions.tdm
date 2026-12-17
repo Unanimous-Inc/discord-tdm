@@ -67,6 +67,16 @@ export class PermissionsBitField extends BitField {
   // what an administrator lacks reports work that is not there. Both are what
   // discord.js answers; the numbers this used to return could not be compared
   // with toArray's output.
+  // The same Administrator rule has() applies: an administrator passes any
+  // permission check, so a bot that gates a command on `any(ManageMessages)`
+  // does not refuse it to the people who can do anything.
+  any(permission: any, checkAdmin: boolean = true): boolean {
+    if (checkAdmin && bitHas(this.bitfield, PermissionFlagsBits.Administrator)) {
+      return true;
+    }
+    return super.any(PermissionsBitField.resolve(permission));
+  }
+
   missing(bits: any, checkAdmin: boolean = true): string[] {
     const wanted = PermissionsBitField.resolve(bits);
     if (checkAdmin && bitHas(this.bitfield, PermissionFlagsBits.Administrator)) {
