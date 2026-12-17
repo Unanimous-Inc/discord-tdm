@@ -134,6 +134,20 @@ export async fn run(): void {
     c.clear();
     eq(c.size, 0, "clear empties");
     check(c.random() === undefined, "random of an empty collection is undefined");
+    // The set-shaped helpers: do all of these exist, does any, and get-or-create.
+    c.set("only", 1);
+    eq(c.hasAll("only"), true, "hasAll is true for the one key it was given");
+    eq(c.hasAll("only", "missing"), false, "and false when one is absent");
+    eq(c.hasAny("missing", "only"), true, "hasAny is true when one exists");
+    eq(c.hasAny("missing", "also-missing"), false, "and false when none does");
+    eq(c.ensure("only", () => 99), 1, "ensure answers what is there");
+    let built: number = 0;
+    eq(c.ensure("fresh", (key: string) => { built++; return key + "!"; }), "fresh!",
+      "and the generator's value when there was nothing");
+    eq(built, 1, "the generator runs once");
+    eq(c.get("fresh"), "fresh!", "and the value is stored");
+    eq(c.ensure("fresh", () => "other"), "fresh!", "a second ensure does not rebuild it");
+    c.clear();
     // An amount draws that many distinct entries, and asking for more than
     // there are answers everything rather than looping or repeating.
     eq(three.random(2).length, 2, "random(2) answers two values");

@@ -301,6 +301,31 @@ export class Collection {
 
   has(key: string): boolean { return this.seen[key] === true; }
 
+  // The three set-shaped helpers discord.js has beside has(): "do all of these
+  // exist", "does any", and the get-or-create a cache wants to avoid a second
+  // lookup. `ensure` takes a generator, so a default that is expensive to build
+  // is only built when it is needed.
+  hasAll(...keys: string[]): boolean {
+    for (const key of keys) {
+      if (this.seen[key] !== true) { return false; }
+    }
+    return true;
+  }
+
+  hasAny(...keys: string[]): boolean {
+    for (const key of keys) {
+      if (this.seen[key] === true) { return true; }
+    }
+    return false;
+  }
+
+  ensure(key: string, defaultValueGenerator: fn): any {
+    if (this.seen[key] === true) { return this.items[key]; }
+    const value: any = defaultValueGenerator(key, this);
+    this.set(key, value);
+    return value;
+  }
+
   // O(1): the slot is recorded on insert, so a delete marks it dead instead of
   // rebuilding the order array (which cost a 10,000-element scan at 10,000
   // entries: 164 us against 0.43 us for a set).
