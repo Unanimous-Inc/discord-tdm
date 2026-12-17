@@ -243,6 +243,41 @@ export async fn run(): void {
   // may still be resumable and the client should RESUME after one to five
   // seconds, `d: false` means identify again. Reading the flag as "always
   // identify" throws away a session that would have come back.
+  // `op 7` is Discord moving a client off a session that is still healthy. The
+  // protocol says reconnect *now*, so waiting a backoff interval before doing
+  // it serves nothing - and a bot told to reconnect is not a bot in trouble.
+  await area("op7-immediate", async () => {
+    const socket = new FakeSocket([hello(2000), ready("sess-1", 7)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let readies = 0;
+    let closes = 0;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "READY") { return; }
+      readies++;
+      if (readies === 1) {
+        socket.play([hello(2000), JSON.stringify({ op: 7 })]);
+        gateway.socket.send(socket.handle, "{}");
+      }
+    });
+    gateway.on("close", () => {
+      closes++;
+      if (closes === 1) { socket.play([hello(2000), resumed(7)]); }
+    });
+    gateway.on("resumed", () => { gateway.stop(); });
+    setTimeout(() => { gateway.stop(); }, 12000);
+    await gateway.start();
+
+    check(socket.connectTimes.length >= 2, "it reconnects: " +
+      String(socket.connectTimes.length));
+    if (socket.connectTimes.length >= 2) {
+      const gap: number = socket.connectTimes[1] - socket.connectTimes[0];
+      check(gap < 500, "and does it at once, gap " + String(gap) + "ms");
+    }
+    eq(socket.connects[1], "wss://resume.test/?v=10&encoding=json",
+      "resuming the session it was told to keep");
+    eq(socket.count(6), 1, "with one resume frame");
+  });
+
   await area("invalid-session-resumable", async () => {
     const socket = new FakeSocket([hello(2000), ready("sess-1", 7)]);
     const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
