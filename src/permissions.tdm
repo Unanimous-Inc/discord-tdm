@@ -13,14 +13,28 @@ export class PermissionsBitField extends BitField {
     super(PermissionsBitField.resolve(bits));
   }
 
+  // A list, a bitfield, a name or a number, as discord.js takes them, and a
+  // refusal for anything else. The old version answered Number("Nope") - NaN -
+  // for an unknown name, which travelled into every bit comparison after it
+  // and made has() answer false without saying why.
   static resolve(bits: any): number {
     if (bits instanceof BitField) { return bits.bitfield; }
+    if (Array.isArray(bits)) {
+      let out: number = 0;
+      for (const bit of bits) { out = bitOr(out, PermissionsBitField.resolve(bit)); }
+      return out;
+    }
+    if (typeof bits === "number") { return bits; }
     if (typeof bits === "string") {
       const named: any = PermissionFlagsBits;
       if (named[bits] !== undefined) { return named[bits]; }
-      return Number(bits);
+      const number: number = Number(bits);
+      // NaN is the only value not equal to itself; a numeric string is a
+      // bitfield, anything else is a name that does not exist.
+      if (number === number) { return number; }
+      throw "permissions: '" + bits + "' is not a permission name or a bitfield number";
     }
-    return bits;
+    throw "permissions: cannot read " + String(bits) + " as a permission";
   }
 
   static toName(bits: number): string[] {

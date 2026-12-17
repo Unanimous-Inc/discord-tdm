@@ -118,8 +118,16 @@ export async fn run(): void {
     eq(PermissionsBitField.resolve("2048"), 2048, "resolve a decimal string");
     eq(PermissionsBitField.resolve(2048), 2048, "resolve a number");
     eq(PermissionsBitField.resolve(new BitField(2048)), 2048, "resolve a bit field");
-    check(PermissionsBitField.resolve("NotAPermission") !== undefined,
-      "an unknown name does not throw");
+    // A name that does not exist is refused, the way discord.js refuses it:
+    // Number("NotAPermission") is NaN, and NaN in a bit test answers "no
+    // permissions" without ever saying the name was wrong.
+    let unknown: string = "";
+    try {
+      PermissionsBitField.resolve("NotAPermission");
+    } catch (e) {
+      unknown = String(e);
+    }
+    check(unknown.indexOf("NotAPermission") > 0, "an unknown name is refused: " + unknown);
 
     const fromName = new PermissionsBitField("SendMessages");
     eq(fromName.bitfield, 2048, "the constructor accepts a permission name");
@@ -145,6 +153,22 @@ export async fn run(): void {
       "the highest permission bits have names too");
     eq(PermissionsBitField.toName(PermissionFlagsBits.UseExternalApps),
       ["UseExternalApps"], "the very highest bit has a name");
+  });
+
+  await area("resolve-lists", () => {
+    // A list of names, the way discord.js takes a permission set. The refusal
+    // for a name that is not one lives in the area above, next to the assertion
+    // that used to promise it never threw.
+    eq(PermissionsBitField.resolve(["SendMessages", "ViewChannel"]),
+      PermissionFlagsBits.SendMessages + PermissionFlagsBits.ViewChannel,
+      "a list of names resolves to their bits");
+    eq(PermissionsBitField.resolve("BanMembers"), PermissionFlagsBits.BanMembers,
+      "a name resolves");
+    eq(PermissionsBitField.resolve(String(PermissionFlagsBits.KickMembers)),
+      PermissionFlagsBits.KickMembers, "and so does a bitfield written as a string");
+    eq(new PermissionsBitField(["SendMessages", "ViewChannel"]).has(
+      PermissionFlagsBits.ViewChannel), true,
+      "and the constructor takes the list too");
   });
 
   await area("missing", () => {
