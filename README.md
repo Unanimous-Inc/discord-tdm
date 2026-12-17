@@ -631,6 +631,48 @@ set, and patches the answer back onto the object you already hold - the same
 shape as `Role.edit` and `Channel.edit`. An entry in `welcomeChannels` may set
 only some of `{ channelId, description, emojiId, emojiName }`.
 
+### Selling something
+
+Monetization is two questions: what the application sells, and who owns one.
+
+```tandem
+for (const sku of bot.fetchSKUs().values()) {
+  sku.name; sku.slug;
+  sku.type;        // 4 durable (a subscription), 5 consumable (a one-off)
+}
+
+// A guild's purchases, with the expired ones left out.
+const owned = bot.fetchEntitlements({ guildId: guild.id, excludeEnded: true });
+for (const entry of owned.values()) {
+  entry.skuId; entry.ownerType;    // "guild" or "user"
+  entry.active;                    // false when deleted, or past endsAt
+  if (entry.skuId === pro.id && entry.active) { paidFeature(guild); }
+}
+
+// A consumable is spent once: Discord answers consumed: true.
+const held = bot.fetchEntitlements({ userId: person.id, skuIds: [coinsSku.id] });
+if (held.size > 0) {
+  const coins = held.at(0);
+  coins.consume();
+  coins.consumed;    // true
+}
+```
+
+`fetchEntitlements` takes `{ skuIds, userId, guildId, before, after, limit,
+excludeEnded }` and answers a `Collection` keyed by entitlement id. `skuIds` is
+sent as the repeated parameter the API expects, not a joined list. A bot asks by
+guild or by user, never both.
+
+Test entitlements are the only ones a bot creates, and the way to exercise a
+paid path without paying:
+
+```tandem
+const test = bot.createTestEntitlement({
+  skuId: pro.id, ownerId: guild.id, ownerType: "guild" });
+test.delete();     // only test entitlements can be deleted
+```
+ 30827f3 (Document selling something)
+
 ### Answering, and waiting on the answer
 
 `reply` answers with the message Discord created, so a view that needs another
