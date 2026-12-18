@@ -365,6 +365,20 @@ export async fn run(): void {
     answered(fake, { id: "900000000000000009", name: "Named", system_channel_id: null });
     named.setSystemChannel(null);
     eq(fake.body(), { system_channel_id: null }, "null clears it");
+    // The AFK channel a settings screen offers: discord.js's setAFKChannel is
+    // edit() with the id and the reason, and no such name existed here.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      afk_channel_id: "910000000000000009" });
+    named.setAFKChannel("910000000000000009", "quiet room");
+    eq(fake.last.method, "PATCH", "setAFKChannel is a PATCH");
+    eq(fake.body(), { afk_channel_id: "910000000000000009" },
+      "the channel id reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "quiet%20room",
+      "and the reason travels as the header");
+    answered(fake, { id: "900000000000000009", name: "Named", afk_channel_id: null });
+    named.setAFKChannel(null);
+    eq(fake.body(), { afk_channel_id: null }, "null clears it");
+
   });
 
   await area("member", () => {

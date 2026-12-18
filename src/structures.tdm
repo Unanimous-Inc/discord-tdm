@@ -1571,6 +1571,12 @@ export class Guild {
     return this.edit({ systemChannel: channel }, reason);
   }
 
+  // Where members sit when they join with no channel of their own, and the
+  // audit-log reason with it, as discord.js's setter does.
+  setAFKChannel(channel: any, reason: string = ""): Guild {
+    return this.edit({ afkChannel: channel }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
