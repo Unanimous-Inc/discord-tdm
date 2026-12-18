@@ -90,6 +90,7 @@ export const Routes = {
     "/guilds/" + id + "/auto-moderation/rules/" + ruleId,
   guildAuditLogs: (id: string): string => "/guilds/" + id + "/audit-logs",
   guildWidget: (id: string): string => "/guilds/" + id + "/widget",
+  guildWidgetImage: (id: string): string => "/guilds/" + id + "/widget.png",
   guildWidgetJSON: (id: string): string => "/guilds/" + id + "/widget.json",
   guildVanityURL: (id: string): string => "/guilds/" + id + "/vanity-url",
   guildWelcomeScreen: (id: string): string =>

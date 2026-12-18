@@ -322,6 +322,14 @@ export async fn run(): void {
     blank.features = ["VIP_REGIONS"];
     eq(blank.maximumBitrate, 384000, "VIP_REGIONS lifts any tier to 384k");
     eq(named.maximumStageBitrate, 64000, "a stage channel is capped at 64k");
+
+    // The widget image URL, byte for byte what discord.js builds: the API base
+    // without a version segment, and the style as its only query.
+    eq(blank.widgetImageURL(), "https://discord.com/api/guilds/900000000000000011/widget.png",
+      "no style is no query");
+    eq(blank.widgetImageURL("shield"),
+      "https://discord.com/api/guilds/900000000000000011/widget.png?style=shield",
+      "a style is the query");
   });
 
   await area("member", () => {
