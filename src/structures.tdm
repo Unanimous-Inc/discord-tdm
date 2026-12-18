@@ -1403,6 +1403,17 @@ export class Guild {
     return cdnIcon("splashes", this.id, this.splash, size);
   }
 
+  // The bitrate ceiling a channel in this guild may ask for: the tier, and
+  // VIP_REGIONS lifts it to the top tier's number whatever the boost level.
+  get maximumBitrate(): number {
+    if (this.features.indexOf("VIP_REGIONS") >= 0) { return 384000; }
+    if (this.premiumTier === 1) { return 128000; }
+    if (this.premiumTier === 2) { return 256000; }
+    if (this.premiumTier === 3) { return 384000; }
+    return 96000;
+  }
+  get maximumStageBitrate(): number { return 64000; }
+
   // The channels the guild names by id, resolved the way discord.js resolves
   // them: the cached channel, or null when this client does not hold it. An
   // empty id is null rather than a lookup of "".
