@@ -436,6 +436,21 @@ export class Collection {
     return out;
   }
 
+  // Split into [what passed, what did not], as @discordjs/collection's
+  // partition does: the two halves keep their keys and their order, so a
+  // caller can act on one and log the other without a second walk.
+  partition(cb: (value: any, key: string) => boolean): Collection[] {
+    const yes = new Collection();
+    const no = new Collection();
+    for (let i = 0; i < this.order.length; i++) {
+      if (this.alive[i] === true) {
+        const k: string = this.order[i];
+        if (cb(this.items[k], k)) { yes.set(k, this.items[k]); } else { no.set(k, this.items[k]); }
+      }
+    }
+    return [yes, no];
+  }
+
   find(cb: (value: any, key: string) => boolean): any {
     for (let i = 0; i < this.order.length; i++) {
       if (this.alive[i] === true) {

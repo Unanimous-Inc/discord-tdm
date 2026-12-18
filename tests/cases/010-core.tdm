@@ -157,6 +157,22 @@ export async fn run(): void {
     eq(c.get("fresh"), "fresh!", "and the value is stored");
     eq(c.ensure("fresh", () => "other"), "fresh!", "a second ensure does not rebuild it");
     c.clear();
+
+    // partition answers [what passed, what did not], each half keeping its keys
+    // and their order, as @discordjs/collection's does: the shape a handler
+    // uses to act on some entries and log the rest in one walk.
+    const split: any = new Collection();
+    split.set("a", 1);
+    split.set("b", 2);
+    split.set("c", 3);
+    const parts: any = split.partition((value: any) => value % 2 === 1);
+    eq(parts.length, 2, "partition answers two collections");
+    eq(parts[0].size, 2, "the ones that passed");
+    eq(parts[1].size, 1, "and the ones that did not");
+    eq(parts[1].get("b"), 2, "the failing half keeps its key and value");
+    eq(parts[0].keys(), ["a", "c"], "and the passing half keeps its order");
+    eq(split.size, 3, "the collection itself is untouched");
+    c.clear();
     // An amount draws that many distinct entries, and asking for more than
     // there are answers everything rather than looping or repeating.
     eq(three.random(2).length, 2, "random(2) answers two values");
