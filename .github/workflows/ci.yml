@@ -4,10 +4,12 @@ name: CI
 # it drives the library through fake transports, so this job needs no token, no
 # service container and no network beyond checking out the two repositories.
 #
-# The suite is three shards rather than one job. As one job its wall clock was
-# its own 31 minutes and that was the largest unit of CI in the organisation; a
-# shard is a third of the case files, so the gate's critical path is the
-# slowest third. The `suite` job at the bottom keeps the old name the required
+# The suite is two shards rather than one job. As one job its wall clock was its
+# own 31 minutes and that was the largest unit of CI in the organisation; a
+# shard is half the case files. Two is the parallelism this pool can actually
+# use - one container of one CPU is online today, a second instance is
+# registered but down - so the split does not spend preambles on shards that
+# can only queue. The `suite` job at the bottom keeps the old name the required
 # check reads.
 
 on:
@@ -31,11 +33,11 @@ concurrency:
 
 jobs:
   shard:
-    name: suite (${{ matrix.shard }}/3)
+    name: suite (${{ matrix.shard }}/2)
     # One core, 3 GB. Nothing here runs in parallel beyond the suite's own
     # TANDEM_TEST_JOBS=2, which is what the runner can serve.
     runs-on: [self-hosted, discord-tdm]
-    # 25, not 45: a shard is a third of the case files behind a cached Tandem
+    # 25, not 45: a shard is half of the case files behind a cached Tandem
     # build, and the 45 was for the unsharded job on a loaded box.
     timeout-minutes: 25
     strategy:
@@ -43,7 +45,7 @@ jobs:
       # the failing case name, and that log is the point of numbering them.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
 
     steps:
       # Pinned, not @v4: this runner runs dext's workflows green on v6.1.0, and
@@ -107,7 +109,7 @@ jobs:
       # An exact hit means these objects were built from precisely this Tandem
       # commit. Left alone, make compares them - carrying the time the cache was
       # saved - against a checkout whose every source is newer, and recompiles
-      # all ten units anyway, which would make the cache buy nothing and three
+      # all ten units anyway, which would make the cache buy nothing and two
       # shards on one runner worse than the one job they replaced. A partial
       # hit from `restore-keys` is deliberately not touched: there make's own
       # timestamp check is the correct answer, because the objects belong to a
@@ -148,15 +150,15 @@ jobs:
           mapfile -t all < <(printf '%s\n' tests/cases/*.tdm)
           mine=()
           for i in "${!all[@]}"; do
-            if (( i % 3 == SHARD - 1 )); then
+            if (( i % 2 == SHARD - 1 )); then
               mine+=("${all[$i]}")
             fi
           done
           if [ "${#mine[@]}" -eq 0 ]; then
-            echo "shard $SHARD/3 selected no case file out of ${#all[@]} matched" >&2
+            echo "shard $SHARD/2 selected no case file out of ${#all[@]} matched" >&2
             exit 1
           fi
-          printf 'shard %s/3: %d of %d case files\n' "$SHARD" "${#mine[@]}" "${#all[@]}"
+          printf 'shard %s/2: %d of %d case files\n' "$SHARD" "${#mine[@]}" "${#all[@]}"
           ./tests/run.sh "${mine[@]}"
 
   # The name the required check and everyone's muscle memory read. A `needs:`
