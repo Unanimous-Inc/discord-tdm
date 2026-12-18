@@ -1,8 +1,14 @@
 name: CI
 
-# The offline suite, on a self-hosted runner. The suite never touches Discord:
+# The offline suite, on GitHub's hosted runners. The suite never touches Discord:
 # it drives the library through fake transports, so this job needs no token, no
 # service container and no network beyond checking out the two repositories.
+#
+# Hosted, not self-hosted, since the repository is public: Actions on public
+# repositories are free and unmetered, where the crew's single 1-CPU container
+# serialised every PR behind a 35-minute suite. The only thing the container
+# gave us that this image does not is the toolchain, and that is checked below
+# by name so a missing binary fails here rather than twenty steps later.
 
 on:
   push:
@@ -25,24 +31,25 @@ concurrency:
 
 jobs:
   suite:
-    # One core, 3 GB. Nothing here runs in parallel beyond the suite's own
-    # TANDEM_TEST_JOBS=2, which is what the runner can serve.
-    runs-on: [self-hosted, discord-tdm]
+    # A standard four-core hosted runner. Nothing here runs in parallel beyond
+    # the suite's own TANDEM_TEST_JOBS=2, which is what the case files can use;
+    # tests/run.sh still runs one case file at a time, deliberately, so a case
+    # that takes the process down fails one file instead of hiding the rest.
+    runs-on: ubuntu-latest
     # 45, not 25: the job builds the Tandem compiler beside this checkout before
-    # the suite runs, so the wall clock is build plus ~90 s of cases. Three
-    # completed runs took 20-22 minutes and two were cancelled at 25m28s and
-    # 25m21s on 17 Dec - straight through a 25-minute limit on a loaded box. A
-    # limit a working run has already reached is not a timeout, it is a coin
-    # toss; 45 leaves the headroom a shared machine needs and still bounds a
-    # hung job.
+    # the suite runs, so the wall clock is build plus ~90 s of cases. On the
+    # crew's self-hosted container those took 25-37 minutes and two runs were
+    # cancelled straight through a 25-minute limit; the number stays at 45 until
+    # a hosted run shows what the real ceiling is, and it still bounds a job
+    # that hangs.
     timeout-minutes: 45
 
     steps:
-      # Pinned, not @v4: this runner runs dext's workflows green on v6.1.0, and
-      # @v4 is the version that failed twice here - once racing
-      # `refs/pull/N/merge` and once initialising a sha256 repository against a
-      # sha1 server. Default behaviour checks out the merge ref, which is what
-      # the other repo does too.
+      # Pinned, not @v4: v6.1.0 runs green in this organisation's other workflows
+      # and @v4 had failed here twice - once racing `refs/pull/N/merge` and once
+      # initialising a sha256 repository against a sha1 server. Default
+      # behaviour checks out the merge ref, which is what the hosted runners
+      # expect too.
       - name: Check out this repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
 
@@ -53,9 +60,9 @@ jobs:
           path: tandem
           token: ${{ github.token }}
 
-      # The suite needs the tools the compiler builds with. Runners get
-      # replaced, so this fails with the missing name rather than a link error
-      # twenty steps later.
+      # The suite needs the tools the compiler builds with. The hosted image
+      # ships clang and lld, but naming them here means an image change fails
+      # with the missing binary instead of a link error twenty steps later.
       - name: Check the toolchain
         run: |
           missing=""
