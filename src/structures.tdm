@@ -167,6 +167,22 @@ export class User {
     return this.avatarURL(options);
   }
 
+  // discord.js answers null when a user carries no accent colour and
+  // "#rrggbb" when it does. `accentColor` is 0 here for "absent", so the
+  // payload decides rather than the field.
+  get hexAccentColor(): string | null {
+    const accent: any = optional(this.raw, "accent_color", null);
+    if (accent === null) { return null; }
+    const digits: string = "0123456789abcdef";
+    let value: number = Number(accent);
+    let hex: string = "";
+    for (let i = 0; i < 6; i++) {
+      hex = digits.charAt(value % 16) + hex;
+      value = Math.floor(value / 16);
+    }
+    return "#" + hex;
+  }
+
   // bot.user.info.username reads a little more naturally.
   get info(): any {
     return {
