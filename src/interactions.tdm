@@ -183,12 +183,12 @@ export class Interaction {
 
   editReply(options: any): any {
     return this._asMessage(this.client.editInteractionResponse(this.applicationId,
-      this.token, interactionPayload(options)));
+      this.token, interactionPayload(options), messageFiles(options)));
   }
 
   followUp(options: any): any {
     return this._asMessage(this.client.createFollowup(this.applicationId, this.token,
-      interactionPayload(options)));
+      interactionPayload(options), messageFiles(options)));
   }
 
   deleteReply(): any {
