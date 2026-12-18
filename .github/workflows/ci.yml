@@ -67,7 +67,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq lld
-          lld --version
+          # `lld` is only a generic driver and exits 1 when asked its version;
+          # the linker the build actually invokes is ld.lld.
+          ld.lld --version
 
       # The suite needs the tools the compiler builds with, and names them so a
       # missing binary fails here rather than as a link error twenty steps later.
