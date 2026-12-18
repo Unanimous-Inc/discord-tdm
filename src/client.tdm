@@ -584,10 +584,11 @@ export class Client extends Emitter {
   }
 
   editInteractionResponse(applicationId: string, token: string, data: any,
-                          files: any = undefined): any {
+                          files: any = undefined,
+                          message: string = "@original"): any {
     const options: any = { auth: false, body: data };
     if (files !== undefined) { options.files = files; }
-    return this.rest.patch(Routes.webhookOriginal(applicationId, token), options);
+    return this.rest.patch(Routes.webhookMessage(applicationId, token, message), options);
   }
 
   createFollowup(applicationId: string, token: string, data: any,
