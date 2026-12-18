@@ -278,6 +278,22 @@ export async fn run(): void {
     eq(named.publicUpdatesChannel, null, "an uncached public updates channel is null");
     eq(named.systemChannel, null, "an uncached system channel is null");
     eq(named.widgetChannel, null, "an uncached widget channel is null");
+
+    // safety_alerts_channel_id was read by edit() and by nothing else, so the
+    // guild could send one and never read it back.
+    const alerts = new Guild(wire.client, {
+      id: "900000000000000010", name: "Alerts", icon: null, owner_id: "1",
+      member_count: 0, roles: [], safety_alerts_channel_id: "910000000000000014",
+    });
+    wire.client.guilds.set(alerts.id, alerts);
+    eq(alerts.safetyAlertsChannelId, "910000000000000014", "the id is read");
+    eq(alerts.safetyAlertsChannel, null, "and an uncached one is null");
+    const alertsChannel: any = wire.client._addChannel({
+      id: "910000000000000014", type: 0, name: "alerts", guild_id: alerts.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    eq(alerts.safetyAlertsChannel.id, alertsChannel.id, "the channel resolves");
   });
 
   await area("member", () => {
