@@ -1401,6 +1401,20 @@ export class Guild {
     return cdnIcon("splashes", this.id, this.splash, size);
   }
 
+  // The channels the guild names by id, resolved the way discord.js resolves
+  // them: the cached channel, or null when this client does not hold it. An
+  // empty id is null rather than a lookup of "".
+  _namedChannel(id: string): any {
+    if (id === "") { return null; }
+    const channel: any = this.client.channels.get(id);
+    return channel === undefined ? null : channel;
+  }
+  get afkChannel(): any { return this._namedChannel(this.afkChannelId); }
+  get rulesChannel(): any { return this._namedChannel(this.rulesChannelId); }
+  get publicUpdatesChannel(): any { return this._namedChannel(this.publicUpdatesChannelId); }
+  get systemChannel(): any { return this._namedChannel(this.systemChannelId); }
+  get widgetChannel(): any { return this._namedChannel(this.widgetChannelId); }
+
   fetch(): Guild {
     const data = this.client.rest.get(Routes.guild(this.id));
     this.raw = data;
