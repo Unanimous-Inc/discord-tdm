@@ -1564,6 +1564,13 @@ export class Guild {
   }
 
 
+  // Where Discord posts the guild's system messages (joins, boosts, pinned
+  // notices); passing nothing clears it. discord.js's setter is edit() with
+  // systemChannel and the reason, so both travel.
+  setSystemChannel(channel: any, reason: string = ""): Guild {
+    return this.edit({ systemChannel: channel }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

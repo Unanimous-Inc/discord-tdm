@@ -348,6 +348,23 @@ export async fn run(): void {
     eq(blank.discoverySplashURL(),
       "https://cdn.discordapp.com/discover-splashes/900000000000000011/ds.png?size=128",
       "and the hash builds its URL");
+
+    // A guild that points its system messages at a channel, or clears them:
+    // discord.js's setSystemChannel is edit() with the id and the reason, and
+    // neither name existed here, so every caller wrote the payload itself.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      system_channel_id: "910000000000000012" });
+    named.setSystemChannel("910000000000000012", "notices here");
+    eq(fake.last.method, "PATCH", "setSystemChannel is a PATCH");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000009",
+      "on the guild route");
+    eq(fake.body(), { system_channel_id: "910000000000000012" },
+      "the channel id reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "notices%20here",
+      "and the reason travels as the audit-log header");
+    answered(fake, { id: "900000000000000009", name: "Named", system_channel_id: null });
+    named.setSystemChannel(null);
+    eq(fake.body(), { system_channel_id: null }, "null clears it");
   });
 
   await area("member", () => {
