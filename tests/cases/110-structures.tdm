@@ -552,6 +552,17 @@ export async fn run(): void {
     eq(fake.body(), { content: "edited" }, "edit sends the content");
     eq(edited.content, "edited", "edit returns the new message");
 
+    // Stripping the attachments a message carries, as discord.js does it:
+    // an edit whose only field is an empty attachment list.
+    answered(fake, messageData("920000000000000001", { attachments: [] }));
+    const stripped: any = message.removeAttachments();
+    eq(fake.last.method, "PATCH", "removeAttachments is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000001",
+      "on the message route");
+    eq(fake.body(), { attachments: [] }, "and sends an empty attachment list");
+    eq(stripped.attachments.length, 0, "the answer is the message without them");
+
     answered(fake, messageData("920000000000000002"));
     const reply: any = message.reply("hi");
     eq(fake.body().content, "hi", "reply sends the content");

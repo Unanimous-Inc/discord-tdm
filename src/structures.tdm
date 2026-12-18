@@ -1302,6 +1302,12 @@ export class Message {
     return new Message(this.client, data);
   }
 
+  // discord.js's removeAttachments is edit({ attachments: [] }): the API drops
+  // every attachment the message carries when the list is empty.
+  removeAttachments(): any {
+    return this.edit({ attachments: [] });
+  }
+
   // Answers the message, as discord.js does, so a caller chains from it rather
   // than from an answer with no body.
   crosspost(): Message {
