@@ -89,6 +89,15 @@ export async fn run(): void {
     eq(user.equals(new User(wire.client, userData({ id: "5" }))), false,
       "equals is false for another id");
 
+    // The accent colour as discord.js writes it: null when the user has none,
+    // "#rrggbb" when it does. accentColor is 0 for absent here, so a getter
+    // built on it would answer "#000000" for every user without one.
+    eq(user.hexAccentColor, null, "no accent colour is null");
+    eq(new User(wire.client, userData({ accent_color: 255 })).hexAccentColor,
+      "#0000ff", "255 is #0000ff");
+    eq(new User(wire.client, userData({ accent_color: 16711680 })).hexAccentColor,
+      "#ff0000", "a full six digits keep their length");
+
     // fetch keeps the same object identity, as discord.js does.
     answered(fake, userData({ username: "renamed" }));
     const fetched: any = user.fetch();
