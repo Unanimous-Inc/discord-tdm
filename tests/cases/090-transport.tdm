@@ -468,6 +468,27 @@ export async fn run(): void {
     });
     eq(fake.body().data.content, "hi abc", "a modal handler reads its field");
 
+    // A component update carries its files too: discord.js resolves the
+    // payload's files for update() exactly as it does for reply().
+    client.whenButton("attach", (ctx: any) => {
+      ctx.update({ content: "new", files: [{ name: "d.txt", data: "bytes" }] });
+    });
+    fake.reset();
+    fake.answer(200, "{}");
+    client._dispatch("INTERACTION_CREATE", {
+      id: "1", application_id: "2", token: "t", type: 3,
+      channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { custom_id: "attach", component_type: 2 },
+    });
+    check(fake.last.body.indexOf("payload_json") > 0 &&
+      fake.last.body.indexOf("\"type\":7") > 0,
+      "the update is still type 7 in the payload");
+    check(fake.header(-1, "content-type").startsWith("multipart/form-data; boundary="),
+      "an update with a file is multipart, got " + fake.header(-1, "content-type"));
+    check(fake.last.body.indexOf("filename=\"d.txt\"") > 0,
+      "and the file travels with it");
+
     fake.reset();
     fake.answer(200, "{}");
     client._dispatch("INTERACTION_CREATE", {

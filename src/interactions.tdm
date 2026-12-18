@@ -46,19 +46,19 @@ export fn interactionPayload(options: any): any {
 // A shallow copy with the ephemeral flag set. A quiet reply must not leave
 // `ephemeral: true` on the object the caller handed in: the same options object
 // is reused for the next, public reply more often than not.
+fn withEphemeral(options: any): any {
+  const out: any = {};
+  for (const key of Object.keys(options)) { out[key] = options[key]; }
+  out.ephemeral = true;
+  return out;
+}
+
 // Which message an edit addresses: discord.js reads `options.message` and
 // falls back to the original reply, so a handler can edit one of its own
 // follow-ups instead.
 fn replyTarget(options: any): string {
   if (typeof options === "string") { return "@original"; }
   return String(optional(options, "message", "@original"));
-}
-
-fn withEphemeral(options: any): any {
-  const out: any = {};
-  for (const key of Object.keys(options)) { out[key] = options[key]; }
-  out.ephemeral = true;
-  return out;
 }
 
 export class Interaction {
@@ -234,7 +234,8 @@ export class Interaction {
     }
     this.replied = true;
     return this.client.createInteractionResponse(this.id, this.token,
-      { type: InteractionResponseType.UpdateMessage, data: interactionPayload(options) });
+      { type: InteractionResponseType.UpdateMessage, data: interactionPayload(options) },
+      messageFiles(options));
   }
 
   deferUpdate(): any {
