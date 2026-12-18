@@ -294,6 +294,17 @@ export async fn run(): void {
       permission_overwrites: [], parent_id: null, last_message_id: null,
     });
     eq(alerts.safetyAlertsChannel.id, alertsChannel.id, "the channel resolves");
+    // The banner, as discord.js's setBanner sets it: edit() with the base64
+    // data, and null to drop it. Discord only paints it on boosted guilds, and
+    // the API says so - which is why the answer is not silently swallowed.
+    answered(fake, { id: "900000000000000009", name: "Named", banner: "bn" });
+    named.setBanner("bn", "boost reward");
+    eq(fake.body(), { banner: "bn" }, "the banner data reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "boost%20reward", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named", banner: null });
+    named.setBanner(null);
+    eq(fake.body(), { banner: null }, "null drops it");
+
   });
 
   await area("member", () => {

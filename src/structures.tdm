@@ -1495,6 +1495,12 @@ export class Guild {
   setName(name: string): Guild { return this.edit({ name: name }); }
   setVerificationLevel(level: number): Guild { return this.edit({ verificationLevel: level }); }
 
+  // The guild's banner, which Discord only paints for boosted servers.
+  setBanner(banner: any, reason: string = ""): Guild {
+    return this.edit({ banner: banner }, reason);
+  }
+
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
