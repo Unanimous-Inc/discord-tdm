@@ -254,6 +254,30 @@ export async fn run(): void {
     const hooks: any = guild.fetchWebhooks();
     eq(hooks.size, 1, "fetchWebhooks answers a collection");
     eq(hooks.get("960000000000000001").name, "hooks", "keyed by id, as a Webhook");
+
+    // discord.js resolves the channels a guild names through the channel cache
+    // and answers null for one this client does not hold. Here they were only
+    // readable as ids, so every handler wrote client.channels.get(id) by hand.
+    const named = new Guild(wire.client, {
+      id: "900000000000000009", name: "Named", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+      afk_channel_id: "910000000000000009", rules_channel_id: "910000000000000010",
+      public_updates_channel_id: "910000000000000011",
+      system_channel_id: "910000000000000012",
+      widget_channel_id: "910000000000000013",
+    });
+    wire.client.guilds.set(named.id, named);
+    eq(named.afkChannel, null, "an afk channel that is not cached is null");
+    const rules: any = wire.client._addChannel({
+      id: "910000000000000010", type: 0, name: "rules", guild_id: named.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    eq(named.rulesChannel.id, rules.id, "the rules channel resolves");
+    eq(named.rulesChannel === rules, true, "and is the cached channel itself");
+    eq(named.publicUpdatesChannel, null, "an uncached public updates channel is null");
+    eq(named.systemChannel, null, "an uncached system channel is null");
+    eq(named.widgetChannel, null, "an uncached widget channel is null");
   });
 
   await area("member", () => {
