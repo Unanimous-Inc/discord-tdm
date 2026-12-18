@@ -311,6 +311,52 @@ export async fn run(): void {
       data: { id: "5", name: "slow", type: 1, options: [] },
     });
     eq(fake.body().type, 5, "think() defers");
+
+    // An edit and a follow-up carry the files they are given, on the same
+    // multipart body a reply uses.
+    fake.reset();
+    fake.answer(200, "{}");
+    fake.answer(200, "{}");
+    client.mount(slash("attach", "Edits with a file")
+      .handles((ctx: any) => {
+        ctx.think();
+        ctx.edit({ content: "here", files: [{ name: "b.txt", data: "bytes" }] });
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "interaction-token", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "attach", type: 1, options: [] },
+    });
+    eq(fake.count, 2, "a defer and then an edit");
+    eq(fake.last.method, "PATCH", "the edit is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token/messages/@original",
+      "it edits the original reply");
+    check(fake.header(-1, "content-type").startsWith("multipart/form-data; boundary="),
+      "an edit with a file is multipart, got " + fake.header(-1, "content-type"));
+    check(fake.last.body.indexOf("filename=\"b.txt\"") > 0,
+      "and the file travels with it");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    fake.answer(200, "{}");
+    client.mount(slash("attach2", "Follows up with a file")
+      .handles((ctx: any) => {
+        ctx.reply("first");
+        ctx.follow({ content: "second", files: [{ name: "c.txt", data: "more" }] });
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "interaction-token", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "attach2", type: 1, options: [] },
+    });
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token?wait=true",
+      "a follow-up goes to the webhook route, waiting for the message");
+    check(fake.last.body.indexOf("filename=\"c.txt\"") > 0,
+      "with the file it was given");
   });
 
   await area("component-and-modal", () => {
