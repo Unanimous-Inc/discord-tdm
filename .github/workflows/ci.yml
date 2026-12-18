@@ -3,6 +3,12 @@ name: CI
 # The offline suite, on a self-hosted runner. The suite never touches Discord:
 # it drives the library through fake transports, so this job needs no token, no
 # service container and no network beyond checking out the two repositories.
+#
+# The suite is three shards rather than one job. As one job its wall clock was
+# its own 31 minutes and that was the largest unit of CI in the organisation; a
+# shard is a third of the case files, so the gate's critical path is the
+# slowest third. The `suite` job at the bottom keeps the old name the required
+# check reads.
 
 on:
   push:
@@ -24,18 +30,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  suite:
+  shard:
+    name: suite (${{ matrix.shard }}/3)
     # One core, 3 GB. Nothing here runs in parallel beyond the suite's own
     # TANDEM_TEST_JOBS=2, which is what the runner can serve.
     runs-on: [self-hosted, discord-tdm]
-    # 45, not 25: the job builds the Tandem compiler beside this checkout before
-    # the suite runs, so the wall clock is build plus ~90 s of cases. Three
-    # completed runs took 20-22 minutes and two were cancelled at 25m28s and
-    # 25m21s on 17 Dec - straight through a 25-minute limit on a loaded box. A
-    # limit a working run has already reached is not a timeout, it is a coin
-    # toss; 45 leaves the headroom a shared machine needs and still bounds a
-    # hung job.
-    timeout-minutes: 45
+    # 25, not 45: a shard is a third of the case files behind a cached Tandem
+    # build, and the 45 was for the unsharded job on a loaded box.
+    timeout-minutes: 25
+    strategy:
+      # A red shard must not cancel its siblings: the shard's own log carries
+      # the failing case name, and that log is the point of numbering them.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       # Pinned, not @v4: this runner runs dext's workflows green on v6.1.0, and
@@ -69,16 +77,102 @@ jobs:
           cc --version | head -1
           clang --version | head -1
 
+      # The compiler is checked out at whatever main currently is, so the cache
+      # key is the commit actually on disk rather than a hash of Tandem's files:
+      # a Tandem main that moves gets a miss, and the shards on one commit share
+      # one entry. Every shard writes the same key; the first to finish saves
+      # and the rest restore what it left.
+      - name: Resolve the Tandem commit
+        id: tandem-rev
+        run: echo "sha=$(git -C tandem rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Today every shard on a cold key pays the compiler build, which is a
+      # large part of the old 31 minutes. Warm, it is a restore: objects,
+      # dependency files and the linked binary, plus the runtime build cache
+      # keyed by runtime source hash - the same four paths Tandem's own ci.yml
+      # caches.
+      - name: Cache the Tandem build
+        id: tandem-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: |
+            tandem/compiler/*.o
+            tandem/compiler/*.d
+            tandem/bin/
+            ~/.cache/tandem
+          key: ${{ runner.os }}-tandem-${{ steps.tandem-rev.outputs.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tandem-
+
+      # An exact hit means these objects were built from precisely this Tandem
+      # commit. Left alone, make compares them - carrying the time the cache was
+      # saved - against a checkout whose every source is newer, and recompiles
+      # all ten units anyway, which would make the cache buy nothing and three
+      # shards on one runner worse than the one job they replaced. A partial
+      # hit from `restore-keys` is deliberately not touched: there make's own
+      # timestamp check is the correct answer, because the objects belong to a
+      # different commit. Either way the version headers are generated during
+      # the build, so the main unit and the link always happen - and that link
+      # is what bakes *this* workspace's runtime path into the binary.
+      - name: Mark the restored objects current
+        if: steps.tandem-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          objs=(tandem/compiler/*.o tandem/compiler/*.d)
+          printf 'restored %d cached Tandem build files\n' "${#objs[@]}"
+          if [ "${#objs[@]}" -gt 0 ]; then
+            touch "${objs[@]}"
+          fi
+
       - name: Build the compiler
         run: make -C tandem -j2
 
-      # TANDEM is exported rather than left to run.sh's `../tandem` default: the
-      # compiler is a subdirectory here, not a sibling checkout.
-      - name: Run the offline suite
+      # Sliced round-robin by index, not by duration: the suite does not emit
+      # per-case timings, so any cost model here would be invented. run.sh takes
+      # these as arguments and matches each against the case paths, so a full
+      # path selects exactly its own file.
+      - name: Run this shard's case files
         env:
+          SHARD: ${{ matrix.shard }}
+          # TANDEM is exported rather than left to run.sh's `../tandem` default:
+          # the compiler is a subdirectory here, not a sibling checkout.
           TANDEM: ${{ github.workspace }}/tandem/bin/tandem
           TANDEM_TEST_JOBS: "2"
           # One process per case file, each under the suite's own 180 s bound,
           # so a case that takes the process down (a Tandem runtime type error
           # is not catchable) fails one file instead of hiding the rest.
-        run: ./tests/run.sh
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mapfile -t all < <(printf '%s\n' tests/cases/*.tdm)
+          mine=()
+          for i in "${!all[@]}"; do
+            if (( i % 3 == SHARD - 1 )); then
+              mine+=("${all[$i]}")
+            fi
+          done
+          if [ "${#mine[@]}" -eq 0 ]; then
+            echo "shard $SHARD/3 selected no case file out of ${#all[@]} matched" >&2
+            exit 1
+          fi
+          printf 'shard %s/3: %d of %d case files\n' "$SHARD" "${#mine[@]}" "${#all[@]}"
+          ./tests/run.sh "${mine[@]}"
+
+  # The name the required check and everyone's muscle memory read. A `needs:`
+  # fan-in, so a red shard turns `suite` red without anyone inspecting results
+  # over the API; `!cancelled()` so a failed sibling does not skip it into
+  # reporting success by default.
+  suite:
+    name: suite
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: [self-hosted, discord-tdm]
+    steps:
+      - name: Every shard must have passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          command -v jq >/dev/null 2>&1 || { echo "ci: jq is missing from the runner image" >&2; exit 1; }
+          printf '%s\n' "$NEEDS"
+          printf '%s\n' "$NEEDS" | jq -e 'all(.[]; .result == "success")'
