@@ -598,6 +598,12 @@ export class Client extends Emitter {
     return this.rest.post(Routes.webhook(applicationId, token), options);
   }
 
+  fetchInteractionResponse(applicationId: string, token: string,
+                           message: string = "@original"): any {
+    return this.rest.get(Routes.webhookMessage(applicationId, token, message),
+      { auth: false });
+  }
+
   deleteInteractionResponse(applicationId: string, token: string): any {
     return this.rest.delete(Routes.webhookOriginal(applicationId, token),
       { auth: false });

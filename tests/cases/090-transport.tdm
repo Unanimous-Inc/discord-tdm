@@ -11,6 +11,7 @@ import { Client } from "../../src/client.tdm";
 import { slash, button, required, container, display, separator, poll }
   from "../../src/builders.tdm";
 import { DiscordAPIError, HTTPError, RateLimitError } from "../../src/core.tdm";
+import { Message } from "../../src/structures.tdm";
 
 fn wired(token: string = "BOT-TOKEN"): any {
   const fake = new FakeRest();
@@ -380,6 +381,35 @@ export async fn run(): void {
     eq(fake.body().content, "second", "with the new content");
     check(fake.last.body.indexOf("\"message\"") < 0,
       "and the target does not leak into the body: " + fake.last.body);
+
+    // fetchReply answers the Message it fetched, not the raw body: a handler
+    // that holds it wants message.content, and discord.js answers a Message.
+    fake.reset();
+    fake.answer(200, "{}");
+    fake.answer(200, JSON.stringify({
+      id: "920000000000000002", channel_id: "3",
+      author: { id: "4", username: "arti" }, content: "hello",
+    }));
+    let fetched: any = null;
+    client.mount(slash("recall", "Fetches its reply")
+      .handles((ctx: any) => {
+        ctx.reply("first");
+        fetched = ctx.fetchReply();
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "interaction-token", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "recall", type: 1, options: [] },
+    });
+    eq(fake.last.method, "GET", "fetchReply is a GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token/messages/@original",
+      "of the original reply");
+    eq(fake.header(-1, "authorization"), "",
+      "answered with the interaction token, not the bot token");
+    eq(fetched instanceof Message, true, "and answers a Message");
+    eq(fetched.content, "hello", "with the reply's content");
   });
 
   await area("component-and-modal", () => {

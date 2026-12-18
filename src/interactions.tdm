@@ -218,9 +218,9 @@ export class Interaction {
     return this.client.deleteInteractionResponse(this.applicationId, this.token);
   }
 
-  fetchReply(): any {
-    return this.client.rest.get(
-      "/webhooks/" + this.applicationId + "/" + this.token + "/messages/@original");
+  fetchReply(message: string = "@original"): any {
+    return this._asMessage(this.client.fetchInteractionResponse(
+      this.applicationId, this.token, message));
   }
 
   // For message components: replace the message the component is on.
