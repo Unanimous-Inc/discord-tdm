@@ -25,8 +25,13 @@ on:
 permissions:
   contents: read
 
+# A push groups on its own run_id rather than on the ref: with a per-ref group
+# a second push to main supersedes the earlier pending run and leaves that
+# commit with no verdict at all - `cancel-in-progress: false` does not queue it,
+# and main is the archive of record for a commit that has already landed. A
+# pull request still groups on its number and still cancels when superseded.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
