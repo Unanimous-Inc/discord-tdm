@@ -305,6 +305,23 @@ export async fn run(): void {
     named.setBanner(null);
     eq(fake.body(), { banner: null }, "null drops it");
 
+    // The ceiling a channel may ask for, from the boost tier and VIP_REGIONS,
+    // with discord.js's numbers: a voice channel create that guessed was a 400.
+    const blank: any = new Guild(wire.client, {
+      id: "900000000000000011", name: "Ceiling", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    eq(blank.maximumBitrate, 96000, "no boosts is 96k");
+    blank.premiumTier = 1;
+    eq(blank.maximumBitrate, 128000, "tier 1 is 128k");
+    blank.premiumTier = 2;
+    eq(blank.maximumBitrate, 256000, "tier 2 is 256k");
+    blank.premiumTier = 3;
+    eq(blank.maximumBitrate, 384000, "tier 3 is 384k");
+    blank.premiumTier = 0;
+    blank.features = ["VIP_REGIONS"];
+    eq(blank.maximumBitrate, 384000, "VIP_REGIONS lifts any tier to 384k");
+    eq(named.maximumStageBitrate, 64000, "a stage channel is capped at 64k");
   });
 
   await area("member", () => {
