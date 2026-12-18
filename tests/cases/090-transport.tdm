@@ -357,6 +357,29 @@ export async fn run(): void {
       "a follow-up goes to the webhook route, waiting for the message");
     check(fake.last.body.indexOf("filename=\"c.txt\"") > 0,
       "with the file it was given");
+
+    // An edit can address one of the handler's own follow-ups rather than the
+    // original, the way discord.js reads options.message.
+    fake.reset();
+    fake.answer(200, "{}");
+    fake.answer(200, "{}");
+    client.mount(slash("target", "Edits a follow-up")
+      .handles((ctx: any) => {
+        ctx.reply("first");
+        ctx.edit({ message: "920000000000000001", content: "second" });
+      }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "interaction-token", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "target", type: 1, options: [] },
+    });
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token/messages/920000000000000001",
+      "the edit goes to the message it names");
+    eq(fake.body().content, "second", "with the new content");
+    check(fake.last.body.indexOf("\"message\"") < 0,
+      "and the target does not leak into the body: " + fake.last.body);
   });
 
   await area("component-and-modal", () => {
