@@ -306,6 +306,27 @@ export async fn run(): void {
     eq(bare.commands.entries.length, 1, "the bot still knows its commands");
   });
 
+  // Answering out of order: an edit, a follow-up and a delete all need a reply
+  // to exist already, which is discord.js's InteractionNotReplied.
+  await area("order", () => {
+    const ctx: any = command("echo", []);
+
+    let edited: string = "";
+    try { ctx.editReply("x"); } catch (e) { edited = String(e); }
+    check(edited.indexOf("nothing has been acknowledged") >= 0,
+      "an edit before answering is refused, got: " + edited);
+
+    let followed: string = "";
+    try { ctx.followUp("x"); } catch (e) { followed = String(e); }
+    check(followed.indexOf("nothing has been acknowledged") >= 0,
+      "and so is a follow-up, got: " + followed);
+
+    let dropped: string = "";
+    try { ctx.deleteReply(); } catch (e) { dropped = String(e); }
+    check(dropped.indexOf("nothing has been acknowledged") >= 0,
+      "and a delete, got: " + dropped);
+  });
+
   await area("created-time", () => {
     const ctx: any = command("echo", []);
     eq(ctx.createdTimestamp, 1700000000000, "the timestamp comes from the id");
