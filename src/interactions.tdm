@@ -175,18 +175,22 @@ export class Interaction {
     return new Message(this.client, raw);
   }
 
+  // discord.js reads `flags` here as well as the deprecated `ephemeral`, so a
+  // caller that writes MessageFlags.Ephemeral gets a quiet thinking message.
   deferReply(options: any = null): any {
     if (this.replied || this.deferred) {
       throw "interaction already acknowledged";
     }
-    const data: any = {};
+    let flags = 0;
+    if (options !== null) { flags = optional(options, "flags", 0); }
     if (options !== null && optional(options, "ephemeral", false) === true) {
-      data.flags = 64;
-      this.ephemeral = true;
+      flags = bitOr(flags, 64);
     }
     this.deferred = true;
+    this.ephemeral = Math.floor(flags / 64) % 2 === 1;
     return this.client.createInteractionResponse(this.id, this.token,
-      { type: InteractionResponseType.DeferredChannelMessageWithSource, data: data });
+      { type: InteractionResponseType.DeferredChannelMessageWithSource,
+        data: { flags: flags } });
   }
 
   // Editing, following up on and dropping a reply all need a reply to exist:
