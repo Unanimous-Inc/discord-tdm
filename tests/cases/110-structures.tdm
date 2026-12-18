@@ -330,6 +330,14 @@ export async fn run(): void {
     eq(blank.widgetImageURL("shield"),
       "https://discord.com/api/guilds/900000000000000011/widget.png?style=shield",
       "a style is the query");
+
+    // The discovery splash is a URL discord.js answers next to splashURL, and
+    // edit() already accepted discovery_splash - the guild never kept it.
+    eq(blank.discoverySplashURL(), null, "no splash stored is null");
+    blank.discoverySplash = "ds";
+    eq(blank.discoverySplashURL(),
+      "https://cdn.discordapp.com/discover-splashes/900000000000000011/ds.png?size=128",
+      "and the hash builds its URL");
   });
 
   await area("member", () => {
