@@ -98,6 +98,7 @@ export async fn run(): void {
     eq(new User(wire.client, userData({ accent_color: 16711680 })).hexAccentColor,
       "#ff0000", "a full six digits keep their length");
 
+
     // fetch keeps the same object identity, as discord.js does.
     answered(fake, userData({ username: "renamed" }));
     const fetched: any = user.fetch();
@@ -384,6 +385,11 @@ export async fn run(): void {
     eq(member.nickname, "", "a patch carrying null clears it too");
     const unnamed = new GuildMember(wire.client, guild.id, { user: userData(), roles: [] });
     eq(unnamed.nickname, "", "a member payload with no nick reads empty");
+
+    // Partial is the question a handler asks before it fetches: discord.js
+    // reads it off the join date, which is absent on a lazily-gated member.
+    eq(member.partial, false, "a joined member is not partial");
+    eq(unnamed.partial, true, "a member with no joined_at is partial");
 
     // A timeout is an ISO8601 string, not milliseconds since the epoch: the
     // API answers a number with a 400 and the mute never lands.
