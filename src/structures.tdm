@@ -534,6 +534,18 @@ export class GuildMember {
     }, reason);
   }
 
+  // discord.js's alias for timeout: the moment the timeout ends rather than
+  // how long it lasts. A number is epoch milliseconds, a string is already
+  // ISO, and 0 or null lifts the timeout.
+  disableCommunicationUntil(until: any, reason: string = ""): GuildMember {
+    if (until === null || until === undefined || until === 0) {
+      return this.edit({ communicationDisabledUntil: null }, reason);
+    }
+    const iso: string = typeof until === "string"
+      ? until : new Date(Number(until)).toISOString();
+    return this.edit({ communicationDisabledUntil: iso }, reason);
+  }
+
   kick(reason: string = ""): any {
     return this.client.rest.delete(Routes.guildMember(this.guildId, this.id),
       { reason: reason });
