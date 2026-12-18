@@ -1309,6 +1309,7 @@ export class Guild {
   name: string;
   icon: any;
   splash: any;
+  discoverySplash: any;
   banner: any;
   description: string;
   ownerId: string;
@@ -1343,6 +1344,7 @@ export class Guild {
     this.name = optional(data, "name", "");
     this.icon = optional(data, "icon", null);
     this.splash = optional(data, "splash", null);
+    this.discoverySplash = optional(data, "discovery_splash", null);
     this.banner = optional(data, "banner", null);
     this.description = optional(data, "description", "");
     this.ownerId = optional(data, "owner_id", "");
@@ -1413,6 +1415,11 @@ export class Guild {
     return 96000;
   }
   get maximumStageBitrate(): number { return 64000; }
+
+  discoverySplashURL(size: number = 128): string | null {
+    if (this.discoverySplash === null || this.discoverySplash === undefined) { return null; }
+    return cdnIcon("discover-splashes", this.id, this.discoverySplash, size);
+  }
 
   // The guild's widget image, on the same unversioned path discord.js builds
   // it on, with a style when one is asked for.
