@@ -60,9 +60,17 @@ jobs:
           path: tandem
           token: ${{ github.token }}
 
-      # The suite needs the tools the compiler builds with. The hosted image
-      # ships clang and lld, but naming them here means an image change fails
-      # with the missing binary instead of a link error twenty steps later.
+      # The hosted image ships make, cc and clang but not lld, which the
+      # compiler links with: installing it here is cheaper than a special
+      # image, and the check below still fails by name if an image changes.
+      - name: Install lld
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lld
+          lld --version
+
+      # The suite needs the tools the compiler builds with, and names them so a
+      # missing binary fails here rather than as a link error twenty steps later.
       - name: Check the toolchain
         run: |
           missing=""
