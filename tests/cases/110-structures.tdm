@@ -406,6 +406,24 @@ export async fn run(): void {
     eq(fake.body().communication_disabled_until, null,
       "a timeout of 0 lifts it by sending null");
 
+    // discord.js also has the other half: the moment the timeout ends, rather
+    // than how long it lasts. A number is epoch milliseconds, a string is
+    // already ISO, and 0 lifts it.
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.disableCommunicationUntil(1800000000000);
+    eq(fake.last.method, "PATCH", "disableCommunicationUntil is a PATCH");
+    eq(fake.body().communication_disabled_until,
+      new Date(1800000000000).toISOString(),
+      "epoch milliseconds reach the wire as ISO8601");
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.disableCommunicationUntil("2027-01-01T00:00:00.000Z");
+    eq(fake.body().communication_disabled_until, "2027-01-01T00:00:00.000Z",
+      "an ISO string is sent as it is");
+    answered(fake, { user: userData(), roles: [], nick: "new" });
+    member.disableCommunicationUntil(0);
+    eq(fake.body().communication_disabled_until, null,
+      "zero lifts the timeout");
+
     answered(fake, {});
     member.rolesAdd("930000000000000004");
     eq(fake.last.method, "PUT", "rolesAdd is a PUT");
