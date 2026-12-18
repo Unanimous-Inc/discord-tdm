@@ -1320,6 +1320,7 @@ export class Guild {
   rulesChannelId: string;
   publicUpdatesChannelId: string;
   widgetChannelId: string;
+  safetyAlertsChannelId: string;
   verificationLevel: number;
   explicitContentFilter: number;
   mfaLevel: number;
@@ -1353,6 +1354,7 @@ export class Guild {
     this.rulesChannelId = optional(data, "rules_channel_id", "");
     this.publicUpdatesChannelId = optional(data, "public_updates_channel_id", "");
     this.widgetChannelId = optional(data, "widget_channel_id", "");
+    this.safetyAlertsChannelId = optional(data, "safety_alerts_channel_id", "");
     this.verificationLevel = optional(data, "verification_level", 0);
     this.explicitContentFilter = optional(data, "explicit_content_filter", 0);
     this.mfaLevel = optional(data, "mfa_level", 0);
@@ -1414,6 +1416,9 @@ export class Guild {
   get publicUpdatesChannel(): any { return this._namedChannel(this.publicUpdatesChannelId); }
   get systemChannel(): any { return this._namedChannel(this.systemChannelId); }
   get widgetChannel(): any { return this._namedChannel(this.widgetChannelId); }
+  get safetyAlertsChannel(): any {
+    return this._namedChannel(this.safetyAlertsChannelId);
+  }
 
   fetch(): Guild {
     const data = this.client.rest.get(Routes.guild(this.id));
