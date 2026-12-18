@@ -370,6 +370,10 @@ export class GuildMember {
     this.flags = optional(data, "flags", 0);
   }
 
+  // discord.js's GuildMember#partial is `joinedTimestamp === null`; here an
+  // absent joined_at parses to 0, so 0 is the value that means "not joined".
+  get partial(): boolean { return this.joinedTimestamp === 0; }
+
   // The same rule as every other `_patch`: only the fields the payload
   // carries, so a GUILD_MEMBER_UPDATE that omits `roles` does not empty them.
   // The object is patched rather than replaced, because a handler holding a
