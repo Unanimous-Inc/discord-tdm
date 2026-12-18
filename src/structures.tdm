@@ -1579,6 +1579,13 @@ export class Guild {
       integrations: data.integrations ?? [], raw: data };
   }
   fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
+
+
+  // The guild's widget settings - whether it is enabled and which channel it
+  // points at - as discord.js's fetchWidgetSettings reads them.
+  fetchWidgetSettings(): any {
+    return this.client.rest.get(Routes.guildWidget(this.id));
+  }
   fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
   // `widget.json` is the public widget: null when the guild has it switched
   // off, which is a real answer rather than a failure.

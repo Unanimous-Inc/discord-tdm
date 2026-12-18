@@ -294,6 +294,15 @@ export async fn run(): void {
       permission_overwrites: [], parent_id: null, last_message_id: null,
     });
     eq(alerts.safetyAlertsChannel.id, alertsChannel.id, "the channel resolves");
+    // The widget settings, as discord.js's fetchWidgetSettings reads them: a
+    // GET on the guild's widget route.
+    answered(fake, { enabled: true, channel_id: "910000000000000013" });
+    const widget: any = guild.fetchWidgetSettings();
+    eq(fake.last.method, "GET", "fetchWidgetSettings is a GET");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001/widget",
+      "on the guild's widget route");
+    eq(widget.enabled, true, "and answers the settings");
+    eq(widget.channel_id, "910000000000000013", "with the channel it points at");
   });
 
   await area("member", () => {
