@@ -9,6 +9,13 @@ name: CI
 # serialised every PR behind a 35-minute suite. The only thing the container
 # gave us that this image does not is the toolchain, and that is checked below
 # by name so a missing binary fails here rather than twenty steps later.
+#
+# The suite is two shards rather than one job. On the container a split moved no
+# work and only added preambles, because every job queued behind one instance;
+# on hosted runners the shards have their own machines and run at the same time,
+# so the gate is the slower shard instead of the sum. The `suite` job at the
+# bottom keeps the name the check list reads and turns a red shard into a red
+# `suite`.
 
 on:
   push:
@@ -35,19 +42,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  suite:
+  shard:
+    name: suite (${{ matrix.shard }}/2)
     # A standard four-core hosted runner. Nothing here runs in parallel beyond
     # the suite's own TANDEM_TEST_JOBS=2, which is what the case files can use;
     # tests/run.sh still runs one case file at a time, deliberately, so a case
     # that takes the process down fails one file instead of hiding the rest.
     runs-on: ubuntu-latest
-    # 45, not 25: the job builds the Tandem compiler beside this checkout before
-    # the suite runs, so the wall clock is build plus ~90 s of cases. On the
-    # crew's self-hosted container those took 25-37 minutes and two runs were
-    # cancelled straight through a 25-minute limit; the number stays at 45 until
-    # a hosted run shows what the real ceiling is, and it still bounds a job
-    # that hangs.
+    # 45 stays: a shard is about half the case files, but the ceiling exists to
+    # bound a job that hangs, not to be a budget. Two runs on the crew's
+    # container were cancelled straight through a 25-minute limit, and a hosted
+    # shard has not yet shown its worst day.
     timeout-minutes: 45
+    strategy:
+      # A red shard must not cancel its sibling: the shard's own log carries the
+      # failing case name, and that log is the point of numbering them.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     steps:
       # Pinned, not @v4: v6.1.0 runs green in this organisation's other workflows
@@ -68,6 +80,7 @@ jobs:
       # The hosted image ships make, cc and clang but not lld, which the
       # compiler links with: installing it here is cheaper than a special
       # image, and the check below still fails by name if an image changes.
+      # Every shard pays this; it is seconds, not minutes.
       - name: Install lld
         run: |
           sudo apt-get update -qq
@@ -94,13 +107,51 @@ jobs:
       - name: Build the compiler
         run: make -C tandem -j2
 
-      # TANDEM is exported rather than left to run.sh's `../tandem` default: the
-      # compiler is a subdirectory here, not a sibling checkout.
-      - name: Run the offline suite
+      # Sliced round-robin by index, not by duration: the suite does not emit
+      # per-case timings, so any cost model here would be invented. run.sh takes
+      # these as arguments and matches each against the case paths, so a full
+      # path selects exactly its own file.
+      - name: Run this shard's case files
         env:
+          SHARD: ${{ matrix.shard }}
+          # TANDEM is exported rather than left to run.sh's `../tandem` default:
+          # the compiler is a subdirectory here, not a sibling checkout.
           TANDEM: ${{ github.workspace }}/tandem/bin/tandem
           TANDEM_TEST_JOBS: "2"
           # One process per case file, each under the suite's own 180 s bound,
           # so a case that takes the process down (a Tandem runtime type error
           # is not catchable) fails one file instead of hiding the rest.
-        run: ./tests/run.sh
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mapfile -t all < <(printf '%s\n' tests/cases/*.tdm)
+          mine=()
+          for i in "${!all[@]}"; do
+            if (( i % 2 == SHARD - 1 )); then
+              mine+=("${all[$i]}")
+            fi
+          done
+          if [ "${#mine[@]}" -eq 0 ]; then
+            echo "shard $SHARD/2 selected no case file out of ${#all[@]} matched" >&2
+            exit 1
+          fi
+          printf 'shard %s/2: %d of %d case files\n' "$SHARD" "${#mine[@]}" "${#all[@]}"
+          ./tests/run.sh "${mine[@]}"
+
+  # The name the check list and everyone's muscle memory read. A `needs:`
+  # fan-in, so a red shard turns `suite` red without anyone inspecting results
+  # over the API; `!cancelled()` so a failed sibling does not skip it into
+  # reporting success by default.
+  suite:
+    name: suite
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every shard must have passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          command -v jq >/dev/null 2>&1 || { echo "ci: jq is missing from the runner image" >&2; exit 1; }
+          printf '%s\n' "$NEEDS"
+          printf '%s\n' "$NEEDS" | jq -e 'all(.[]; .result == "success")'
