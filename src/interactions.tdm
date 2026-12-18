@@ -181,17 +181,31 @@ export class Interaction {
       { type: InteractionResponseType.DeferredChannelMessageWithSource, data: data });
   }
 
+  // Editing, following up on and dropping a reply all need a reply to exist:
+  // discord.js refuses with InteractionNotReplied, where this sent the request
+  // anyway and answered whatever the API made of it.
+  _repliedOrThrow(): void {
+    if (!this.replied && !this.deferred) {
+      throw "nothing has been acknowledged yet; reply or deferReply first";
+    }
+  }
+
   editReply(options: any): any {
+    this._repliedOrThrow();
+    this.replied = true;
     return this._asMessage(this.client.editInteractionResponse(this.applicationId,
       this.token, interactionPayload(options), messageFiles(options)));
   }
 
   followUp(options: any): any {
+    this._repliedOrThrow();
+    this.replied = true;
     return this._asMessage(this.client.createFollowup(this.applicationId, this.token,
       interactionPayload(options), messageFiles(options)));
   }
 
   deleteReply(): any {
+    this._repliedOrThrow();
     return this.client.deleteInteractionResponse(this.applicationId, this.token);
   }
 
