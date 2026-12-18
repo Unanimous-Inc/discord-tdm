@@ -562,8 +562,9 @@ because "no messages" and "a limit nobody meant to pass" look identical
 downstream.
 
 Wherever a `Collection` is what you get back, the single-value reads answer
-`undefined` instead of ending the program: `first()`, `last()` and `at()` on an
-empty collection, and any of them past either end. That is the shape a caller
+`undefined` instead of ending the program: `first()` and `last()` on an empty
+collection, and `at()` on an empty collection or past either end. The counted
+forms are lists, so `first(2)` on an empty collection is `[]`. That is the shape a caller
 guards on — `const last = history.last(); if (last === undefined) { ... }` — and
 on this runtime a read past the end of an array is an error that stops the
 process, so the guard has to be answered by the library rather than written by
