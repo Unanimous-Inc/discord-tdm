@@ -378,6 +378,12 @@ export async fn run(): void {
     answered(fake, { id: "900000000000000009", name: "Named", afk_channel_id: null });
     named.setAFKChannel(null);
     eq(fake.body(), { afk_channel_id: null }, "null clears it");
+    // The idle timeout, in seconds, as discord.js's setAFKTimeout spends it:
+    // edit() with afkTimeout, which reaches the wire as afk_timeout.
+    answered(fake, { id: "900000000000000009", name: "Named", afk_timeout: 300 });
+    named.setAFKTimeout(300, "shorter");
+    eq(fake.body(), { afk_timeout: 300 }, "the timeout reaches the body in seconds");
+    eq(fake.header(-1, "x-audit-log-reason"), "shorter", "with its reason");
 
   });
 

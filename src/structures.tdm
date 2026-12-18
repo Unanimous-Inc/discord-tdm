@@ -1577,6 +1577,11 @@ export class Guild {
     return this.edit({ afkChannel: channel }, reason);
   }
 
+  // How long a member sits idle before Discord moves them, in seconds.
+  setAFKTimeout(seconds: number, reason: string = ""): Guild {
+    return this.edit({ afkTimeout: seconds }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
