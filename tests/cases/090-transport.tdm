@@ -312,6 +312,21 @@ export async fn run(): void {
       data: { id: "5", name: "slow", type: 1, options: [] },
     });
     eq(fake.body().type, 5, "think() defers");
+    eq(fake.body().data.flags, 0, "a public defer carries no flags");
+
+    // discord.js reads `flags` on deferReply as well as the deprecated
+    // `ephemeral`, so MessageFlags.Ephemeral is the way the option is written.
+    fake.reset();
+    fake.answer(200, "{}");
+    client.mount(slash("quietdefer", "Defers quietly, by flags")
+      .handles((ctx: any) => { ctx.deferReply({ flags: 64 }); }));
+    client._dispatch("INTERACTION_CREATE", {
+      id: "111111111111111111", application_id: "222222222222222222",
+      token: "interaction-token", type: 2, channel_id: "3", guild_id: "",
+      user: { id: "4", username: "arti" },
+      data: { id: "5", name: "quietdefer", type: 1, options: [] },
+    });
+    eq(fake.body().data.flags, 64, "deferReply({flags: 64}) is ephemeral");
 
     // An edit and a follow-up carry the files they are given, on the same
     // multipart body a reply uses.
