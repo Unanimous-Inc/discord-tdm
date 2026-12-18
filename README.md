@@ -1,9 +1,11 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # discord.tdm
 
-A Discord library for bots written in [Tandem](../tandem), modeled on
-discord.js but with its own vocabulary. Voice is out of scope.
+A Discord bot library for [Tandem](../tandem): it gives a bot the shape
+discord.js taught everyone — guilds, channels, messages, interactions — in
+Tandem's own vocabulary, for people writing Tandem bots who would rather not
+carry TypeScript and a `node_modules` tree. Voice is out of scope.
+
+<img src="assets/icon.svg" width="64" height="64" alt="">
 
 **Memory:** the bot keeps an in-memory cache of every guild, channel, member and
 user it has seen, and *users include every message author* — so a bot in a busy
