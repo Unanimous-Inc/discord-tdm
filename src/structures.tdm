@@ -3145,6 +3145,15 @@ export class AutoModerationRule {
       "mentionRaidProtectionEnabled", enabled), reason: reason });
   }
 
+  // The exemption lists are replaced whole, one list at a time, which is what
+  // discord.js's two setters do; the edit maps each to its own wire field.
+  setExemptRoles(roles: string[], reason: string = ""): AutoModerationRule {
+    return this.edit({ exemptRoles: roles, reason: reason });
+  }
+  setExemptChannels(channels: string[], reason: string = ""): AutoModerationRule {
+    return this.edit({ exemptChannels: channels, reason: reason });
+  }
+
   delete(): any {
     return this.client.rest.delete(
       Routes.guildAutoModerationRule(this.guildId, this.id));
