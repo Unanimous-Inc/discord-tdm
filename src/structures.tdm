@@ -394,6 +394,17 @@ export class Role {
   setMentionable(mentionable: boolean = true): Role {
     return this.edit({ mentionable: mentionable });
   }
+  // A role's icon is a hash, and its url is the role-icon CDN path; a role with
+  // no icon answers null rather than a link that 404s, as discord.js does.
+  iconURL(options: any = null): any {
+    if (this.icon === null || this.icon === undefined || this.icon === "") {
+      return null;
+    }
+    let size: number = 128;
+    if (options !== null && options.size !== undefined) { size = options.size; }
+    return cdnIcon("role-icons", this.id, this.icon, size);
+  }
+
   setPosition(position: number): Role { return this.edit({ position: position }); }
   delete(reason: string = ""): any {
     return this.client.rest.delete(Routes.guildRole(this.guildId, this.id),
