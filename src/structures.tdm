@@ -2741,6 +2741,10 @@ export class ApplicationCommand {
     this.version = data.version;
   }
 
+  // A command's id is a snowflake like any other, so its creation time is in it.
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   edit(options: any): ApplicationCommand {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)

@@ -3333,4 +3333,17 @@ export async fn run(): void {
     const text: any = wire.client._addChannel(channelData("910000000000000001"));
     eq(text.createdAt.getTime(), 1637031306982, "a text channel dates its snowflake too");
   });
+
+  await area("command-created-at", () => {
+    const wire: any = wired();
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000001", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "1",
+    });
+
+    // A command carries no created_at field; the time is in its snowflake, which
+    // is how discord.js answers both createdAt and createdTimestamp.
+    eq(command.createdTimestamp, 1648952235937, "the timestamp is the command's snowflake");
+    eq(command.createdAt.getTime(), 1648952235937, "and the date is that instant");
+  });
 }
