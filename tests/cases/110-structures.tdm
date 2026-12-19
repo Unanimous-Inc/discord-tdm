@@ -1614,4 +1614,24 @@ export async fn run(): void {
       "https://discord.com/channels/900000000000000001/910000000000000001/920000000000000010",
       "and a guild message still links through its guild");
   });
+  await area("guild-mfa", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000031", name: "MFA", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // A required level goes out as its own POST, with the reason in the header:
+    // discord.js's setMFALevel does not go through edit().
+    answered(fake, {});
+    guild.setMFALevel(1, "tighten moderation");
+    eq(fake.last.method, "POST", "setMFALevel posts");
+    check(fake.last.url.endsWith("/guilds/900000000000000031/mfa"), "to the guild's mfa route");
+    eq(fake.body(), { level: 1 }, "with the level in the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "tighten%20moderation", "and its reason");
+
+    guild.setMFALevel(0);
+    eq(fake.body(), { level: 0 }, "lowering it sends 0");
+  });
 }
