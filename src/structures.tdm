@@ -2758,6 +2758,7 @@ export class GuildScheduledEvent {
   status: number;
   entityType: number;
   entityMetadata: any;
+  image: any;
   userCount: number;
 
   constructor(client: any, data: any) {
@@ -2778,6 +2779,7 @@ export class GuildScheduledEvent {
     this.status = data.status ?? 0;
     this.entityType = data.entity_type ?? 0;
     this.entityMetadata = optional(data, "entity_metadata", null);
+    this.image = optional(data, "image", null);
     this.userCount = data.user_count ?? 0;
   }
 
@@ -2869,6 +2871,22 @@ export class GuildScheduledEvent {
     return this.edit({ name: name }, reason);
   }
 
+
+  // The cover is stored as a hash on the event and its url is the event's own
+  // CDN path; an event with no cover answers null rather than a broken link.
+  coverImageURL(options: any = null): any {
+    if (this.image === "" || this.image === null) { return null; }
+    let size: number = 0;
+    let extension: string = "png";
+    if (options !== null) {
+      if (options.size !== undefined) { size = options.size; }
+      if (options.extension !== undefined) { extension = options.extension; }
+    }
+    let url: string = CDN + "/guild-events/" + this.id + "/" + this.image;
+    if (extension !== "") { url = url + "." + extension; }
+    if (size !== 0) { url = url + "?size=" + String(size); }
+    return url;
+  }
 
   fetch(): GuildScheduledEvent {
     const data = this.client.rest.get(

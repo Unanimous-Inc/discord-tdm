@@ -2948,4 +2948,32 @@ export async fn run(): void {
     eq(unicode.createdTimestamp, null, "a unicode emoji has no timestamp");
     eq(unicode.createdAt, null, "and no date");
   });
+  await area("event-cover", () => {
+    const wire: any = wired();
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000236", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+      image: "coverhash",
+    });
+
+    // discord.js builds the cover from the event's id and the hash it carries.
+    eq(event.coverImageURL(),
+      "https://cdn.discordapp.com/guild-events/940000000000000236/coverhash.png",
+      "the cover is the event's CDN path");
+    eq(event.coverImageURL({ size: 512 }),
+      "https://cdn.discordapp.com/guild-events/940000000000000236/coverhash.png?size=512",
+      "and the size is a query on it");
+
+    // An event without a cover has no url, and discord.js answers null for it
+    // rather than a link that 404s.
+    const bare = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000237", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "bare", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+    eq(bare.coverImageURL(), null, "an event with no cover answers null");
+  });
 }
