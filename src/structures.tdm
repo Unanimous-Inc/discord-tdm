@@ -2176,6 +2176,12 @@ export class Guild {
     return new WelcomeScreen(this.client, this.id,
       this.client.rest.get(Routes.guildWelcomeScreen(this.id)));
   }
+  // The welcome screen belongs to the guild, so the write is offered on the
+  // guild as well; the answer is the screen as Discord stored it.
+  editWelcomeScreen(options: any, reason: string = ""): WelcomeScreen {
+    return new WelcomeScreen(this.client, this.id, {}).edit(options, reason);
+  }
+
   fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
   fetchTemplates(): Template[] {
     const data: any = this.client.rest.get(Routes.guildTemplates(this.id));

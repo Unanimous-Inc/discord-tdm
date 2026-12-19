@@ -2506,4 +2506,26 @@ export async fn run(): void {
     // audit-log reason looks like on the wire.
     eq(fake.header(-1, "x-audit-log-reason"), "no%20end", "with its reason, encoded");
   });
+  await area("welcome-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000021", name: "Welcome", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+
+    // discord.js writes the screen through the guild's own route and answers
+    // with the stored screen, reason in the audit log header.
+    answered(fake, { description: "say hi", enabled: true, welcome_channels: [] });
+    const screen: any = guild.editWelcomeScreen(
+      { enabled: true, description: "say hi" }, "opening");
+    eq(fake.last.method, "PATCH", "the screen is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000021/welcome-screen"),
+      "on the guild's welcome-screen route");
+    eq(fake.body(), { enabled: true, description: "say hi" }, "with what was asked");
+    eq(fake.header(-1, "x-audit-log-reason"), "opening", "and its reason");
+    eq(screen.description, "say hi", "the screen reads back what was stored");
+    eq(screen.enabled, true, "and says it is on");
+  });
 }
