@@ -295,6 +295,24 @@ export class Role {
     if (options.color !== undefined) { body.color = resolveColor(options.color); }
     if (options.hoist !== undefined) { body.hoist = options.hoist; }
     if (options.icon !== undefined) { body.icon = options.icon; }
+    // discord.js sends a role's colours as a `colors` object with snake_case
+    // keys, so a gradient is three of them and a null stop clears one.
+    if (options.colors !== undefined) {
+      const colors: any = {};
+      if (options.colors.primaryColor !== undefined) {
+        colors.primary_color = resolveColor(options.colors.primaryColor);
+      }
+      if (options.colors.secondaryColor !== undefined) {
+        colors.secondary_color = options.colors.secondaryColor === null
+          ? null : resolveColor(options.colors.secondaryColor);
+      }
+      if (options.colors.tertiaryColor !== undefined) {
+        colors.tertiary_color = options.colors.tertiaryColor === null
+          ? null : resolveColor(options.colors.tertiaryColor);
+      }
+      body.colors = colors;
+    }
+
     if (options.unicodeEmoji !== undefined) { body.unicode_emoji = options.unicodeEmoji; }
     if (options.mentionable !== undefined) { body.mentionable = options.mentionable; }
     if (options.permissions !== undefined) {
@@ -353,6 +371,12 @@ export class Role {
 
   setName(name: string): Role { return this.edit({ name: name }); }
   setColor(color: any): Role { return this.edit({ color: color }); }
+
+  // The gradient form of setColor: a role can carry two or three colours and
+  // Discord blends them. discord.js calls setColors, which edits with `colors`.
+  setColors(colors: any): Role { return this.edit({ colors: colors }); }
+
+
   setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }
   setHoist(hoist: boolean = true): Role { return this.edit({ hoist: hoist }); }
 
