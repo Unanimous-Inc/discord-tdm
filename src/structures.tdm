@@ -114,6 +114,19 @@ export fn messageFiles(options: any): any {
 
 // ---- User -----------------------------------------------------------------
 
+// Incident switches take a moment, and discord.js sends it as an ISO instant: a
+// Date is already one, a number is epoch milliseconds, and a string is parsed
+// the way every other timestamp in this tree is.
+fn incidentInstant(value: any): any {
+  if (value === null || value === undefined) { return null; }
+  if (typeof value === "number") { return new Date(value).toISOString(); }
+  if (typeof value === "string") {
+    return new Date(parseTimestamp(value)).toISOString();
+  }
+  return value.toISOString();
+}
+
+
 export class User {
   client: any;
   raw: any;
@@ -1987,6 +2000,22 @@ export class Guild {
       integrations: data.integrations ?? [], raw: data };
   }
   fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
+
+  // Incident actions are Discord's emergency switches: pause new invites and new
+  // DMs until a given moment. discord.js sends them as ISO instants and answers
+  // with what the API stored.
+  setIncidentActions(options: any): any {
+    const body: any = {};
+    if (options.invitesDisabledUntil !== undefined) {
+      body.invites_disabled_until = incidentInstant(options.invitesDisabledUntil);
+    }
+    if (options.dmsDisabledUntil !== undefined) {
+      body.dms_disabled_until = incidentInstant(options.dmsDisabledUntil);
+    }
+    return this.client.rest.put(Routes.guildIncidentActions(this.id), { body: body });
+  }
+
+
   fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
   // `widget.json` is the public widget: null when the guild has it switched
   // off, which is a real answer rather than a failure.

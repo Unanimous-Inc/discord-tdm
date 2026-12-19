@@ -77,6 +77,8 @@ export const Routes = {
   guildSticker: (id: string, stickerId: string): string =>
     "/guilds/" + id + "/stickers/" + stickerId,
   guildInvites: (id: string): string => "/guilds/" + id + "/invites",
+  guildIncidentActions: (id: string): string =>
+    "/guilds/" + id + "/incident-actions",
   guildWebhooks: (id: string): string => "/guilds/" + id + "/webhooks",
   guildScheduledEvents: (id: string): string =>
     "/guilds/" + id + "/scheduled-events",
