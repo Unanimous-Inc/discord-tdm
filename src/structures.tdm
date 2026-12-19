@@ -2374,6 +2374,11 @@ export class Invite {
   get expiresAt(): number | null {
     return this.expiresTimestamp === 0 ? null : this.expiresTimestamp;
   }
+  // The string forms: the link when the invite is used as text, the code when it
+  // is compared, which is how discord.js answers both.
+  toString(): string { return this.url; }
+  valueOf(): string { return this.code; }
+
   delete(reason: string = ""): any {
     return this.client.rest.delete(Routes.invite(this.code), { reason: reason });
   }
