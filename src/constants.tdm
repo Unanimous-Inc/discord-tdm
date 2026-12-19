@@ -347,6 +347,8 @@ export const PermissionFlagsBits = {
   SendVoiceMessages: 70368744177664,
   SendPolls: 562949953421312,
   UseExternalApps: 1125899906842624,
+  // The bit discord.js calls PinMessages, which the pinnable getter asks for.
+  PinMessages: 2251799813685248,
 };
 
 // ---- colors ---------------------------------------------------------------
