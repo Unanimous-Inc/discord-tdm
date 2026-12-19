@@ -1905,4 +1905,41 @@ export async fn run(): void {
     eq(guild.joinedAt.toISOString(), "2024-01-01T12:00:00.000Z",
       "and it is the joined_at instant");
   });
+  await area("guild-equals", () => {
+    const wire: any = wired();
+    const payload: any = {
+      id: "900000000000000091", name: "Same", icon: "abc123", owner_id: "1",
+      member_count: 3, roles: [], features: ["NEWS", "ANIMATED_ICON"],
+      verification_level: 2, splash: null, discovery_splash: null, available: true,
+    };
+    const same: any = {
+      id: "900000000000000091", name: "Same", icon: "abc123", owner_id: "1",
+      member_count: 3, roles: [], features: ["NEWS", "ANIMATED_ICON"],
+      verification_level: 2, splash: null, discovery_splash: null, available: true,
+    };
+    const a = new Guild(wire.client, payload);
+
+    // discord.js compares the fields, and the feature list by value: two payloads
+    // for the same guild are parsed into different arrays that mean the same.
+    eq(a.equals(new Guild(wire.client, same)), true,
+      "two payloads for one guild are equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000092", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["NEWS", "ANIMATED_ICON"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false, "another id is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Other",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["NEWS", "ANIMATED_ICON"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false, "another name is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [], features: ["NEWS"],
+      verification_level: 2, splash: null, discovery_splash: null,
+      available: true })), false, "a shorter feature list is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["ANIMATED_ICON", "NEWS"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false,
+      "the same features in another order are not equal");
+    eq(a.equals(null), false, "null is not a guild");
+  });
 }
