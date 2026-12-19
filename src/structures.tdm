@@ -144,6 +144,10 @@ export class User {
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
+  // bot that logs "this account is two years old" reads a Date, not a number.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   get tag(): string { return this.username + "#" + this.discriminator; }
   get displayName(): string {
     return this.globalName !== "" ? this.globalName : this.username;
@@ -1197,6 +1201,10 @@ export class Message {
     return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
   }
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
+  // bot that logs "this account is two years old" reads a Date, not a number.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   get editedAt(): number | null {
     return this.editedTimestamp === 0 ? null : this.editedTimestamp;
   }
