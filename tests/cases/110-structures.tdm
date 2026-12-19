@@ -2976,4 +2976,25 @@ export async fn run(): void {
     });
     eq(bare.coverImageURL(), null, "an event with no cover answers null");
   });
+  await area("rule-set-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000002", guild_id: "900000000000000001", name: "old",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // discord.js's setName is the edit with one field, and the reason with it.
+    answered(fake, { id: "950000000000000002", guild_id: "900000000000000001",
+      name: "renamed", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setName("renamed", "clearer");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { name: "renamed" }, "with only the name");
+    eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
+    eq(rule.name, "renamed", "the rule reads its name back");
+  });
 }

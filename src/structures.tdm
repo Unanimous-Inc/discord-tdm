@@ -3077,6 +3077,12 @@ export class AutoModerationRule {
     if (present(data, "exempt_channels")) { this.exemptChannels = data.exempt_channels; }
   }
 
+  // The rule's own setters are the edit with one field named, which is what
+  // discord.js declares them as; the reason goes with them.
+  setName(name: string, reason: string = ""): AutoModerationRule {
+    return this.edit({ name: name, reason: reason });
+  }
+
   delete(): any {
     return this.client.rest.delete(
       Routes.guildAutoModerationRule(this.guildId, this.id));
