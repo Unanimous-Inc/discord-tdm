@@ -2864,4 +2864,26 @@ export async fn run(): void {
     }, "with the API's own field names, top level and inside the options");
     eq(command.name, "new", "the command reads its name back");
   });
+  await area("event-location", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000235", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+      entity_metadata: { location: "the old place" },
+    });
+    eq(event.entityMetadata.location, "the old place", "the place it arrived with");
+
+    // discord.js sends the location inside entity_metadata, and nothing else.
+    answered(fake, { id: "940000000000000235", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-03-01T18:00:00Z", status: 1,
+      entity_metadata: { location: "Earth" } });
+    event.setLocation("Earth", "moved");
+    eq(fake.last.method, "PATCH", "the event is patched");
+    eq(fake.body(), { entity_metadata: { location: "Earth" } },
+      "with the location inside entity_metadata");
+    eq(fake.header(-1, "x-audit-log-reason"), "moved", "and its reason");
+  });
 }
