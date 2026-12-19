@@ -1557,10 +1557,20 @@ export class Message {
     return new Message(this.client, data);
   }
 
+  // Editing a message is the same payload as sending one, files included: an
+  // edit that drops the files answers 200 and uploads nothing, which is how a
+  // caller ends up with an edited caption and the old attachment.
   edit(options: any): Message {
     const payload = messagePayload(options);
-    const data = this.client.rest.patch(Routes.channelMessage(this.channelId, this.id),
-      { body: payload });
+    const files = messageFiles(options);
+    if (files === undefined) {
+      const data = this.client.rest.patch(
+        Routes.channelMessage(this.channelId, this.id), { body: payload });
+      return new Message(this.client, data);
+    }
+    const data = this.client.rest.patch(
+      Routes.channelMessage(this.channelId, this.id),
+      { body: payload, files: files });
     return new Message(this.client, data);
   }
 
