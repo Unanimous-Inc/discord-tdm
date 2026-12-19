@@ -2288,4 +2288,19 @@ export async fn run(): void {
     eq(make(4).isCanceled(), true, "4 is canceled");
     eq(make(4).isCompleted(), false, "a canceled event is not completed");
   });
+  await area("scheduled-event-created", () => {
+    const wire: any = wired();
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000241", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "event", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // The creation instant comes out of the snowflake, as it does on User and on
+    // Message, so an event answers the same question the same way.
+    eq(event.createdTimestamp, SnowflakeUtil.timestamp("940000000000000241"),
+      "createdTimestamp comes from the id");
+    eq(event.createdAt.getTime(), event.createdTimestamp, "createdAt is that date");
+  });
 }

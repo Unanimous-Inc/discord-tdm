@@ -2549,6 +2549,13 @@ export class GuildScheduledEvent {
   isCanceled(): boolean { return this.status === GuildScheduledEventStatus.Canceled; }
 
 
+
+  // When the event was created, from the id Discord minted for it - the same
+  // derivation every other structure here answers as a Date.
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
+
   fetch(): GuildScheduledEvent {
     const data = this.client.rest.get(
       Routes.guildScheduledEvent(this.guildId, this.id));
