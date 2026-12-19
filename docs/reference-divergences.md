@@ -23,3 +23,17 @@ divergence is not in this file, it is a defect.
   are identical; only the presence of the query string differs.
 - **If you change it:** change the helper for every caller in one unit, and update this entry in the
   same pull request. Do not special-case one structure.
+
+## An absent field on a user reads as empty
+
+- **The reference:** a user resolved from an id alone carries `username: undefined`, and `User#partial`
+  is the predicate that tells a caller so (`typeof this.username !== 'string'`).
+- **This tree:** every field of a user is typed, and an absent one reads as its empty form — `""` for
+  `username`, `""` for `globalName`, `null` for `avatar`. `User#partial` answers the same question by
+  asking whether that username is empty.
+- **Why:** a typed field holding `undefined` is a runtime type error in this language, not a missing
+  value, so the tree's fields have to have a value. The convention is the one `topic`, `parentId` and
+  `icon` already follow: absent reads empty, and a caller asking `partial` gets the truth.
+- **What the case pins:** a bare `{ id }` is partial with an empty name; a full payload is whole. It
+  never pins `undefined`.
+- **If you change it:** change the convention for every structure in one unit, and update this entry.
