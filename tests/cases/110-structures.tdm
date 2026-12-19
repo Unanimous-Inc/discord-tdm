@@ -2018,4 +2018,34 @@ export async fn run(): void {
     guild.setIncidentActions({ invitesDisabledUntil: null });
     eq(fake.body(), { invites_disabled_until: null }, "null clears the switch");
   });
+  await area("role-colors", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const role = new Role(wire.client, "900000000000000121", {
+      id: "900000000000000122", name: "gradient", color: 0, hoist: false,
+      position: 1, permissions: "0", managed: false, mentionable: false,
+    });
+
+    // discord.js's setColors edits with a `colors` object whose stops are the
+    // API's snake_case names, because a role can carry a gradient rather than one
+    // colour.
+    answered(fake, { id: "900000000000000122", name: "gradient", color: 16711680,
+      hoist: false, position: 1, permissions: "0", managed: false,
+      mentionable: false });
+    role.setColors({ primaryColor: "#ff0000", secondaryColor: "#00ff00" });
+    eq(fake.last.method, "PATCH", "setColors patches the role");
+    check(fake.last.url.endsWith("/guilds/900000000000000121/roles/900000000000000122"),
+      "on the role's route");
+    eq(fake.body(), { colors: { primary_color: 16711680, secondary_color: 65280 } },
+      "with the stops as numbers in the API's names");
+
+    // A null stop is how the reference clears a gradient, and it goes out as
+    // null rather than being dropped.
+    answered(fake, { id: "900000000000000122", name: "gradient", color: 16711680,
+      hoist: false, position: 1, permissions: "0", managed: false,
+      mentionable: false });
+    role.setColors({ primaryColor: "#ff0000", secondaryColor: null });
+    eq(fake.body(), { colors: { primary_color: 16711680, secondary_color: null } },
+      "a null stop clears the gradient");
+  });
 }
