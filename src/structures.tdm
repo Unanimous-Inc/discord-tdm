@@ -2557,6 +2557,63 @@ export class Presence {
 
 // ---- Application command ---------------------------------------------------
 
+// discord.js renames a command's fields on the way out: the localisations, the
+// permission string, the DM permission, the integration types, and each
+// option's own keys, recursively through a subcommand's children. A passthrough
+// sent the caller's spelling, which Discord ignores.
+fn commandOptionPatch(option: any): any {
+  const out: any = {};
+  if (option.type !== undefined) { out.type = option.type; }
+  if (option.name !== undefined) { out.name = option.name; }
+  if (option.nameLocalizations !== undefined) {
+    out.name_localizations = option.nameLocalizations;
+  }
+  if (option.description !== undefined) { out.description = option.description; }
+  if (option.descriptionLocalizations !== undefined) {
+    out.description_localizations = option.descriptionLocalizations;
+  }
+  if (option.required !== undefined) { out.required = option.required; }
+  if (option.autocomplete !== undefined) { out.autocomplete = option.autocomplete; }
+  if (option.choices !== undefined) { out.choices = option.choices; }
+  if (option.channelTypes !== undefined) { out.channel_types = option.channelTypes; }
+  if (option.minValue !== undefined) { out.min_value = option.minValue; }
+  if (option.maxValue !== undefined) { out.max_value = option.maxValue; }
+  if (option.options !== undefined) {
+    const subs: any[] = [];
+    for (const sub of option.options) { subs.push(commandOptionPatch(sub)); }
+    out.options = subs;
+  }
+  return out;
+}
+
+fn commandPatch(options: any): any {
+  const body: any = {};
+  if (options.name !== undefined) { body.name = options.name; }
+  if (options.nameLocalizations !== undefined) {
+    body.name_localizations = options.nameLocalizations;
+  }
+  if (options.description !== undefined) { body.description = options.description; }
+  if (options.descriptionLocalizations !== undefined) {
+    body.description_localizations = options.descriptionLocalizations;
+  }
+  if (options.options !== undefined) {
+    const list: any[] = [];
+    for (const option of options.options) { list.push(commandOptionPatch(option)); }
+    body.options = list;
+  }
+  if (options.defaultMemberPermissions !== undefined) {
+    body.default_member_permissions = options.defaultMemberPermissions;
+  }
+  if (options.dmPermission !== undefined) { body.dm_permission = options.dmPermission; }
+  if (options.nsfw !== undefined) { body.nsfw = options.nsfw; }
+  if (options.integrationTypes !== undefined) {
+    body.integration_types = options.integrationTypes;
+  }
+  if (options.contexts !== undefined) { body.contexts = options.contexts; }
+  return body;
+}
+
+
 export class ApplicationCommand {
   client: any;
   id: string;
@@ -2588,7 +2645,7 @@ export class ApplicationCommand {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)
       : Routes.applicationGuildCommand(this.applicationId, this.guildId, this.id);
-    const data = this.client.rest.patch(path, { body: options });
+    const data = this.client.rest.patch(path, { body: commandPatch(options) });
     this.name = data.name;
     return this;
   }
