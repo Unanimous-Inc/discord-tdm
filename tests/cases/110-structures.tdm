@@ -2464,4 +2464,23 @@ export async fn run(): void {
     eq(fake.body(), { description: "new words" }, "with only the description");
     eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
   });
+  await area("event-start-time", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000233", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // A Date, a number or an ISO string all reach Discord as an ISO instant.
+    answered(fake, { id: "940000000000000233", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-04-01T18:00:00.000Z", status: 1 });
+    event.setScheduledStartTime("2024-04-01T18:00:00Z", "moved");
+    eq(fake.last.method, "PATCH", "the start is patched");
+    eq(fake.body(), { scheduled_start_time: "2024-04-01T18:00:00.000Z" },
+      "as the API's own ISO field");
+    eq(fake.header(-1, "x-audit-log-reason"), "moved", "with its reason");
+  });
 }

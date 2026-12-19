@@ -2598,6 +2598,12 @@ export class GuildScheduledEvent {
     return this.edit({ description: description }, reason);
   }
 
+  // The start of an event is written as an ISO instant through the same edit;
+  // discord.js names the parameter for exactly that.
+  setScheduledStartTime(start: any, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ scheduledStartTime: start }, reason);
+  }
+
   // Cancelling, starting or completing an event is a status change; discord.js
   // writes it through the same edit.
   setStatus(status: number, reason: string = ""): GuildScheduledEvent {
