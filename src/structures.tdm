@@ -1587,6 +1587,11 @@ export class Guild {
     return this.edit({ rulesChannel: channel }, reason);
   }
 
+  // How strictly Discord scans media, on discord.js's 0-2 scale.
+  setExplicitContentFilter(level: number, reason: string = ""): Guild {
+    return this.edit({ explicitContentFilter: level }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

@@ -392,6 +392,14 @@ export async fn run(): void {
     eq(fake.body(), { rules_channel_id: "910000000000000010" },
       "the rules channel reaches the body");
     eq(fake.header(-1, "x-audit-log-reason"), "rules%20moved", "with its reason");
+    // The explicit-content filter level, as discord.js's
+    // setExplicitContentFilter sets it: edit() with the level, which reaches
+    // the wire as explicit_content_filter.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      explicit_content_filter: 2 });
+    named.setExplicitContentFilter(2, "stricter");
+    eq(fake.body(), { explicit_content_filter: 2 }, "the level reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "stricter", "with its reason");
 
   });
 
