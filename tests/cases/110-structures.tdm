@@ -2710,4 +2710,20 @@ export async fn run(): void {
     eq(hook.channel, channel, "and the cached one is the channel itself");
     eq(hook.channel.name, "general", "which reads as a channel");
   });
+  await area("channel-url", () => {
+    const wire: any = wired();
+    const channel: any = new TextChannel(wire.client, {
+      id: "910000000000000002", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+    eq(channel.url, "https://discord.com/channels/900000000000000001/910000000000000002",
+      "a guild channel links through its guild");
+
+    // A DM has no guild to put in the path, and discord.js writes @me there.
+    const dm: any = new DMChannel(wire.client, {
+      id: "910000000000000003", type: 1, recipients: [userData()],
+    });
+    eq(dm.url, "https://discord.com/channels/@me/910000000000000003",
+      "and a DM links as @me");
+  });
 }
