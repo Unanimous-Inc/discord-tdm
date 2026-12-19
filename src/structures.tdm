@@ -1205,6 +1205,13 @@ export class Message {
   // bot that logs "this account is two years old" reads a Date, not a number.
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
+
+  // discord.js reads the webhook a message came from when it was posted by one,
+  // rather than making a caller pass the id to the client by hand.
+  fetchWebhook(): Webhook {
+    return this.client.fetchWebhook(this.webhookId);
+  }
+
   get editedAt(): number | null {
     return this.editedTimestamp === 0 ? null : this.editedTimestamp;
   }
