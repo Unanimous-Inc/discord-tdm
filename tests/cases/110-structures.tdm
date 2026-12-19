@@ -2337,4 +2337,26 @@ export async fn run(): void {
       "createdTimestamp comes from the id");
     eq(hook.createdAt.getTime(), hook.createdTimestamp, "createdAt is that date");
   });
+  await area("webhook-avatar", () => {
+    const wire: any = wired();
+    const withAvatar = new Webhook(wire.client, {
+      id: "950000000000000221", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+      avatar: "abc123",
+    });
+    const plain = new Webhook(wire.client, {
+      id: "950000000000000222", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+      avatar: null,
+    });
+
+    // discord.js answers null when a webhook has no avatar, and the cdn path for
+    // one keyed by the webhook's id when it has.
+    eq(plain.avatarURL(), null, "no avatar is null");
+    eq(withAvatar.avatarURL(),
+      "https://cdn.discordapp.com/avatars/950000000000000221/abc123.png?size=128",
+      "the avatar is served off the webhook's id");
+    check(withAvatar.avatarURL({ size: 256 }).indexOf("size=256") > 0,
+      "avatarURL takes a size");
+  });
 }
