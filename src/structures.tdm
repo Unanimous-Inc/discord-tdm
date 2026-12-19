@@ -34,6 +34,13 @@ export fn cdnIcon(kind: string, id: string, hash: string, size: number = 128): s
   return CDN + "/" + kind + "/" + id + "/" + hash + "." + ext + "?size=" + size;
 }
 
+// A member's own avatar and banner live under the guild that gave them: the
+// hash is guild-scoped, so the same user shows a different picture in two guilds.
+export fn cdnMemberAsset(guildId: string, userId: string, kind: string, hash: any, size: number = 128): string {
+  const ext = String(hash).startsWith("a_") ? "gif" : "png";
+  return CDN + "/guilds/" + guildId + "/users/" + userId + "/" + kind + "/" + hash + "." + ext + "?size=" + size;
+}
+
 // ---- message payloads ------------------------------------------------------
 
 // A string is a content-only message; an object is a full payload.
@@ -436,6 +443,7 @@ export class GuildMember {
   premiumSinceTimestamp: number;
   communicationDisabledUntilTimestamp: number;
   avatar: any;
+  banner: any = null;
   flags: number;
 
   constructor(client: any, guildId: string, data: any) {
@@ -451,6 +459,7 @@ export class GuildMember {
     this.communicationDisabledUntilTimestamp =
       parseTimestamp(optional(data, "communication_disabled_until", null));
     this.avatar = optional(data, "avatar", null);
+    this.banner = optional(data, "banner", null);
     this.flags = optional(data, "flags", 0);
   }
 
@@ -487,7 +496,10 @@ export class GuildMember {
       this.communicationDisabledUntilTimestamp =
         parseTimestamp(data.communication_disabled_until);
     }
-    if (present(data, "avatar")) { this.avatar = data.avatar; }
+    // `avatar` and `banner` clear with a null: Discord sends the key with a null
+    // when a member drops their own picture, and discord.js takes the null.
+    if (hasKey(data, "avatar")) { this.avatar = data.avatar; }
+    if (hasKey(data, "banner")) { this.banner = data.banner; }
     if (present(data, "flags")) { this.flags = data.flags; }
   }
 
@@ -621,11 +633,29 @@ export class GuildMember {
     return new PermissionsBitField(out);
   }
 
+  // A member's guild avatar and banner are images of their own, shown beside the
+  // user avatar they carry everywhere. discord.js answers null when the member
+  // has not set one, so a caller can fall back instead of rendering a hole.
+  avatarURL(size: number = 128): string | null {
+    if (this.avatar === null || this.avatar === undefined || this.avatar === "") { return null; }
+    return cdnMemberAsset(this.guildId, this.id, "avatars", this.avatar, size);
+  }
+
+  bannerURL(size: number = 128): string | null {
+    if (this.banner === null || this.banner === undefined || this.banner === "") { return null; }
+    return cdnMemberAsset(this.guildId, this.id, "banners", this.banner, size);
+  }
+
   displayAvatarURL(size: number = 128): string {
-    if (this.avatar !== null && this.avatar !== undefined) {
-      return cdnAvatar(this.id, this.avatar, size);
-    }
+    const own: string | null = this.avatarURL(size);
+    if (own !== null) { return own; }
     return this.user.displayAvatarURL({ size: size });
+  }
+
+  displayBannerURL(size: number = 128): string | null {
+    const own: string | null = this.bannerURL(size);
+    if (own !== null) { return own; }
+    return this.user.bannerURL({ size: size });
   }
 
   // A member's guild flags are one field of the member edit; discord.js names
@@ -649,8 +679,10 @@ export class GuildMember {
     }
     const data = this.client.rest.patch(Routes.guildMember(this.guildId, this.id),
       { body: body, reason: reason });
-    this.nickname = memberNick(data);
-    this.raw = data;
+    // The answer is the member, not just its nickname: a role change, a timeout
+    // and a cleared avatar all come back here, and reading only the nick left
+    // every other field stale until the next gateway event.
+    this._patch(data);
     return this;
   }
 

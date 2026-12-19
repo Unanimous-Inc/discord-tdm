@@ -3252,4 +3252,50 @@ export async fn run(): void {
     });
     eq(plain.iconURL(), null, "a role with no icon answers null");
   });
+
+  await area("member-urls", () => {
+    const wire: any = wired();
+    const guildId: string = "900000000000000001";
+    const member: any = new GuildMember(wire.client, guildId, {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+      avatar: "a_memberavatar", banner: "memberbanner",
+    });
+
+    // A member's guild avatar is guild-scoped: discord.js builds it from the
+    // guild, the member and the hash, and answers null when there is none.
+    eq(member.avatarURL(),
+      "https://cdn.discordapp.com/guilds/900000000000000001/users/1174109840999087000/avatars/a_memberavatar.gif?size=128",
+      "the guild avatar is the member's own CDN path");
+    eq(member.avatarURL(64),
+      "https://cdn.discordapp.com/guilds/900000000000000001/users/1174109840999087000/avatars/a_memberavatar.gif?size=64",
+      "and the size is a query on it");
+    eq(member.bannerURL(),
+      "https://cdn.discordapp.com/guilds/900000000000000001/users/1174109840999087000/banners/memberbanner.png?size=128",
+      "the banner is its own path beside the avatar");
+
+    // The display forms are the fallbacks discord.js offers a caller who wants
+    // one image per member: the guild's if it exists, the user's otherwise.
+    eq(member.displayAvatarURL(), member.avatarURL(), "the display avatar is the member's");
+    eq(member.displayBannerURL(), member.bannerURL(), "and so is the display banner");
+
+    const plain: any = new GuildMember(wire.client, guildId, {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+      avatar: null, banner: null,
+    });
+    eq(plain.avatarURL(), null, "a member with no guild avatar answers null");
+    eq(plain.bannerURL(), null, "and no guild banner answers null");
+    eq(plain.displayAvatarURL(), plain.user.displayAvatarURL(),
+      "the display avatar falls back to the user's");
+    eq(plain.displayBannerURL(), plain.user.bannerURL(),
+      "and the display banner falls back with it");
+
+    // A member edit that drops the avatar clears it, so the fallback takes over
+    // again rather than the old picture staying for the life of the object.
+    answered(wire.fake, { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+      avatar: null, banner: null, nick: "renamed" });
+    member.setNickname("renamed");
+    eq(member.avatarURL(), null, "a patch carrying a null avatar clears it");
+    eq(member.displayAvatarURL(), plain.user.displayAvatarURL(),
+      "and the display avatar falls back again");
+  });
 }
