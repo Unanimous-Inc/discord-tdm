@@ -3089,4 +3089,41 @@ export async fn run(): void {
         mention_total_limit: 3 } },
       "and a limit set the same way keeps the keywords and the presets");
   });
+  await area("rule-set-exempt", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000007", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // One list at a time: setting the exempt channels must not touch the roles,
+    // which is the difference between a setter and a replace-everything edit.
+    answered(fake, { id: "950000000000000007", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: ["900000000000000002"], exempt_channels: [] });
+    rule.setExemptRoles(["900000000000000002"], "mods");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { exempt_roles: ["900000000000000002"] },
+      "with just the exempt roles");
+    eq(fake.header(-1, "x-audit-log-reason"), "mods", "and its reason");
+
+    const fresh: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000008", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: ["900000000000000002"], exempt_channels: [], creator_id: "1",
+    });
+    answered(fake, { id: "950000000000000008", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: ["900000000000000002"],
+      exempt_channels: ["910000000000000005"] });
+    fresh.setExemptChannels(["910000000000000005"]);
+    eq(fake.body(), { exempt_channels: ["910000000000000005"] },
+      "and the channels are their own field");
+  });
 }
