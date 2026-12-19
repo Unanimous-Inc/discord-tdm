@@ -2886,4 +2886,21 @@ export async fn run(): void {
       "with the location inside entity_metadata");
     eq(fake.header(-1, "x-audit-log-reason"), "moved", "and its reason");
   });
+  await area("message-edit-files", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const message: any = new Message(wire.client, messageData("920000000000000064"));
+
+    // discord.js sends an edited message through the same payload builder as a
+    // new one, so a file edit is multipart with the payload in its own part.
+    answered(fake, messageData("920000000000000064"));
+    message.edit({ content: "new caption", files: [{ name: "b.png", data: "MORE" }] });
+    eq(fake.last.method, "PATCH", "the edit is a PATCH");
+    check(fake.last.headers["content-type"].indexOf("multipart/form-data") === 0,
+      "an edit with a file is multipart");
+    check(fake.last.body.indexOf('name="payload_json"') > 0,
+      "the payload has its part");
+    check(fake.last.body.indexOf('filename="b.png"') > 0, "the file has its name");
+    check(fake.last.body.indexOf("MORE") > 0, "and its bytes");
+  });
 }
