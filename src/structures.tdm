@@ -9,7 +9,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
   bitRemove, resolveColor }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
-import { ChannelType, MessageFlags, ComponentType } from "./constants.tdm";
+import { ChannelType, MessageFlags, ComponentType, PermissionFlagsBits } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
@@ -422,6 +422,54 @@ export class GuildMember {
   }
 
   get id(): string { return this.user.id; }
+
+  // The position of the highest role this member holds. It is what decides
+  // whether one member may act on another, and it is the whole of the rule the
+  // reference uses for `manageable`.
+  get rolePosition(): number {
+    let top = 0;
+    const guild: any = this.guild;
+    if (guild !== undefined) {
+      for (const roleId of this.roles.keys()) {
+        const role: any = guild.roles.get(roleId);
+        if (role !== undefined && role.position > top) { top = role.position; }
+      }
+    }
+    return top;
+  }
+
+  // discord.js refuses this for the owner, for the client's own member, and for
+  // anyone whose highest role is not below the client's.
+  get manageable(): boolean {
+    const guild: any = this.guild;
+    if (guild === undefined) { return false; }
+    if (guild.ownerId === this.id) { return false; }
+    if (this.client.user !== null && this.id === this.client.user.id) { return false; }
+    if (this.client.user !== null && this.client.user.id === guild.ownerId) { return true; }
+    const me: any = guild.me;
+    if (me === null) { return false; }
+    return me.rolePosition > this.rolePosition;
+  }
+
+  get kickable(): boolean {
+    const me: any = this.guild === undefined ? null : this.guild.me;
+    if (me === null) { return false; }
+    return this.manageable && me.permissions.has(PermissionFlagsBits.KickMembers);
+  }
+
+  get bannable(): boolean {
+    const me: any = this.guild === undefined ? null : this.guild.me;
+    if (me === null) { return false; }
+    return this.manageable && me.permissions.has(PermissionFlagsBits.BanMembers);
+  }
+
+  get moderatable(): boolean {
+    const me: any = this.guild === undefined ? null : this.guild.me;
+    if (me === null) { return false; }
+    return !this.permissions.has(PermissionFlagsBits.Administrator) &&
+      this.manageable && me.permissions.has(PermissionFlagsBits.ModerateMembers);
+  }
+
   get guild(): any { return this.client.guilds.get(this.guildId); }
   get displayName(): string {
     return this.nickname !== "" ? this.nickname : this.user.displayName;
@@ -638,6 +686,15 @@ export class Channel {
   get guild(): any {
     return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
   }
+
+  // The documented name for what the member already answers: discord.js asks the
+  // channel for a user's permissions, and the member already resolves them from
+  // the guild's roles and this channel's overwrites in the API's order.
+  permissionsFor(member: any): PermissionsBitField {
+    if (member === undefined || member === null) { return new PermissionsBitField(0); }
+    return member.permissionsIn(this);
+  }
+
   get parent(): any {
     return this.parentId === "" ? undefined : this.client.channels.get(this.parentId);
   }
@@ -1234,6 +1291,56 @@ export class Message {
     return Math.floor(this.flags / MessageFlags.HasThread) % 2 === 1;
   }
 
+
+  // Whether the client may delete this message: its own in a DM, otherwise
+  // ManageMessages in the channel it sits in. discord.js also refuses the
+  // message types Discord will not let anyone delete, which is the same list.
+  get deletable(): boolean {
+    const mine: boolean = this.client.user !== null && this.client.user !== undefined &&
+      this.author.id === this.client.user.id;
+    if (this.guildId === "") { return mine; }
+    const channel: any = this.client.channels.get(this.channelId);
+    if (channel === undefined || channel === null) { return false; }
+    const me: any = channel.guild === undefined ? null : channel.guild.me;
+    if (me === null) { return false; }
+    return me.permissionsIn(channel).has(PermissionFlagsBits.ManageMessages);
+  }
+
+  // Only its own messages can be edited, and only where it can see the channel.
+  get editable(): boolean {
+    if (this.client.user === null || this.client.user === undefined) { return false; }
+    if (this.author.id !== this.client.user.id) { return false; }
+    if (this.guildId === "") { return true; }
+    const channel: any = this.client.channels.get(this.channelId);
+    if (channel === undefined || channel === null) { return false; }
+    const me: any = channel.guild === undefined ? null : channel.guild.me;
+    if (me === null) { return false; }
+    return me.permissionsIn(channel).has(PermissionFlagsBits.ViewChannel);
+  }
+
+  // Pinning needs ReadMessageHistory and PinMessages in the channel; a DM
+  // answers true because the reference does not police a DM's pins.
+  get pinnable(): boolean {
+    if (this.guildId === "") { return true; }
+    const channel: any = this.client.channels.get(this.channelId);
+    if (channel === undefined || channel === null) { return false; }
+    const me: any = channel.guild === undefined ? null : channel.guild.me;
+    if (me === null) { return false; }
+    const perms: any = me.permissionsIn(channel);
+    return perms.has(PermissionFlagsBits.ReadMessageHistory) &&
+      perms.has(PermissionFlagsBits.PinMessages);
+  }
+
+  // Only an announcement channel carries a crosspost, only a message that has
+  // not been crossposted already, and only one Discord posted as an ordinary
+  // message.
+  get crosspostable(): boolean {
+    const channel: any = this.client.channels.get(this.channelId);
+    if (channel === undefined || channel === null) { return false; }
+    if (channel.type !== ChannelType.GuildAnnouncement) { return false; }
+    return Math.floor(this.flags / MessageFlags.Crossposted) % 2 === 0;
+  }
+
   say(options: any): Message { return this.reply(options); }
 
   // A reply whose target no longer exists is an error by default, as it is in
@@ -1721,6 +1828,15 @@ export class Guild {
     const data: any = this.client.rest.post(Routes.guildTemplates(this.id),
       { body: { name: name, description: description } });
     return new Template(data);
+  }
+
+
+  // The client's own member in this guild: discord.js answers `members.me`, and
+  // every permission question about "can I act here" is asked of it.
+  get me(): any {
+    if (this.client.user === null || this.client.user === undefined) { return null; }
+    const cached: any = this.members.get(this.client.user.id);
+    return cached === undefined ? null : cached;
   }
 
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }

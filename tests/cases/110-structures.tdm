@@ -1724,4 +1724,109 @@ export async fn run(): void {
       "with the member as the recipient");
     eq(dm.id, "910000000000000061", "and the channel comes back");
   });
+  await area("permissions-resolution", () => {
+    // The shape that makes any of these getters interesting: a bot that is
+    // neither the owner nor an administrator, a target whose highest role sits
+    // below the bot's, a member above it, and a channel whose overwrites differ
+    // from the guild's answer.
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+
+    const roles: any[] = [
+      { id: "900000000000000071", name: "@everyone", color: 0, hoist: false, position: 0,
+        permissions: String(PermissionFlagsBits.ViewChannel), managed: false, mentionable: false },
+      // JavaScript's `|` is a 32-bit operation, and half of these bits live
+      // above it, so the value is written out rather than or-ed: KickMembers,
+      // BanMembers, ModerateMembers, ManageMessages, ReadMessageHistory and
+      // PinMessages.
+      { id: "900000000000000072", name: "mod", color: 0, hoist: false, position: 3,
+        permissions: "2252899325386758", managed: false, mentionable: false },
+      { id: "900000000000000073", name: "admin", color: 0, hoist: false, position: 5,
+        permissions: String(PermissionFlagsBits.Administrator), managed: false,
+        mentionable: false },
+      { id: "900000000000000074", name: "low", color: 0, hoist: false, position: 1,
+        permissions: "0", managed: false, mentionable: false },
+    ];
+    const guild = new Guild(client, {
+      id: "900000000000000071", name: "Perms", icon: null, owner_id: "100000000000000009",
+      member_count: 3, roles: roles,
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000072"], joined_at: "2024-01-01T00:00:00Z" },
+        { user: { id: "100000000000000007", username: "target", discriminator: "0" },
+          roles: ["900000000000000074"], joined_at: "2024-01-01T00:00:00Z" },
+        { user: { id: "100000000000000008", username: "admin", discriminator: "0" },
+          roles: ["900000000000000073"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+
+    const me: any = guild.me;
+    eq(me.user.id, "100000000000000001", "the client's own member is me");
+    eq(me.permissions.has(PermissionFlagsBits.KickMembers), true,
+      "the mod role's bits reach the member");
+    eq(me.permissions.has(PermissionFlagsBits.Administrator), false,
+      "and it is not an administrator");
+
+    const target: any = guild.members.get("100000000000000007");
+    eq(target.permissions.has(PermissionFlagsBits.ManageMessages), false,
+      "the target holds no such bit");
+    eq(target.manageable, true, "a member below the bot is manageable");
+    eq(target.kickable, true, "kickable with KickMembers");
+    eq(target.bannable, true, "bannable with BanMembers");
+    eq(target.moderatable, true, "moderatable with ModerateMembers");
+
+    const admin: any = guild.members.get("100000000000000008");
+    eq(admin.manageable, false, "a member above the bot is not manageable");
+
+    // The channel denies @everyone the view and allows the target nothing, so
+    // the guild answer and the channel answer differ - which is the point of
+    // resolving the overwrites rather than reading the role bits.
+    const channel = new TextChannel(client, {
+      id: "910000000000000071", type: 0, name: "mod-log", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: "0",
+          deny: String(PermissionFlagsBits.ViewChannel) },
+        { id: "100000000000000007", type: 1,
+          allow: String(PermissionFlagsBits.ViewChannel), deny: "0" },
+      ],
+      parent_id: null, last_message_id: null,
+    });
+    client.channels.set(channel.id, channel);
+    guild.channels.set(channel.id, channel);
+
+    eq(channel.permissionsFor(me).has(PermissionFlagsBits.ManageMessages), true,
+      "the bot keeps ManageMessages through the overwrites");
+    eq(channel.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "but @everyone's deny takes the view away");
+    eq(channel.permissionsFor(target).has(PermissionFlagsBits.ViewChannel), true,
+      "and the target's own overwrite puts it back");
+
+    // The message getters read the same resolution: the bot may delete what
+    // someone else wrote because it holds ManageMessages here, may edit only
+    // its own, and this is not an announcement channel to crosspost from.
+    const theirs = new Message(client,
+      messageData("920000000000000071", { guild_id: guild.id, channel_id: channel.id }));
+    eq(theirs.deletable, true, "someone else's message is deletable with ManageMessages");
+    eq(theirs.editable, false, "but not editable");
+    eq(theirs.pinnable, true, "and pinnable with PinMessages and history");
+    eq(theirs.crosspostable, false, "a text channel has nothing to crosspost");
+
+    // The bot's own message in a channel it cannot see is not editable either:
+    // the reference refuses above the author check, and so does this.
+    const ours = new Message(client, messageData("920000000000000072",
+      { guild_id: guild.id, channel_id: channel.id,
+        author: { id: "100000000000000001", username: "bot", discriminator: "0" } }));
+    eq(ours.editable, false, "its own message in a channel it cannot read is not editable");
+
+    // In a DM there is no channel to be denied by, so its own message is.
+    const dmSaid = new Message(client, messageData("920000000000000073",
+      { guild_id: "", channel_id: "910000000000000099",
+        author: { id: "100000000000000001", username: "bot", discriminator: "0" } }));
+    eq(dmSaid.editable, true, "its own message in a DM is editable");
+  });
 }
