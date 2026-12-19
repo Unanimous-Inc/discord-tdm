@@ -2470,10 +2470,22 @@ export class Webhook {
       { auth: false });
   }
 
-  edit(options: any): Webhook {
-    const data = this.client.rest.patch(Routes.webhook(this.id, this.token),
-      { body: options });
+  // discord.js names these `name`, `avatar` and `channel`, and sends the channel
+  // as `channel_id`. A webhook's own token is not allowed to move it, so the
+  // moment a channel is given the token leaves the path and the bot's own
+  // authentication carries the request.
+  edit(options: any, reason: string = ""): Webhook {
+    const body: any = {};
+    body.name = options.name !== undefined ? options.name : this.name;
+    if (options.avatar !== undefined) { body.avatar = options.avatar; }
+    const channel: string = options.channel !== undefined ? options.channel : "";
+    if (channel !== "") { body.channel_id = channel; }
+    const data: any = this.client.rest.patch(
+      Routes.webhook(this.id, channel === "" ? this.token : ""),
+      { body: body, reason: reason, auth: channel !== "" || this.token === "" });
     this.name = data.name;
+    if (data.avatar !== undefined) { this.avatar = data.avatar; }
+    if (data.channel_id !== undefined) { this.channelId = data.channel_id; }
     return this;
   }
 
