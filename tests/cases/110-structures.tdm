@@ -3126,4 +3126,26 @@ export async fn run(): void {
     eq(fake.body(), { exempt_channels: ["910000000000000005"] },
       "and the channels are their own field");
   });
+  await area("command-set-text", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000002", application_id: "970000000000000001",
+      name: "old", description: "old words", options: [], type: 1, version: "1",
+    });
+
+    // One field at a time: renaming a command does not resend its description,
+    // which is what keeps an edit from clearing what the caller did not mention.
+    answered(fake, { id: "960000000000000002", application_id: "970000000000000001",
+      name: "new", description: "old words", type: 1, version: "2" });
+    command.setName("new");
+    eq(fake.last.method, "PATCH", "the command is patched");
+    eq(fake.body(), { name: "new" }, "with just the name");
+    eq(command.name, "new", "and the command reads it back");
+
+    answered(fake, { id: "960000000000000002", application_id: "970000000000000001",
+      name: "new", description: "new words", type: 1, version: "3" });
+    command.setDescription("new words");
+    eq(fake.body(), { description: "new words" }, "and the description its own field");
+  });
 }

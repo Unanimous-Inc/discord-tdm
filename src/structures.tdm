@@ -2698,6 +2698,15 @@ export class ApplicationCommand {
     return this;
   }
 
+  // The command's two text fields, named the way discord.js names them; the
+  // edit underneath renames them for the wire.
+  setName(name: string): ApplicationCommand {
+    return this.edit({ name: name });
+  }
+  setDescription(description: string): ApplicationCommand {
+    return this.edit({ description: description });
+  }
+
   delete(): any {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)
