@@ -2319,6 +2319,19 @@ export class Webhook {
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
 
+
+  // The webhook's avatar, which Discord serves off its own cdn path keyed by the
+  // webhook's id rather than its channel.
+  avatarURL(options: any = null): string | null {
+    if (this.avatar === null || this.avatar === undefined || this.avatar === "") {
+      return null;
+    }
+    let size = 128;
+    if (options !== null && options.size !== undefined) { size = options.size; }
+    return cdnAvatar(this.id, this.avatar, size);
+  }
+
+
   fetchMessage(messageId: string, threadId: string = ""): any {
     let query = "";
     if (threadId !== "") { query = "thread_id=" + threadId; }
