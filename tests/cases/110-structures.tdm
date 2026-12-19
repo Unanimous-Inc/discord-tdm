@@ -509,6 +509,17 @@ export async fn run(): void {
     named.setPremiumProgressBarEnabled();
     eq(fake.body(), { premium_progress_bar_enabled: true },
       "and calling it with nothing turns the bar on");
+    // The guild's integrations, as discord.js's fetchIntegrations answers
+    // them: the API's own array on the guild's integrations route.
+    answered(fake, [{ id: "1", name: "twitch", type: "twitch" }]);
+    const integrations: any = guild.fetchIntegrations();
+    eq(fake.last.method, "GET", "fetchIntegrations is a GET");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/900000000000000001/integrations",
+      "on the guild's integrations route");
+    eq(integrations.length, 1, "and answers what the API listed");
+    eq(integrations[0].name, "twitch", "with its fields");
+    answered(fake, null);
+    eq(guild.fetchIntegrations().length, 0, "no body reads as an empty list");
   });
 
   await area("member", () => {
