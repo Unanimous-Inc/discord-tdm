@@ -2707,6 +2707,15 @@ export class ApplicationCommand {
     return this.edit({ description: description });
   }
 
+  // Localisations are their own field on the wire, and discord.js names a setter
+  // for each of the two translatable strings.
+  setNameLocalizations(nameLocalizations: any): ApplicationCommand {
+    return this.edit({ nameLocalizations: nameLocalizations });
+  }
+  setDescriptionLocalizations(descriptionLocalizations: any): ApplicationCommand {
+    return this.edit({ descriptionLocalizations: descriptionLocalizations });
+  }
+
   delete(): any {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)
