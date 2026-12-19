@@ -2870,9 +2870,62 @@ export class AutoModerationRule {
     return this;
   }
 
+  // discord.js renames every field of a rule edit to the API's own spelling,
+  // including the nested trigger metadata and each action's metadata, and sends
+  // the reason as the audit-log header. A passthrough sent none of the renames.
   edit(options: any): AutoModerationRule {
-    const data = this.client.rest.patch(
-      Routes.guildAutoModerationRule(this.guildId, this.id), { body: options });
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.eventType !== undefined) { body.event_type = options.eventType; }
+    if (options.triggerMetadata !== undefined) {
+      const meta: any = {};
+      if (options.triggerMetadata.keywordFilter !== undefined) {
+        meta.keyword_filter = options.triggerMetadata.keywordFilter;
+      }
+      if (options.triggerMetadata.regexPatterns !== undefined) {
+        meta.regex_patterns = options.triggerMetadata.regexPatterns;
+      }
+      if (options.triggerMetadata.presets !== undefined) {
+        meta.presets = options.triggerMetadata.presets;
+      }
+      if (options.triggerMetadata.allowList !== undefined) {
+        meta.allow_list = options.triggerMetadata.allowList;
+      }
+      if (options.triggerMetadata.mentionTotalLimit !== undefined) {
+        meta.mention_total_limit = options.triggerMetadata.mentionTotalLimit;
+      }
+      if (options.triggerMetadata.mentionRaidProtectionEnabled !== undefined) {
+        meta.mention_raid_protection_enabled =
+          options.triggerMetadata.mentionRaidProtectionEnabled;
+      }
+      body.trigger_metadata = meta;
+    }
+    if (options.actions !== undefined) {
+      const actions: any[] = [];
+      for (const action of options.actions) {
+        const entry: any = { type: action.type };
+        if (action.metadata !== undefined) {
+          const meta: any = {};
+          if (action.metadata.durationSeconds !== undefined) {
+            meta.duration_seconds = action.metadata.durationSeconds;
+          }
+          if (action.metadata.customMessage !== undefined) {
+            meta.custom_message = action.metadata.customMessage;
+          }
+          entry.metadata = meta;
+        }
+        actions.push(entry);
+      }
+      body.actions = actions;
+    }
+    if (options.enabled !== undefined) { body.enabled = options.enabled; }
+    if (options.exemptRoles !== undefined) { body.exempt_roles = options.exemptRoles; }
+    if (options.exemptChannels !== undefined) {
+      body.exempt_channels = options.exemptChannels;
+    }
+    const data: any = this.client.rest.patch(
+      Routes.guildAutoModerationRule(this.guildId, this.id),
+      { body: body, reason: options.reason !== undefined ? options.reason : "" });
     this._patch(data);
     return this;
   }

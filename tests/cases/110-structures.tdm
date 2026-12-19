@@ -2791,4 +2791,44 @@ export async fn run(): void {
     eq(stage.topic, "Ask away", "the instance reads its new topic");
     eq(stage.privacyLevel, 1, "and its new privacy level");
   });
+  await area("automod-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000001", guild_id: "900000000000000001", name: "old rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["a"] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // discord.js renames every field before it sends: the event type, the
+    // trigger metadata's inner keys, each action's metadata, and both exempt
+    // lists. The reason goes on the audit-log header, not in the body.
+    answered(fake, { id: "950000000000000001", guild_id: "900000000000000001",
+      name: "new rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["b"] },
+      actions: [{ type: 1, metadata: { duration_seconds: 60 } }], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.edit({
+      name: "new rule",
+      triggerMetadata: { keywordFilter: ["b"] },
+      actions: [{ type: 1, metadata: { durationSeconds: 60 } }],
+      enabled: true,
+      exemptRoles: [],
+      reason: "tighten it",
+    });
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000001/auto-moderation/rules/950000000000000001"),
+      "on the rule's route");
+    eq(fake.body(), {
+      name: "new rule",
+      trigger_metadata: { keyword_filter: ["b"] },
+      actions: [{ type: 1, metadata: { duration_seconds: 60 } }],
+      enabled: true,
+      exempt_roles: [],
+    }, "with the API's own field names, and only what was given");
+    eq(fake.header(-1, "x-audit-log-reason"), "tighten%20it",
+      "the reason on the header");
+    eq(rule.name, "new rule", "the rule reads its name back");
+  });
 }
