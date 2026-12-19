@@ -3647,4 +3647,64 @@ export async fn run(): void {
     eq(whole.partial, false, "a user with a payload is whole");
     eq(whole.displayName, "Arti", "and prints its name");
   });
+
+  await area("edit-onboarding", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      member_count: 1, verification_level: 0, roles: [], members: [], channels: [],
+    });
+
+    // Onboarding is a PUT of the whole flow, not a patch: the prompts, their
+    // options and the default channels, with the API's own field names.
+    answered(fake, { prompts: [], default_channel_ids: [], enabled: true, mode: 1 });
+    guild.editOnboarding({
+      enabled: true,
+      mode: 1,
+      defaultChannels: ["910000000000000001"],
+      prompts: [{
+        title: "What brings you here?",
+        singleSelect: true,
+        required: true,
+        inOnboarding: true,
+        type: 0,
+        options: [{
+          title: "Chatting", description: "say hello", emoji: "<:wave:1174109840999087000>",
+          roles: ["930000000000000001"], channels: ["910000000000000002"],
+        }],
+      }],
+    });
+    eq(fake.last.method, "PUT", "onboarding is replaced, not patched");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/onboarding",
+      "at the guild's onboarding route");
+    const body: any = fake.body();
+    eq(body.enabled, true, "the flow can be switched on");
+    eq(body.mode, 1, "with a mode");
+    eq(body.default_channel_ids, ["910000000000000001"],
+      "the default channels travel by id");
+    const prompt: any = body.prompts[0];
+    eq(prompt.title, "What brings you here?", "the prompt keeps its title");
+    eq(prompt.single_select, true, "and its single_select flag");
+    eq(prompt.in_onboarding, true, "and whether it shows on the way in");
+    check(typeof prompt.id === "string" && prompt.id !== "",
+      "a new prompt is given an id, because Discord requires the field");
+    const option: any = prompt.options[0];
+    eq(option.role_ids, ["930000000000000001"], "an option names its roles by id");
+    eq(option.channel_ids, ["910000000000000002"], "and its channels");
+    eq(option.emoji_name, "wave", "an emoji mention is split into its parts");
+    eq(option.emoji_id, "1174109840999087000", "including its id");
+
+    // An existing prompt keeps the id it was given, which is how Discord knows
+    // a prompt was edited rather than replaced.
+    answered(fake, { prompts: [], default_channel_ids: [], enabled: false, mode: 0 });
+    guild.editOnboarding({
+      prompts: [{
+        id: "940000000000000009", title: "Roles?", singleSelect: false,
+        required: false, inOnboarding: false, type: 0, options: [],
+      }],
+    });
+    eq(fake.body().prompts[0].id, "940000000000000009", "an existing prompt keeps its id");
+  });
 }

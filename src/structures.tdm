@@ -6,7 +6,7 @@
 
 import { Routes, REST } from "./rest.tdm";
 import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, bitOr,
-  bitRemove, resolveColor }
+  bitRemove, resolveColor, parseEmoji }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
@@ -2479,6 +2479,68 @@ export class Guild {
   }
 
   fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
+
+  // The onboarding flow a member walks on the way in. A caller names the prompts
+  // and their options; each prompt still needs an id, even a new one Discord
+  // will replace, so one is generated when the caller gives none.
+  editOnboarding(options: any): any {
+    const prompts: any[] = [];
+    if (options.prompts !== undefined) {
+      for (const prompt of options.prompts) {
+        const entries: any[] = [];
+        for (const option of prompt.options) {
+          const emoji: any = option.emoji === undefined || option.emoji === null
+            ? null : parseEmoji(option.emoji);
+          const channels: any[] = [];
+          if (option.channels !== undefined) {
+            for (const channel of option.channels) {
+              channels.push(typeof channel === "string" ? channel : channel.id);
+            }
+          }
+          const roles: any[] = [];
+          if (option.roles !== undefined) {
+            for (const role of option.roles) {
+              roles.push(typeof role === "string" ? role : role.id);
+            }
+          }
+          entries.push({
+            id: option.id === undefined ? null : option.id,
+            channel_ids: channels,
+            role_ids: roles,
+            title: option.title,
+            description: option.description,
+            emoji_animated: emoji === null ? undefined : emoji.animated,
+            emoji_id: emoji === null ? undefined : emoji.id,
+            emoji_name: emoji === null ? undefined : emoji.name,
+          });
+        }
+        prompts.push({
+          id: prompt.id === undefined || prompt.id === null
+            ? SnowflakeUtil.generate() : prompt.id,
+          title: prompt.title,
+          single_select: prompt.singleSelect,
+          required: prompt.required,
+          in_onboarding: prompt.inOnboarding,
+          type: prompt.type,
+          options: entries,
+        });
+      }
+    }
+    const defaults: any[] = [];
+    if (options.defaultChannels !== undefined) {
+      for (const channel of options.defaultChannels) {
+        defaults.push(typeof channel === "string" ? channel : channel.id);
+      }
+    }
+    const body: any = {
+      prompts: prompts,
+      default_channel_ids: defaults,
+      enabled: options.enabled,
+      mode: options.mode,
+    };
+    return this.client.rest.put(Routes.guildOnboarding(this.id),
+      { body: body, reason: options.reason === undefined ? "" : options.reason });
+  }
   fetchTemplates(): Template[] {
     const data: any = this.client.rest.get(Routes.guildTemplates(this.id));
     const out: Template[] = [];
