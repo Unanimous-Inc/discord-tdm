@@ -13,9 +13,7 @@ name: CI
 # The suite is two shards rather than one job. On the container a split moved no
 # work and only added preambles, because every job queued behind one instance;
 # on hosted runners the shards have their own machines and run at the same time,
-# so the gate is the slower shard instead of the sum. The `suite` job at the
-# bottom keeps the name the check list reads and turns a red shard into a red
-# `suite`.
+# so the gate is the slower shard instead of the sum.
 
 on:
   push:
@@ -138,20 +136,9 @@ jobs:
           printf 'shard %s/2: %d of %d case files\n' "$SHARD" "${#mine[@]}" "${#all[@]}"
           ./tests/run.sh "${mine[@]}"
 
-  # The name the check list and everyone's muscle memory read. A `needs:`
-  # fan-in, so a red shard turns `suite` red without anyone inspecting results
-  # over the API; `!cancelled()` so a failed sibling does not skip it into
-  # reporting success by default.
-  suite:
-    name: suite
-    needs: shard
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Every shard must have passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          command -v jq >/dev/null 2>&1 || { echo "ci: jq is missing from the runner image" >&2; exit 1; }
-          printf '%s\n' "$NEEDS"
-          printf '%s\n' "$NEEDS" | jq -e 'all(.[]; .result == "success")'
+# No `needs:` fan-in job. A matrix shard that fails already fails the run, and
+# nothing requires a check named `suite` any more: the repository has no branch
+# protection (the API answers 404), so the only thing a fan-in would keep is the
+# old check name - at the price of a third job that has to win its own runner
+# from the same pool at the end of every run. Measured on a saturated evening,
+# that tail job sat queued for minutes for ten seconds of work.
