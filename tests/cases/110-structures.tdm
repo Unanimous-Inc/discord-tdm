@@ -2693,4 +2693,21 @@ export async fn run(): void {
       new Date(derived.createdTimestamp).toISOString(),
       "and without one it falls back to the snowflake");
   });
+  await area("webhook-channel", () => {
+    const wire: any = wired();
+    const hook: any = new Webhook(wire.client, {
+      id: "880000000000000001", type: 1, name: "poster",
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // discord.js resolves the channel from the cache, and answers null when it
+    // is not there rather than an undefined that reads as a missing field.
+    eq(hook.channel, null, "an uncached channel is null");
+    const channel: any = wire.client._addChannel({
+      id: "910000000000000001", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+    eq(hook.channel, channel, "and the cached one is the channel itself");
+    eq(hook.channel.name, "general", "which reads as a channel");
+  });
 }

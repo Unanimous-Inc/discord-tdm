@@ -2479,6 +2479,14 @@ export class Webhook {
     return "https://discord.com/api/webhooks/" + this.id + "/" + this.token;
   }
 
+  // A webhook names its channel; the object is only there if it is cached, and
+  // discord.js answers null rather than undefined for a channel it does not hold.
+  get channel(): any {
+    if (this.channelId === "") { return null; }
+    const channel: any = this.client.channels.get(this.channelId);
+    return channel === undefined ? null : channel;
+  }
+
   toString(): string { return this.url; }
 }
 
