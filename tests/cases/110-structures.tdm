@@ -2578,4 +2578,21 @@ export async fn run(): void {
     check(refused, "a public thread refuses to be made invitable");
     eq(fake.count, 0, "and nothing was sent");
   });
+  await area("thread-pin", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000295", type: 11, name: "pinned soon", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", flags: 0,
+    });
+
+    // discord.js's `pin` adds ChannelFlags.Pinned to the thread's flags word.
+    answered(fake, { id: "920000000000000295", type: 11, name: "pinned soon",
+      guild_id: "900000000000000001", flags: 2 });
+    thread.pin("keep it");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { flags: 2 }, "with the pinned flag added");
+    eq(thread.flags, 2, "and the thread knows it");
+  });
 }

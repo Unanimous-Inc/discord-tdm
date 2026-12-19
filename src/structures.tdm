@@ -9,7 +9,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
   bitRemove, resolveColor }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
-import { ChannelType, MessageFlags, ComponentType, PermissionFlagsBits,
+import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
   GuildScheduledEventStatus } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 import { WebhookType } from "./constants.tdm";
@@ -1159,6 +1159,15 @@ export class ThreadChannel extends TextChannel {
       throw "setInvitable: only a private thread can be made invitable";
     }
     this.edit({ invitable: invitable }, reason);
+    return this;
+  }
+
+  // A forum thread is pinned by a channel flag, so pinning is an edit of the
+  // flags word rather than a separate route.
+  pin(reason: string = ""): ThreadChannel {
+    const flags: number = bitOr(this.flags, ChannelFlags.Pinned);
+    this.edit({ flags: flags }, reason);
+    this.flags = flags;
     return this;
   }
 
