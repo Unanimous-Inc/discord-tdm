@@ -1607,6 +1607,11 @@ export class Guild {
     return this.edit({ icon: icon }, reason);
   }
 
+  // The guild's invite splash, for servers with a vanity URL.
+  setSplash(splash: any, reason: string = ""): Guild {
+    return this.edit({ splash: splash }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
