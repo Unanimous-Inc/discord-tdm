@@ -1170,6 +1170,16 @@ export class VoiceChannel extends Channel {
   }
 
 
+
+  // How many people may sit in a voice channel at once; 0 means no limit, which is
+  // the value Discord sends for a channel with no cap.
+  setUserLimit(userLimit: number): VoiceChannel {
+    this.edit({ user_limit: userLimit });
+    this.userLimit = userLimit;
+    return this;
+  }
+
+
   constructor(client: any, data: any) {
     super(client, data);
     this.bitrate = optional(data, "bitrate", 0);
