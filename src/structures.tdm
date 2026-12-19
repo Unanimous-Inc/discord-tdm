@@ -1592,6 +1592,11 @@ export class Guild {
     return this.edit({ explicitContentFilter: level }, reason);
   }
 
+  // How loudly a new message notifies, on discord.js's 0-1 scale.
+  setDefaultMessageNotifications(level: number, reason: string = ""): Guild {
+    return this.edit({ defaultMessageNotifications: level }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
