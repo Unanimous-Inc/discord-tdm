@@ -1160,6 +1160,16 @@ export class VoiceChannel extends Channel {
   rtcRegion: string = "";
   videoQualityMode: number = 0;
 
+
+  // A voice channel's bitrate, which Discord caps by tier. discord.js sends the
+  // number as the API's `bitrate` field.
+  setBitrate(bitrate: number): VoiceChannel {
+    this.edit({ bitrate: bitrate });
+    this.bitrate = bitrate;
+    return this;
+  }
+
+
   constructor(client: any, data: any) {
     super(client, data);
     this.bitrate = optional(data, "bitrate", 0);

@@ -2187,4 +2187,24 @@ export async fn run(): void {
     eq(fake.body(), { default_auto_archive_duration: 10080 },
       "with the minutes under the API's name");
   });
+  await area("voice-bitrate", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new VoiceChannel(wire.client, {
+      id: "910000000000000261", type: 2, name: "Voice", guild_id: "900000000000000001",
+      position: 0, permission_overwrites: [], parent_id: null, bitrate: 64000,
+      user_limit: 0, rtc_region: null,
+    });
+
+    // discord.js's setBitrate patches the channel and answers it, which is how a
+    // bot raises a voice channel's quality above Discord's default 64 kbps.
+    answered(fake, { id: "910000000000000261", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 128000, user_limit: 0, rtc_region: null });
+    const after: any = channel.setBitrate(128000);
+    eq(fake.last.method, "PATCH", "setBitrate patches");
+    check(fake.last.url.endsWith("/channels/910000000000000261"), "the channel's route");
+    eq(fake.body(), { bitrate: 128000 }, "with the bitrate in bits");
+    eq(after.bitrate, 128000, "and the channel reads back the new bitrate");
+  });
 }
