@@ -2505,6 +2505,40 @@ export class GuildScheduledEvent {
     return "https://discord.com/events/" + this.guildId + "/" + this.id;
   }
 
+
+  // Editing a scheduled event is one PATCH. discord.js renames the caller's
+  // fields to the API's own and sends the instants as ISO strings, and answers
+  // the event so a caller can read the change back.
+  edit(options: any, reason: string = ""): GuildScheduledEvent {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.description !== undefined) { body.description = options.description; }
+    if (options.status !== undefined) { body.status = options.status; }
+    if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
+    if (options.entityType !== undefined) { body.entity_type = options.entityType; }
+    if (options.channelId !== undefined) { body.channel_id = options.channelId; }
+    if (options.scheduledStartTime !== undefined) {
+      body.scheduled_start_time = incidentInstant(options.scheduledStartTime);
+    }
+    if (options.scheduledEndTime !== undefined) {
+      body.scheduled_end_time = incidentInstant(options.scheduledEndTime);
+    }
+    const data: any = this.client.rest.patch(
+      Routes.guildScheduledEvent(this.guildId, this.id),
+      { body: body, reason: reason });
+    this.raw = data;
+    if (data.name !== undefined) { this.name = data.name; }
+    if (data.status !== undefined) { this.status = data.status; }
+    return this;
+  }
+
+  // Cancelling, starting or completing an event is a status change; discord.js
+  // writes it through the same edit.
+  setStatus(status: number, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ status: status }, reason);
+  }
+
+
   fetch(): GuildScheduledEvent {
     const data = this.client.rest.get(
       Routes.guildScheduledEvent(this.guildId, this.id));
