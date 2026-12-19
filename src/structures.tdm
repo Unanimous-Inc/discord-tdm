@@ -281,6 +281,9 @@ export class Role {
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
+  // number form stays for anything that compares or orders by it.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
   get hexColor(): string {
     return "#" + this.color.toString(16).padStart(6, "0");
   }
@@ -822,6 +825,9 @@ export class Channel {
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
+  // number form stays for anything that compares or orders by it.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
   get guild(): any {
     return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
   }
@@ -1860,6 +1866,9 @@ export class Guild {
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
+  // number form stays for anything that compares or orders by it.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
 
   // When the client user joined the guild. discord.js answers a Date built from
   // joinedTimestamp, and a bot reads it to answer "how long have we been here?".

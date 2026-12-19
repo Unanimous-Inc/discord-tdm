@@ -3298,4 +3298,39 @@ export async fn run(): void {
     eq(member.displayAvatarURL(), plain.user.displayAvatarURL(),
       "and the display avatar falls back again");
   });
+
+
+  await area("snowflake-dates", () => {
+    const wire: any = wired();
+
+    // A snowflake carries its creation time. discord.js answers it twice, as the
+    // number and as the Date, and three structures in this tree answered only
+    // the number, so a caller who wanted a date had to build one itself.
+    const role: any = new Role(wire.client, "900000000000000001", {
+      id: "930000000000000001", name: "mods", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    });
+    eq(role.createdTimestamp, 1641799678564, "the role's timestamp is its snowflake's");
+    eq(role.createdAt.getTime(), 1641799678564, "and the date is that instant");
+
+    const channel: any = new CategoryChannel(wire.client, {
+      id: "995000000000000001", type: 4, name: "Rooms", guild_id: "900000000000000001",
+      position: 0, permission_overwrites: [], parent_id: null,
+    });
+    eq(channel.createdTimestamp, 1657296886206, "a category's timestamp is its snowflake's");
+    eq(channel.createdAt.getTime(), 1657296886206,
+      "and the date is that instant, inherited rather than repeated");
+
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      member_count: 1, verification_level: 0, roles: [], emojis: [],
+    });
+    eq(guild.createdTimestamp, 1634647121191, "a guild's timestamp is its snowflake's");
+    eq(guild.createdAt.getTime(), 1634647121191, "and the date is that instant");
+
+    // A channel built from a thread or a DM payload reads the same, because the
+    // date lives on the base every channel extends.
+    const text: any = wire.client._addChannel(channelData("910000000000000001"));
+    eq(text.createdAt.getTime(), 1637031306982, "a text channel dates its snowflake too");
+  });
 }
