@@ -1120,6 +1120,10 @@ export class TextChannel extends Channel {
   }
 
   typing(): any { return this.client.rest.post(Routes.channelTyping(this.id)); }
+  // discord.js's name for the same call: a bot ported from it asks for
+  // `sendTyping()` before it starts a slow answer, and this tree only had the
+  // shorter name.
+  sendTyping(): any { return this.typing(); }
 
   createThread(options: any): any {
     const data = this.client.rest.post(Routes.channelThreads(this.id), {

@@ -3608,4 +3608,27 @@ export async fn run(): void {
     member.deleteDM();
     eq(fake.last.method, "DELETE", "and closing it goes through the same route");
   });
+
+  await area("send-typing", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(
+      channelData("910000000000000001"));
+
+    // A bot shows "typing..." while it works out a slow answer; discord.js asks
+    // for sendTyping, which is the name this tree was missing.
+    answered(fake, {});
+    channel.sendTyping();
+    eq(fake.last.method, "POST", "typing is a post");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/typing",
+      "to the channel's typing endpoint");
+
+    // The tree's own name still works, and both go to the same route.
+    answered(fake, {});
+    channel.typing();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/typing",
+      "the shorter name reaches the same place");
+  });
 }
