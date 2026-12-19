@@ -12,6 +12,7 @@ import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, PermissionFlagsBits,
   GuildScheduledEventStatus } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
+import { WebhookType } from "./constants.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
 
@@ -2329,6 +2330,18 @@ export class Webhook {
     let size = 128;
     if (options !== null && options.size !== undefined) { size = options.size; }
     return cdnAvatar(this.id, this.avatar, size);
+  }
+
+
+
+  // The four kinds of webhook discord.js distinguishes, by the type number
+  // Discord sends: 1 incoming, 2 channel follower, 3 application.
+  isIncoming(): boolean { return this.type === WebhookType.Incoming; }
+  isChannelFollower(): boolean { return this.type === WebhookType.ChannelFollower; }
+  isApplicationCreated(): boolean { return this.type === WebhookType.Application; }
+  isUserCreated(): boolean {
+    return Boolean(this.type === WebhookType.Incoming && this.owner !== null &&
+      !this.owner.bot);
   }
 
 
