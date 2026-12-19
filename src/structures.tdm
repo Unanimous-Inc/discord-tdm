@@ -3101,6 +3101,7 @@ export class StageInstance {
   privacyLevel: number;
   discoverableDisabled: boolean;
   creatorId: string;
+  guildScheduledEventId: any;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3112,6 +3113,19 @@ export class StageInstance {
     this.privacyLevel = data.privacy_level;
     this.discoverableDisabled = data.send_start_notification === true;
     this.creatorId = data.created_by ?? "";
+    this.guildScheduledEventId = data.guild_scheduled_event_id ?? null;
+  }
+
+  // Where the instance is: discord.js answers the channel and the guild it
+  // belongs to, resolved through the client's caches, and null when the client
+  // has not seen one of them.
+  get guild(): any {
+    if (this.guildId === undefined || this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+  get channel(): any {
+    if (this.channelId === undefined || this.channelId === "") { return undefined; }
+    return this.client.channels.get(this.channelId);
   }
 
   // A stage instance's id is a snowflake, so its creation time is in it, the

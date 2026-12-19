@@ -3506,4 +3506,38 @@ export async fn run(): void {
     eq(fake.header(-1, "x-audit-log-reason"), "back%20to%20messages",
       "it is the audit-log reason on the request");
   });
+
+  await area("stage-location", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      member_count: 1, verification_level: 0, roles: [], members: [], channels: [],
+    });
+    wire.client.guilds.set("900000000000000001", guild);
+    wire.client._addChannel(channelData("910000000000000001", { type: 13 }));
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000003", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything", privacy_level: 2,
+      guild_scheduled_event_id: "980000000000000009",
+    });
+
+    // An instance can name where it is: discord.js answers the channel and the
+    // guild, resolved through the client's caches rather than from the payload.
+    eq(stage.channel.id, "910000000000000001", "the channel resolves through the cache");
+    eq(stage.guild.id, "900000000000000001", "and so does the guild");
+
+    // The scheduled event it belongs to is a second field of the payload the
+    // tree dropped; a caller fetching the event needs the id to ask with.
+    eq(stage.guildScheduledEventId, "980000000000000009",
+      "the event's id is carried, not dropped");
+
+    // A channel the client has not seen answers undefined rather than a new
+    // object: the tree's existing shape for a missing cache entry.
+    const elsewhere: any = new StageInstance(wire.client, {
+      id: "940000000000000004", guild_id: "900000000000000099",
+      channel_id: "910000000000000099", topic: "gone", privacy_level: 2,
+    });
+    eq(elsewhere.channel, undefined, "an uncached channel answers undefined");
+    eq(elsewhere.guild, undefined, "and an uncached guild too");
+  });
 }
