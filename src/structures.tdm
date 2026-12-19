@@ -1461,6 +1461,71 @@ export class Sticker {
   toString(): string { return this.name; }
 }
 
+// ---- clean content ---------------------------------------------------------
+//
+// discord.js's `cleanContent` resolves every bit of markup a reader would not
+// see: a mention becomes the name it points at, a command or emoji mention
+// loses its id. Anything it cannot resolve is left exactly as written, which is
+// the rule the reference follows for a mention of something not cached.
+fn cleanMention(inner: string, channel: any): string {
+  const whole: string = "<" + inner + ">";
+  // A command mention is `</name:id>` and an emoji is `<a:name:id>` or
+  // `<:name:id>`; both keep their name and drop the id.
+  const parts = inner.split(":");
+  if (inner.startsWith("/")) {
+    if (parts.length >= 2) { return parts[0]; }
+    return whole;
+  }
+  if (inner.startsWith("a:")) {
+    if (parts.length === 3) { return ":" + parts[1] + ":"; }
+    return whole;
+  }
+  if (inner.startsWith(":")) {
+    if (parts.length === 3) { return ":" + parts[1] + ":"; }
+    return whole;
+  }
+  if (inner.startsWith("@&")) {
+    if (channel.type === 1) { return whole; }
+    const guild: any = channel.guild;
+    if (guild === undefined || guild === null) { return whole; }
+    const role: any = guild.roles.get(inner.slice(2));
+    if (role === undefined) { return whole; }
+    return "@" + role.name;
+  }
+  if (inner.startsWith("@")) {
+    const mentionId: string = inner.startsWith("@!") ? inner.slice(2) : inner.slice(1);
+    const guild: any = channel.guild;
+    if (guild !== undefined && guild !== null) {
+      const member: any = guild.members.get(mentionId);
+      if (member !== undefined) { return "@" + member.displayName; }
+    }
+    const user: any = channel.client.users.get(mentionId);
+    if (user !== undefined) { return "@" + user.displayName; }
+    return whole;
+  }
+  if (inner.startsWith("#")) {
+    const target: any = channel.client.channels.get(inner.slice(1));
+    if (target === undefined) { return whole; }
+    return "#" + target.name;
+  }
+  return whole;
+}
+
+export fn cleanContentText(text: string, channel: any): string {
+  let out: string = "";
+  let i: number = 0;
+  const n: number = text.length;
+  while (i < n) {
+    if (text.charCodeAt(i) !== 60) { out = out + text.charAt(i); i = i + 1; continue; }
+    let j: number = i + 1;
+    while (j < n && text.charCodeAt(j) !== 62) { j = j + 1; }
+    if (j >= n) { return out + text.slice(i); }
+    out = out + cleanMention(text.slice(i + 1, j), channel);
+    i = j + 1;
+  }
+  return out;
+}
+
 export class MessageReaction {
   emoji: Emoji;
   count: number;
@@ -1541,6 +1606,16 @@ export class Message {
   }
 
   get channel(): any { return this.client.channels.get(this.channelId); }
+
+  // The content as a reader would see it: mentions resolved to names, command
+  // and emoji mentions reduced to the name alone, and null when there is no
+  // content or no channel to resolve against, which is what discord.js answers.
+  get cleanContent(): any {
+    if (this.content === null || this.content === undefined) { return null; }
+    const where: any = this.channel;
+    if (where === undefined || where === null) { return null; }
+    return cleanContentText(this.content, where);
+  }
   get guild(): any {
     return this.guildId === "" ? undefined : this.client.guilds.get(this.guildId);
   }

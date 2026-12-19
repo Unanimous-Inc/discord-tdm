@@ -3375,4 +3375,47 @@ export async fn run(): void {
     eq(rule.createdTimestamp, 1641799678564, "the timestamp is the rule's snowflake");
     eq(rule.createdAt.getTime(), 1641799678564, "and the date is that instant");
   });
+
+
+  await area("clean-content", () => {
+    const wire: any = wired();
+    const client: any = wire.client;
+    const guild: any = new Guild(client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      member_count: 2, verification_level: 0,
+      roles: [{ id: "930000000000000001", name: "mods", color: 0, hoist: false,
+        position: 1, permissions: "0", managed: false, mentionable: false }],
+      members: [{ user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+        nick: "Arti the mod" }],
+      channels: [],
+    });
+    client.guilds.set("900000000000000001", guild);
+    client._addChannel(channelData("910000000000000001"));
+
+    // A mention reads as the name a person would see, and a member's nickname
+    // wins over the user name, which is the order discord.js resolves in.
+    const message: any = new Message(client, messageData("920000000000000071", {
+      content: "hi <@1174109840999087000> in <#910000000000000001> with " +
+        "<@&930000000000000001> <:wave:1174109840999087000> </ping:1>",
+    }));
+    eq(message.cleanContent,
+      "hi @Arti the mod in #general with @mods :wave: /ping",
+      "every form of markup resolves to the text a reader sees");
+
+    // A mention of something the client has not cached stays exactly as it was
+    // written: guessing a name would be worse than showing the id.
+    const unknown: any = new Message(client, messageData("920000000000000072", {
+      content: "<@1174109840999087999> and <#910000000000000099> and <@&930000000000000099>",
+    }));
+    eq(unknown.cleanContent,
+      "<@1174109840999087999> and <#910000000000000099> and <@&930000000000000099>",
+      "an uncached mention is left alone");
+
+    // discord.js answers null rather than a string when there is nothing to
+    // resolve against, so a caller can tell "no text" from "empty text".
+    const elsewhere: any = new Message(client, messageData("920000000000000073", {
+      channel_id: "910000000000000099", content: "hi <@1174109840999087000>",
+    }));
+    eq(elsewhere.cleanContent, null, "a message whose channel is not cached answers null");
+  });
 }
