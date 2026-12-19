@@ -3020,6 +3020,11 @@ export class StageInstance {
     this.creatorId = data.created_by ?? "";
   }
 
+  // A stage instance's id is a snowflake, so its creation time is in it, the
+  // same way a command's or a channel's is.
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   // discord.js names the privacy level the caller's way and sends the API's own
   // `privacy_level`; a camelCase key is ignored by Discord, so the straight
   // passthrough this replaces sent nothing for it.
