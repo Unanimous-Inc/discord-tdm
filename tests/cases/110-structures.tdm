@@ -2630,4 +2630,23 @@ export async fn run(): void {
     eq(fake.body(), { applied_tags: ["b", "c"] }, "with the tag ids");
     eq(thread.appliedTags, ["b", "c"], "and the thread reads them back");
   });
+  await area("member-flags", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const member: any = new GuildMember(wire.client, "900000000000000001", {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z", flags: 0,
+    });
+
+    // discord.js writes a member's guild flags through the member edit, and
+    // sends nothing else.
+    answered(fake, { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+      flags: 4 });
+    member.setFlags(4, "marked");
+    eq(fake.last.method, "PATCH", "the member is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000001/members/1174109840999087000"),
+      "on the member's route");
+    eq(fake.body(), { flags: 4 }, "with just the flags");
+    eq(fake.header(-1, "x-audit-log-reason"), "marked", "and its reason");
+    eq(member.flags, 4, "the member reads them back");
+  });
 }
