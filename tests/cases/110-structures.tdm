@@ -1987,4 +1987,35 @@ export async fn run(): void {
     });
     eq(orphan.editable, false, "a role with no guild to ask is not editable");
   });
+  await area("guild-incident-actions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000111", name: "Incidents", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js PUTs the two switches to the guild's incident-actions route and
+    // sends their instants as ISO strings; the same route reads them back.
+    answered(fake, { invites_disabled_until: "2024-03-01T00:00:00.000Z",
+      dms_disabled_until: "2024-03-02T00:00:00.000Z" });
+    const stored: any = guild.setIncidentActions({
+      invitesDisabledUntil: 1709251200000,
+      dmsDisabledUntil: "2024-03-02T00:00:00Z",
+    });
+    eq(fake.last.method, "PUT", "setIncidentActions puts");
+    check(fake.last.url.endsWith("/guilds/900000000000000111/incident-actions"),
+      "to the guild's incident-actions route");
+    eq(fake.body(), { invites_disabled_until: "2024-03-01T00:00:00.000Z",
+      dms_disabled_until: "2024-03-02T00:00:00.000Z" },
+      "with both instants as ISO strings");
+    eq(stored.dms_disabled_until, "2024-03-02T00:00:00.000Z",
+      "and the answer is what the API stored");
+
+    // Clearing one is a null, not an omission, and a switch left out of the call
+    // is not in the body at all.
+    answered(fake, { invites_disabled_until: null, dms_disabled_until: null });
+    guild.setIncidentActions({ invitesDisabledUntil: null });
+    eq(fake.body(), { invites_disabled_until: null }, "null clears the switch");
+  });
 }
