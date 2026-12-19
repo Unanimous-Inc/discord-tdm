@@ -3191,4 +3191,22 @@ export async fn run(): void {
     command.setDMPermission();
     eq(fake.body(), { dm_permission: true }, "and the DM permission is its own field");
   });
+  await area("command-set-options", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000005", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // A subcommand's own options are renamed too, one level down, which is what
+    // makes this more than a wrapper over a raw edit.
+    answered(fake, { id: "960000000000000005", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setOptions([{ type: 1, name: "sub", description: "a subcommand",
+      options: [{ type: 3, name: "who", description: "who", channelTypes: [0] }] }]);
+    eq(fake.body(), { options: [{ type: 1, name: "sub", description: "a subcommand",
+      options: [{ type: 3, name: "who", description: "who", channel_types: [0] }] }] },
+      "the options travel renamed, including the nested ones");
+  });
 }
