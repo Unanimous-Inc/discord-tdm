@@ -178,6 +178,27 @@ export class User {
     return CDN + "/embed/avatars/" +
       (Math.floor(Number(this.id) / 4194304) % 6) + ".png";
   }
+  // The DM channel with this user, if the client has opened or seen one, and the
+  // call that closes it. discord.js answers both from the user, and a bot that
+  // talks in DMs needs the pair: find the conversation, then end it.
+  get dmChannel(): any {
+    // `this` is read through a typed local: a getter that reaches into
+    // `this.client.channels` directly is mistyped by the compiler, which reads
+    // the receiver as the Client and cannot find the user's own fields.
+    const me: any = this;
+    const list: any[] = me.client.channels.values();
+    for (const c of list) {
+      if (c.recipient !== undefined && c.recipient !== null &&
+        c.recipient.id === me.id) {
+        return c;
+      }
+    }
+    return null;
+  }
+  deleteDM(): any {
+    return this.client.rest.delete(Routes.userChannel(this.id));
+  }
+
   avatarURL(options: any = null): string {
     let size = 128;
     if (options !== null && options.size !== undefined) { size = options.size; }
@@ -648,6 +669,10 @@ export class GuildMember {
     if (this.banner === null || this.banner === undefined || this.banner === "") { return null; }
     return cdnMemberAsset(this.guildId, this.id, "banners", this.banner, size);
   }
+
+  // The member's DM is their user's DM: the same channel either way.
+  get dmChannel(): any { return this.user.dmChannel; }
+  deleteDM(): any { return this.user.deleteDM(); }
 
   displayAvatarURL(size: number = 128): string {
     const own: string | null = this.avatarURL(size);

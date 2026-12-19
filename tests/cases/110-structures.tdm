@@ -3573,4 +3573,39 @@ export async fn run(): void {
     eq(external.channel, undefined, "an external event has no channel");
     eq(external.guild, undefined, "and an uncached guild answers undefined");
   });
+
+  await area("user-dm-channel", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const user: any = new User(wire.client, userData());
+
+    // discord.js answers the DM channel with a user, found in the cache, and the
+    // call that closes it. A bot that greets a new member uses the first and one
+    // that tidies up after a ticket uses the second.
+    eq(user.dmChannel, null, "a user with no DM open has no channel");
+    wire.client._addChannel({
+      id: "910000000000000050", type: 1, recipients: [userData()],
+    });
+    const found: any = user.dmChannel;
+    eq(found === null ? "" : found.id, "910000000000000050",
+      "a DM is found by its recipient, and it is the channel the cache holds");
+
+    answered(fake, {});
+    user.deleteDM();
+    eq(fake.last.method, "DELETE", "deleteDM closes the conversation");
+    eq(fake.last.url, "https://discord.com/api/v10/users/1174109840999087000/channels",
+      "addressed by the user, not by the channel");
+
+    // A member's DM is the same conversation: it is the user behind them who has
+    // one, so the member delegates rather than keeping a second copy.
+    const member: any = new GuildMember(wire.client, "900000000000000001", {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+    });
+    const viaMember: any = member.dmChannel;
+    eq(viaMember === null ? "" : viaMember.id, "910000000000000050",
+      "the member answers their user's DM, and it is the same channel");
+    answered(fake, {});
+    member.deleteDM();
+    eq(fake.last.method, "DELETE", "and closing it goes through the same route");
+  });
 }
