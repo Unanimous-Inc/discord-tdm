@@ -2093,4 +2093,31 @@ export async fn run(): void {
     eq(stickers.get("900000000000000161").guildId, "900000000000000151",
       "keyed by id and carrying its guild");
   });
+  await area("guild-widget", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000171", name: "Widget", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js patches the guild's widget settings with `enabled` and the
+    // channel as `channel_id`, and answers the guild.
+    answered(fake, { id: "900000000000000171", name: "Widget" });
+    const after: any = guild.setWidgetSettings({ enabled: true,
+      channelId: "900000000000000172" }, "public stats");
+    eq(fake.last.method, "PATCH", "setWidgetSettings patches");
+    check(fake.last.url.endsWith("/guilds/900000000000000171/widget"),
+      "on the guild's widget route");
+    eq(fake.body(), { enabled: true, channel_id: "900000000000000172" },
+      "with the switch and the channel");
+    eq(fake.header(-1, "x-audit-log-reason"), "public%20stats", "and its reason");
+    eq(after.id, "900000000000000171", "the answer is the guild");
+
+    // A null channel is how the reference turns the widget's channel off, and it
+    // goes out as null rather than being dropped.
+    answered(fake, { id: "900000000000000171", name: "Widget" });
+    guild.setWidgetSettings({ enabled: false, channelId: null });
+    eq(fake.body(), { enabled: false, channel_id: null }, "null clears the channel");
+  });
 }
