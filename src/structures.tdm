@@ -1573,6 +1573,12 @@ export class Guild {
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+
+  // When the client user joined the guild. discord.js answers a Date built from
+  // joinedTimestamp, and a bot reads it to answer "how long have we been here?".
+  get joinedAt(): any { return new Date(this.joinedTimestamp); }
+
+
   get owner(): GuildMember | undefined { return this.members.get(this.ownerId); }
   get nameAcronym(): string {
     let out = "";
