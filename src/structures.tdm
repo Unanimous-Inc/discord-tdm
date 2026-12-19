@@ -1597,6 +1597,11 @@ export class Guild {
     return this.edit({ defaultMessageNotifications: level }, reason);
   }
 
+  // The language Discord speaks to this guild's members in, as a locale tag.
+  setPreferredLocale(locale: string, reason: string = ""): Guild {
+    return this.edit({ preferredLocale: locale }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

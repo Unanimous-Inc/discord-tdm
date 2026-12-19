@@ -408,6 +408,13 @@ export async fn run(): void {
     named.setDefaultMessageNotifications(1, "mentions only");
     eq(fake.body(), { default_message_notifications: 1 }, "the level reaches the body");
     eq(fake.header(-1, "x-audit-log-reason"), "mentions%20only", "with its reason");
+    // The preferred locale, as discord.js's setPreferredLocale sets it:
+    // edit() with the tag, which reaches the wire as preferred_locale.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      preferred_locale: "de" });
+    named.setPreferredLocale("de", "german server");
+    eq(fake.body(), { preferred_locale: "de" }, "the locale reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "german%20server", "with its reason");
 
   });
 
