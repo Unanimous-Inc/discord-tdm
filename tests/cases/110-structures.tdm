@@ -3148,4 +3148,26 @@ export async fn run(): void {
     command.setDescription("new words");
     eq(fake.body(), { description: "new words" }, "and the description its own field");
   });
+  await area("command-set-localizations", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // The localisations reach Discord as name_localizations / description_
+    // localizations, and only the one that was set is sent.
+    answered(fake, { id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setNameLocalizations({ de: "capy-de" });
+    eq(fake.body(), { name_localizations: { de: "capy-de" } },
+      "the names travel as name_localizations");
+
+    answered(fake, { id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "3" });
+    command.setDescriptionLocalizations({ de: "ein bot" });
+    eq(fake.body(), { description_localizations: { de: "ein bot" } },
+      "and the descriptions as their own field");
+  });
 }
