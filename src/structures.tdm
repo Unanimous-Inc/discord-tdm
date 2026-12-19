@@ -323,6 +323,11 @@ export class Role {
   // A role's own picture, which Discord shows in place of the unicode emoji.
   setIcon(icon: any): Role { return this.edit({ icon: icon }); }
 
+
+
+  // The emoji a role shows in the member list, as discord.js takes it.
+  setUnicodeEmoji(emoji: any): Role { return this.edit({ unicodeEmoji: emoji }); }
+
   setMentionable(mentionable: boolean = true): Role {
     return this.edit({ mentionable: mentionable });
   }
