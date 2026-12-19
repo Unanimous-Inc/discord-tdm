@@ -2933,4 +2933,19 @@ export async fn run(): void {
     eq(fake.body(), { parent_id: "910000000000000001" },
       "a camelCase parent reaches Discord as parent_id");
   });
+  await area("emoji-created", () => {
+    const custom: any = new Emoji({
+      id: "980000000000000001", name: "capy", animated: false,
+    });
+    eq(typeof custom.createdTimestamp, "number", "a custom emoji has a snowflake");
+    eq(custom.createdAt.toISOString(),
+      new Date(SnowflakeUtil.timestamp("980000000000000001")).toISOString(),
+      "and answers the date that snowflake names");
+
+    // A unicode emoji is not a snowflake, and discord.js answers null for both
+    // the number and the date rather than inventing one.
+    const unicode: any = new Emoji({ id: null, name: "🐹" });
+    eq(unicode.createdTimestamp, null, "a unicode emoji has no timestamp");
+    eq(unicode.createdAt, null, "and no date");
+  });
 }

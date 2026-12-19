@@ -1363,6 +1363,16 @@ export class Emoji {
     return this.id === "" ? "" : CDN + "/emojis/" + this.id +
       (this.animated ? ".gif" : ".png");
   }
+  // A custom emoji's id is a snowflake; a unicode emoji has none, so there is no
+  // creation instant to answer and discord.js returns null rather than a Date
+  // built out of an empty string.
+  get createdTimestamp(): any {
+    return this.id === "" ? null : SnowflakeUtil.timestamp(this.id);
+  }
+  get createdAt(): any {
+    return this.id === "" ? null : new Date(this.createdTimestamp);
+  }
+
   // `toString` is the display form, `<:name:id>`, which belongs in message text.
   // A route is not a message: Discord addresses a custom emoji as "name:id" and
   // a unicode one by its own character, which is what `identifier` answers.
