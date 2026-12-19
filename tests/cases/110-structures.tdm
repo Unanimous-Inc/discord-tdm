@@ -15,6 +15,7 @@ import {
   Webhook,
   GuildScheduledEvent,
   Attachment,
+  Invite,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
 import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
@@ -2669,5 +2670,27 @@ export async fn run(): void {
     eq(settings.channel, null, "and an unset channel is null");
     eq(guild.widgetEnabled, true, "the guild remembers the switch");
     eq(guild.widgetChannelId, "", "and the empty channel id");
+  });
+  await area("invite-created-at", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, {
+      code: "capy", guild: { id: "900000000000000001", name: "a guild" },
+      channel: { id: "910000000000000001", name: "general", type: 0 },
+      created_at: "2024-01-01T00:00:00Z", max_age: 0,
+    });
+
+    // discord.js answers an invite's creation as a Date, derived from the
+    // payload's created_at when Discord sends one.
+    eq(invite.createdAt.toISOString(), "2024-01-01T00:00:00.000Z",
+      "the invite answers when it was made");
+
+    // An invite payload without created_at takes it from the channel's snowflake.
+    const derived: any = new Invite(wire.client, {
+      code: "nc", guild: { id: "900000000000000001" },
+      channel: { id: "910000000000000001", name: "general", type: 0 },
+    });
+    eq(derived.createdAt.toISOString(),
+      new Date(derived.createdTimestamp).toISOString(),
+      "and without one it falls back to the snowflake");
   });
 }
