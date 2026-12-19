@@ -2831,4 +2831,37 @@ export async fn run(): void {
       "the reason on the header");
     eq(rule.name, "new rule", "the rule reads its name back");
   });
+  await area("command-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000001", application_id: "970000000000000001",
+      name: "old", description: "old words", options: [], type: 1,
+      version: "1",
+    });
+
+    // discord.js renames the command's fields and each option's, recursively.
+    answered(fake, { id: "960000000000000001", application_id: "970000000000000001",
+      name: "new", description: "new words", type: 1, version: "2" });
+    command.edit({
+      name: "new",
+      description: "new words",
+      options: [{ type: 3, name: "who", description: "who",
+        channelTypes: [0], minValue: 1 }],
+      defaultMemberPermissions: "8",
+      dmPermission: false,
+    });
+    eq(fake.last.method, "PATCH", "the command is patched");
+    check(fake.last.url.endsWith("/applications/970000000000000001/commands/960000000000000001"),
+      "on the application's command route");
+    eq(fake.body(), {
+      name: "new",
+      description: "new words",
+      options: [{ type: 3, name: "who", description: "who",
+        channel_types: [0], min_value: 1 }],
+      default_member_permissions: "8",
+      dm_permission: false,
+    }, "with the API's own field names, top level and inside the options");
+    eq(command.name, "new", "the command reads its name back");
+  });
 }
