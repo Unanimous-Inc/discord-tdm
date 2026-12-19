@@ -2769,4 +2769,26 @@ export async fn run(): void {
       "the channel reaches Discord as channel_id, with the name resent");
     eq(hook.channelId, "910000000000000009", "and the webhook knows its new channel");
   });
+  await area("stage-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: false, created_by: "1",
+    });
+
+    // discord.js renames the privacy level to the API's own field before it
+    // sends, and answers the instance as stored.
+    answered(fake, { id: "940000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask away", privacy_level: 1 });
+    stage.edit({ topic: "Ask away", privacyLevel: 1 });
+    eq(fake.last.method, "PATCH", "the instance is patched");
+    check(fake.last.url.endsWith("/stage-instances/910000000000000001"),
+      "on the channel's stage instance");
+    eq(fake.body(), { topic: "Ask away", privacy_level: 1 },
+      "with privacy_level, not the caller's key");
+    eq(stage.topic, "Ask away", "the instance reads its new topic");
+    eq(stage.privacyLevel, 1, "and its new privacy level");
+  });
 }

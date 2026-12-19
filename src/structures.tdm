@@ -2796,11 +2796,18 @@ export class StageInstance {
     this.creatorId = data.created_by ?? "";
   }
 
+  // discord.js names the privacy level the caller's way and sends the API's own
+  // `privacy_level`; a camelCase key is ignored by Discord, so the straight
+  // passthrough this replaces sent nothing for it.
   edit(options: any): StageInstance {
-    const data = this.client.rest.patch(Routes.stageInstance(this.channelId),
-      { body: options });
+    const body: any = {};
+    if (options.topic !== undefined) { body.topic = options.topic; }
+    if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
+    const data: any = this.client.rest.patch(Routes.stageInstance(this.channelId),
+      { body: body });
     this.raw = data;
-    this.topic = data.topic;
+    if (data.topic !== undefined) { this.topic = data.topic; }
+    if (data.privacy_level !== undefined) { this.privacyLevel = data.privacy_level; }
     return this;
   }
 
