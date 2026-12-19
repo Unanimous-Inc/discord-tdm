@@ -2595,4 +2595,21 @@ export async fn run(): void {
     eq(fake.body(), { flags: 2 }, "with the pinned flag added");
     eq(thread.flags, 2, "and the thread knows it");
   });
+  await area("thread-unpin", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000296", type: 11, name: "pinned", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", flags: 2,
+    });
+
+    // discord.js's `unpin` clears that bit and leaves the rest of the word alone.
+    answered(fake, { id: "920000000000000296", type: 11, name: "pinned",
+      guild_id: "900000000000000001", flags: 0 });
+    thread.unpin("let it go");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { flags: 0 }, "with the pinned bit cleared");
+    eq(thread.flags, 0, "and the thread knows it");
+  });
 }

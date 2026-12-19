@@ -1171,6 +1171,14 @@ export class ThreadChannel extends TextChannel {
     return this;
   }
 
+  // Unpinning is the same flags word with that bit cleared.
+  unpin(reason: string = ""): ThreadChannel {
+    const flags: number = bitRemove(this.flags, ChannelFlags.Pinned);
+    this.edit({ flags: flags }, reason);
+    this.flags = flags;
+    return this;
+  }
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
