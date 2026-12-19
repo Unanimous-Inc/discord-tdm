@@ -617,12 +617,21 @@ export class GuildMember {
     return this.user.displayAvatarURL({ size: size });
   }
 
+  // A member's guild flags are one field of the member edit; discord.js names
+  // the setter so a caller does not have to know the payload key.
+  setFlags(flags: number, reason: string = ""): GuildMember {
+    this.edit({ flags: flags }, reason);
+    this.flags = flags;
+    return this;
+  }
+
   edit(options: any, reason: string = ""): GuildMember {
     const body: any = {};
     if (options.nick !== undefined) { body.nick = options.nick; }
     if (options.roles !== undefined) { body.roles = options.roles; }
     if (options.mute !== undefined) { body.mute = options.mute; }
     if (options.deaf !== undefined) { body.deaf = options.deaf; }
+    if (options.flags !== undefined) { body.flags = options.flags; }
     if (options.channel !== undefined) { body.channel_id = options.channel; }
     if (options.communicationDisabledUntil !== undefined) {
       body.communication_disabled_until = options.communicationDisabledUntil;
