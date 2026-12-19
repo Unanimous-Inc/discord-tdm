@@ -2956,6 +2956,17 @@ export class GuildScheduledEvent {
     this.userCount = data.user_count ?? 0;
   }
 
+  // Where the event is: the channel it is held in and the guild it belongs to,
+  // resolved through the client's caches the way discord.js resolves them.
+  get channel(): any {
+    if (this.channelId === "") { return undefined; }
+    return this.client.channels.get(this.channelId);
+  }
+  get guild(): any {
+    if (this.guildId === undefined || this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
   // The Dates beside the timestamps, which is the pair discord.js answers. An
   // event with no end has 0 here rather than a date in 1970, so it answers null
   // the way the reference does for an absent time.
