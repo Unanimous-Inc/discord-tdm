@@ -1656,6 +1656,7 @@ export class Guild {
   premiumTier: number;
   premiumSubscriptionCount: number;
   vanityURLCode: string;
+  vanityURLUses: any;
   features: string[];
   available: boolean;
   large: boolean;
@@ -1691,6 +1692,7 @@ export class Guild {
     this.premiumTier = optional(data, "premium_tier", 0);
     this.premiumSubscriptionCount = optional(data, "premium_subscription_count", 0);
     this.vanityURLCode = optional(data, "vanity_url_code", "");
+    this.vanityURLUses = null;
     this.features = optional(data, "features", []);
     this.available = optional(data, "unavailable", false) !== true;
     this.large = optional(data, "large", false) === true;
@@ -2132,6 +2134,15 @@ export class Guild {
     return { entries: entries, users: users, webhooks: data.webhooks ?? [],
       integrations: data.integrations ?? [], raw: data };
   }
+  // The vanity read answers the code and how many times it was used; Discord
+  // keeps the uses out of the guild payload, so the read is what fills it in.
+  fetchVanityData(): any {
+    const data: any = this.client.rest.get(Routes.guildVanityURL(this.id));
+    this.vanityURLCode = optional(data, "code", "");
+    this.vanityURLUses = optional(data, "uses", 0);
+    return data;
+  }
+
   fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
 
   // Incident actions are Discord's emergency switches: pause new invites and new
