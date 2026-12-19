@@ -3047,4 +3047,46 @@ export async fn run(): void {
       "with the new actions, renamed for the wire");
     eq(fake.header(-1, "x-audit-log-reason"), "timeout", "and its reason");
   });
+  await area("rule-metadata-setters", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000005", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["bad"], presets: [1] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // Setting one key keeps the others: discord.js spreads the metadata that is
+    // already on the rule, and never clears a sibling.
+    answered(fake, { id: "950000000000000005", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["worse"], presets: [1] },
+      actions: [], enabled: true, exempt_roles: [], exempt_channels: [] });
+    rule.setKeywordFilter(["worse"], "wider");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { trigger_metadata: { keyword_filter: ["worse"], presets: [1] } },
+      "the new keywords, renamed, with the presets kept");
+    eq(fake.header(-1, "x-audit-log-reason"), "wider", "and its reason");
+
+    // A second rule, so the assertion stands on a metadata this test set itself
+    // rather than on what the previous answer patched back.
+    const fresh: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000006", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["x"], presets: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+    answered(fake, { id: "950000000000000006", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["x"], mention_total_limit: 3 },
+      actions: [], enabled: true, exempt_roles: [], exempt_channels: [] });
+    fresh.setMentionTotalLimit(3);
+    eq(fake.body(),
+      { trigger_metadata: { keyword_filter: ["x"], presets: [],
+        mention_total_limit: 3 } },
+      "and a limit set the same way keeps the keywords and the presets");
+  });
 }

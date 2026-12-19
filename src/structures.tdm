@@ -2967,6 +2967,30 @@ export class ThreadMember {
   }
 }
 
+// discord.js's trigger-metadata setters each spread the metadata that is already
+// there, so setting one key never clears the others. This tree stores the raw
+// snake_case payload, so the merge names the stored keys the caller's way first
+// and the edit's mapping renames them back for the wire.
+fn metadataWith(current: any, key: string, value: any): any {
+  const callerNames: any = {
+    keyword_filter: "keywordFilter",
+    regex_patterns: "regexPatterns",
+    allow_list: "allowList",
+    mention_total_limit: "mentionTotalLimit",
+    mention_raid_protection_enabled: "mentionRaidProtectionEnabled",
+  };
+  const out: any = {};
+  if (current !== null) {
+    for (const k of Object.keys(current)) {
+      const caller: string = hasKey(callerNames, k) ? callerNames[k] : k;
+      out[caller] = current[k];
+    }
+  }
+  out[key] = value;
+  return out;
+}
+
+
 export class AutoModerationRule {
   client: any;
   raw: any;
@@ -3093,6 +3117,32 @@ export class AutoModerationRule {
   // does: the edit carries the new list and nothing else.
   setActions(actions: any[], reason: string = ""): AutoModerationRule {
     return this.edit({ actions: actions, reason: reason });
+  }
+
+  // One key of the rule's trigger metadata at a time, each preserving the rest.
+  setKeywordFilter(keywordFilter: any[], reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "keywordFilter", keywordFilter), reason: reason });
+  }
+  setRegexPatterns(regexPatterns: any[], reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "regexPatterns", regexPatterns), reason: reason });
+  }
+  setPresets(presets: any[], reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "presets", presets), reason: reason });
+  }
+  setAllowList(allowList: any[], reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "allowList", allowList), reason: reason });
+  }
+  setMentionTotalLimit(mentionTotalLimit: number, reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "mentionTotalLimit", mentionTotalLimit), reason: reason });
+  }
+  setMentionRaidProtectionEnabled(enabled: boolean, reason: string = ""): AutoModerationRule {
+    return this.edit({ triggerMetadata: metadataWith(this.triggerMetadata,
+      "mentionRaidProtectionEnabled", enabled), reason: reason });
   }
 
   delete(): any {
