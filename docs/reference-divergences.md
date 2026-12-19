@@ -1,0 +1,25 @@
+# Reference divergences
+
+Names this tree answers differently from discord.js 14.28.1, each one a deliberate decision with a
+reason a reader can check. Everything here is a **value** divergence: the name exists, it answers, and
+what it answers is not what the reference would.
+
+A name whose value differs may never be added together with a case that pins the difference. If a
+divergence is not in this file, it is a defect.
+
+## The size query on every icon url
+
+- **The reference:** `Role#iconURL(options)` builds the `role-icons/<role>/<hash>` path and **omits**
+  the `size` query when the caller gives no size.
+- **This tree:** `Role#iconURL` and every neighbour built on the same helper (`User#avatarURL`,
+  `User#bannerURL`, `Guild#iconURL`, `Guild#bannerURL`, `Guild#discoverySplashURL`, …) always carry a
+  `?size=`, defaulting to `128`.
+- **Where the decision lives:** one shared helper, not a per-structure choice. Before `Role#iconURL`
+  landed, every other icon url in the tree already carried the parameter.
+- **Why:** a role icon that alone omitted the parameter would be the one url whose shape differs from
+  its neighbours, and a caller building a CDN url by pattern would have exactly one exception to
+  remember.
+- **What the case pins:** the tree's form, `?size=128`, never the bare reference form. The bytes served
+  are identical; only the presence of the query string differs.
+- **If you change it:** change the helper for every caller in one unit, and update this entry in the
+  same pull request. Do not special-case one structure.
