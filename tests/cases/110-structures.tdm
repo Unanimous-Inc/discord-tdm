@@ -1692,4 +1692,17 @@ export async fn run(): void {
     check(said.createdAt instanceof Date, "a message's createdAt is a Date");
     eq(said.createdAt.getTime(), said.createdTimestamp, "at its own timestamp");
   });
+  await area("message-webhook", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+
+    // A message posted by a webhook knows which one, and discord.js answers the
+    // Webhook itself: the id was on the message and unreadable.
+    const said = new Message(wire.client,
+      messageData("920000000000000031", { webhook_id: "930000000000000001" }));
+    answered(fake, { id: "930000000000000001", name: "Poster", channel_id: "910000000000000001" });
+    const hook: any = said.fetchWebhook();
+    check(fake.last.url.endsWith("/webhooks/930000000000000001"), "the webhook route is read");
+    eq(hook.id, "930000000000000001", "and the answer is the Webhook");
+  });
 }
