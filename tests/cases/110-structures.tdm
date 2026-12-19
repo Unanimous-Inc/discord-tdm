@@ -3226,4 +3226,30 @@ export async fn run(): void {
     eq(fake.body(), { topic: "Ask away" }, "with just the topic");
     eq(stage.topic, "Ask away", "and the instance reads it back");
   });
+  await area("role-icon-url", () => {
+    const wire: any = wired();
+    const role: any = new Role(wire.client, "900000000000000001", {
+      id: "900000000000000002", name: "mods", color: 0, hoist: false,
+      position: 1, permissions: "0", managed: false, mentionable: false,
+      icon: "iconhash",
+    });
+
+    // discord.js builds a role icon from the role's id and the icon hash.
+    // The tree's cdnIcon always carries a size, defaulting to 128, which is the
+    // convention every other icon url here follows.
+    eq(role.iconURL(),
+      "https://cdn.discordapp.com/role-icons/900000000000000002/iconhash.png?size=128",
+      "the icon is the role's CDN path");
+    eq(role.iconURL({ size: 64 }),
+      "https://cdn.discordapp.com/role-icons/900000000000000002/iconhash.png?size=64",
+      "and the size is a query on it");
+
+    // A role without an icon answers null, so a caller can fall back instead of
+    // rendering a broken image.
+    const plain: any = new Role(wire.client, "900000000000000001", {
+      id: "900000000000000003", name: "everyone", color: 0, hoist: false,
+      position: 0, permissions: "0", managed: false, mentionable: false,
+    });
+    eq(plain.iconURL(), null, "a role with no icon answers null");
+  });
 }
