@@ -2303,4 +2303,24 @@ export async fn run(): void {
       "createdTimestamp comes from the id");
     eq(event.createdAt.getTime(), event.createdTimestamp, "createdAt is that date");
   });
+  await area("thread-starter-message", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000281"));
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000281", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000281", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    wire.client.channels.set(channel.id, channel);
+
+    // A thread's id is its starter message's id, so the message is read from the
+    // channel the thread hangs off, which is what discord.js does.
+    answered(fake, messageData("920000000000000281"));
+    const starter: any = thread.fetchStarterMessage();
+    eq(fake.last.method, "GET", "fetchStarterMessage is a GET");
+    check(fake.last.url.endsWith("/channels/910000000000000281/messages/920000000000000281"),
+      "on the parent channel's message route");
+    eq(starter.id, "920000000000000281", "and the message is the thread's id");
+  });
 }
