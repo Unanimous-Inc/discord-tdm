@@ -2358,6 +2358,10 @@ export class Invite {
       ? 0 : this.createdTimestamp + this.maxAge * 1000;
   }
 
+  // The Date form of the invite's creation, as every other structure here
+  // answers it; `createdTimestamp` is the number for anything that needs one.
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   get url(): string { return "https://discord.gg/" + this.code; }
   get expiresAt(): number | null {
     return this.expiresTimestamp === 0 ? null : this.expiresTimestamp;
