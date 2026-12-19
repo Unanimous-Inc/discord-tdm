@@ -1634,4 +1634,24 @@ export async fn run(): void {
     guild.setMFALevel(0);
     eq(fake.body(), { level: 0 }, "lowering it sends 0");
   });
+  await area("guild-invites", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000041", name: "Invites", icon: null, owner_id: "1",
+      member_count: 0, roles: [], features: ["NEWS"],
+    });
+
+    // discord.js has no invites switch: it writes INVITES_DISABLED into the
+    // guild's feature list and takes it out again to turn them back on.
+    answered(fake, { id: "900000000000000041", name: "Invites" });
+    guild.disableInvites();
+    eq(fake.body(), { features: ["NEWS", "INVITES_DISABLED"] },
+      "the feature is added to what the guild already had");
+    eq(fake.last.method, "PATCH", "through the guild edit");
+
+    answered(fake, { id: "900000000000000041", name: "Invites" });
+    guild.disableInvites(false);
+    eq(fake.body(), { features: ["NEWS"] }, "and taken out again");
+  });
 }
