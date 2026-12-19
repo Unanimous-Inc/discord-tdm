@@ -3291,6 +3291,9 @@ export class AutoModerationRule {
   _patch(data: any): void {
     this.raw = data;
     if (present(data, "name")) { this.name = data.name; }
+    // The event type is what setEventType changes, so the answer has to be read
+    // back or the rule keeps claiming the place it used to watch.
+    if (present(data, "event_type")) { this.eventType = data.event_type; }
     if (present(data, "enabled")) { this.enabled = data.enabled; }
     if (present(data, "trigger_metadata")) { this.triggerMetadata = data.trigger_metadata; }
     if (present(data, "actions")) { this.actions = data.actions; }
@@ -3344,6 +3347,12 @@ export class AutoModerationRule {
 
   // The exemption lists are replaced whole, one list at a time, which is what
   // discord.js's two setters do; the edit maps each to its own wire field.
+  // The reference's setEventType edits with the camelCase key and the reason
+  // beside it; edit() translates both, so the reason reaches the audit log.
+  setEventType(eventType: number, reason: string = ""): AutoModerationRule {
+    return this.edit({ eventType: eventType, reason: reason });
+  }
+
   setExemptRoles(roles: string[], reason: string = ""): AutoModerationRule {
     return this.edit({ exemptRoles: roles, reason: reason });
   }

@@ -3472,4 +3472,38 @@ export async fn run(): void {
     const unicode: any = new Emoji({ id: null, name: "wave", animated: false });
     eq(unicode.imageURL(), null, "a unicode emoji has no image");
   });
+
+  await area("rule-set-event-type", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000009", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // A rule can be watched in messages, in a member's profile, or both, and the
+    // event type is how the caller picks. The camelCase key is translated on the
+    // way out: Discord ignores a key it does not know.
+    answered(fake, { id: "950000000000000009", guild_id: "900000000000000001",
+      name: "rule", event_type: 2, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEventType(2);
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { event_type: 2 }, "with the API's own event_type, not the camelCase key");
+    eq(rule.eventType, 2, "and the rule reads the new event type");
+
+    // The reason travels in the audit-log header, percent-encoded, not in the
+    // body; a reason in the body would be quietly ignored.
+    answered(fake, { id: "950000000000000009", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEventType(1, "back to messages");
+    eq(fake.body(), { event_type: 1 }, "the reason is not in the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "back%20to%20messages",
+      "it is the audit-log reason on the request");
+  });
 }
