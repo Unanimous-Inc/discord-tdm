@@ -2359,4 +2359,29 @@ export async fn run(): void {
     check(withAvatar.avatarURL({ size: 256 }).indexOf("size=256") > 0,
       "avatarURL takes a size");
   });
+  await area("webhook-kind", () => {
+    const wire: any = wired();
+    const make = (data: any): any => new Webhook(wire.client, data);
+    const incoming = make({ id: "950000000000000231", token: "tok", name: "poster",
+      type: 1, channel_id: "910000000000000001", guild_id: "900000000000000001",
+      user: { id: "100000000000000002", username: "human", discriminator: "0",
+        bot: false } });
+
+    // discord.js answers these from the type, and a user-created webhook is an
+    // incoming one whose owner is not a bot.
+    eq(incoming.isIncoming(), true, "1 is incoming");
+    eq(incoming.isUserCreated(), true, "a human owner makes it user-created");
+    eq(incoming.isApplicationCreated(), false, "and not application-created");
+    eq(make({ id: "950000000000000232", name: "app", type: 3,
+      channel_id: "910000000000000001" }).isApplicationCreated(), true,
+      "3 is application-created");
+    eq(make({ id: "950000000000000233", name: "follow", type: 2,
+      channel_id: "910000000000000001" }).isChannelFollower(), true,
+      "2 follows a channel");
+    eq(make({ id: "950000000000000234", name: "bot", type: 1,
+      channel_id: "910000000000000001",
+      user: { id: "100000000000000003", username: "bot", discriminator: "0",
+        bot: true } }).isUserCreated(), false,
+      "a bot owner does not make it user-created");
+  });
 }
