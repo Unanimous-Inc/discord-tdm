@@ -400,6 +400,14 @@ export async fn run(): void {
     named.setExplicitContentFilter(2, "stricter");
     eq(fake.body(), { explicit_content_filter: 2 }, "the level reaches the body");
     eq(fake.header(-1, "x-audit-log-reason"), "stricter", "with its reason");
+    // The default notification level, as discord.js's
+    // setDefaultMessageNotifications sets it: edit() with the level, which
+    // reaches the wire as default_message_notifications.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      default_message_notifications: 1 });
+    named.setDefaultMessageNotifications(1, "mentions only");
+    eq(fake.body(), { default_message_notifications: 1 }, "the level reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "mentions%20only", "with its reason");
 
   });
 
