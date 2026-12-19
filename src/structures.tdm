@@ -1136,6 +1136,16 @@ export class ThreadChannel extends TextChannel {
   }
 
 
+
+  // One member of this thread. discord.js reads it from the thread's own member
+  // route, which answers the member and the user behind it.
+  fetchMember(userId: string): ThreadMember {
+    const data: any = this.client.rest.get(
+      Routes.channelThreadMember(this.id, userId));
+    return new ThreadMember(data);
+  }
+
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }

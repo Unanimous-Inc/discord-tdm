@@ -11,6 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -2383,5 +2384,27 @@ export async fn run(): void {
       user: { id: "100000000000000003", username: "bot", discriminator: "0",
         bot: true } }).isUserCreated(), false,
       "a bot owner does not make it user-created");
+  });
+  await area("thread-member", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000291", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+
+    // discord.js reads one thread member from the thread's own member route, and
+    // the answer carries the user id and the join instant.
+    answered(fake, { id: "920000000000000291", user_id: "100000000000000002",
+      join_timestamp: "2024-01-01T00:00:00Z", flags: 1 });
+    const member: any = thread.fetchMember("100000000000000002");
+    eq(fake.last.method, "GET", "fetchMember is a GET");
+    check(fake.last.url.endsWith(
+      "/channels/920000000000000291/thread-members/100000000000000002"),
+      "on the thread's member route");
+    check(member instanceof ThreadMember, "the answer is a ThreadMember");
+    eq(member.userId, "100000000000000002", "carrying the user id");
+    eq(member.flags, 1, "and its flags");
   });
 }
