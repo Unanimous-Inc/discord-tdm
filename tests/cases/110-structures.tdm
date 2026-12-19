@@ -2156,4 +2156,21 @@ export async fn run(): void {
     eq(fake.body(), { name: "renamed" }, "with the new name");
     eq(after.name, "renamed", "and the channel reads back the new name");
   });
+  await area("channel-nsfw", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000241"));
+
+    // discord.js's setNSFW patches the flag onto the channel and answers the
+    // channel; the case reads it back off the answer.
+    answered(fake, channelData("910000000000000241", { nsfw: true }));
+    const after: any = channel.setNSFW();
+    eq(fake.last.method, "PATCH", "setNSFW patches");
+    eq(fake.body(), { nsfw: true }, "with the flag on");
+    eq(after.nsfw, true, "and the channel reads back age-restricted");
+
+    answered(fake, channelData("910000000000000241", { nsfw: false }));
+    channel.setNSFW(false);
+    eq(fake.body(), { nsfw: false }, "false turns it off again");
+  });
 }

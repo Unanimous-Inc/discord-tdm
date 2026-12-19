@@ -1036,6 +1036,12 @@ export class TextChannel extends Channel {
   setName(name: string): TextChannel { this.edit({ name: name }); return this; }
 
 
+
+  // Marking a channel age-restricted, as discord.js's setNSFW does: the same edit
+  // with the flag, and the channel back.
+  setNSFW(nsfw: boolean = true): TextChannel { this.edit({ nsfw: nsfw }); return this; }
+
+
   setTopic(topic: string): TextChannel {
     this.edit({ topic: topic });
     return this;
