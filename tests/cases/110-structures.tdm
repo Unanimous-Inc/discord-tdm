@@ -2549,4 +2549,33 @@ export async fn run(): void {
     eq(guild.vanityURLCode, "capy", "the guild keeps the code");
     eq(guild.vanityURLUses, 42, "and the number of uses behind it");
   });
+  await area("thread-invitable", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const priv = new ThreadChannel(wire.client, {
+      id: "920000000000000293", type: 12, name: "private", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+
+    // discord.js writes `invitable` through the thread's edit, and only for a
+    // private thread.
+    answered(fake, { id: "920000000000000293", type: 12, name: "private",
+      guild_id: "900000000000000001", thread_metadata: { archived: false, locked: false } });
+    priv.setInvitable(false, "closing the door");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { invitable: false }, "with just invitable");
+    eq(fake.header(-1, "x-audit-log-reason"), "closing%20the%20door", "and its reason");
+
+    const pub: any = new ThreadChannel(wire.client, {
+      id: "920000000000000294", type: 11, name: "public", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    fake.reset();
+    let refused = false;
+    try { pub.setInvitable(true); } catch (e) { refused = true; }
+    check(refused, "a public thread refuses to be made invitable");
+    eq(fake.count, 0, "and nothing was sent");
+  });
 }

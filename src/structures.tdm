@@ -1152,6 +1152,16 @@ export class ThreadChannel extends TextChannel {
   fetchOwner(): ThreadMember { return this.fetchMember(this.ownerId); }
 
 
+  // Only a private thread can be made invitable; Discord refuses the field on
+  // any other thread, and discord.js refuses it here rather than sending it.
+  setInvitable(invitable: boolean = true, reason: string = ""): ThreadChannel {
+    if (this.type !== ChannelType.PrivateThread) {
+      throw "setInvitable: only a private thread can be made invitable";
+    }
+    this.edit({ invitable: invitable }, reason);
+    return this;
+  }
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
