@@ -1602,6 +1602,11 @@ export class Guild {
     return this.edit({ preferredLocale: locale }, reason);
   }
 
+  // The guild's icon: base64 data, or null to drop it.
+  setIcon(icon: any, reason: string = ""): Guild {
+    return this.edit({ icon: icon }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
