@@ -2142,4 +2142,18 @@ export async fn run(): void {
     check(thread instanceof ThreadChannel, "the answer is a ThreadChannel");
     eq(thread.name, "topic", "carrying its name");
   });
+  await area("channel-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000231"));
+
+    // discord.js's setName patches the channel's own route with the new name and
+    // answers the channel, so a bot renames without building the request.
+    answered(fake, channelData("910000000000000231", { name: "renamed" }));
+    const after: any = channel.setName("renamed");
+    eq(fake.last.method, "PATCH", "setName patches");
+    check(fake.last.url.endsWith("/channels/910000000000000231"), "the channel's route");
+    eq(fake.body(), { name: "renamed" }, "with the new name");
+    eq(after.name, "renamed", "and the channel reads back the new name");
+  });
 }

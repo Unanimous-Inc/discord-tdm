@@ -1030,6 +1030,12 @@ export class TextChannel extends Channel {
     return this.client.rest.post(Routes.channelInvites(this.id), { body: body });
   }
 
+
+  // discord.js's setName edits the channel with the new name and answers the
+  // channel; the edit path here already carried a name, but nothing named it.
+  setName(name: string): TextChannel { this.edit({ name: name }); return this; }
+
+
   setTopic(topic: string): TextChannel {
     this.edit({ topic: topic });
     return this;
