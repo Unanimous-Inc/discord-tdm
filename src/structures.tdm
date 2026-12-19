@@ -1579,6 +1579,32 @@ export class Guild {
   get joinedAt(): any { return new Date(this.joinedTimestamp); }
 
 
+
+  // Whether this guild is the same one as another, field by field. discord.js
+  // compares every property and the feature list by value, because two payloads
+  // for one guild arrive as different arrays that mean the same thing.
+  equals(guild: any): boolean {
+    if (!(guild instanceof Guild)) { return false; }
+    if (this.id !== guild.id) { return false; }
+    if (this.available !== guild.available) { return false; }
+    if (this.splash !== guild.splash) { return false; }
+    if (this.discoverySplash !== guild.discoverySplash) { return false; }
+    if (this.name !== guild.name) { return false; }
+    if (this.memberCount !== guild.memberCount) { return false; }
+    if (this.large !== guild.large) { return false; }
+    if (this.icon !== guild.icon) { return false; }
+    if (this.ownerId !== guild.ownerId) { return false; }
+    if (this.verificationLevel !== guild.verificationLevel) { return false; }
+    if (this.features.length !== guild.features.length) { return false; }
+    let i: number = 0;
+    while (i < this.features.length) {
+      if (this.features[i] !== guild.features[i]) { return false; }
+      i = i + 1;
+    }
+    return true;
+  }
+
+
   get owner(): GuildMember | undefined { return this.members.get(this.ownerId); }
   get nameAcronym(): string {
     let out = "";
