@@ -2068,6 +2068,22 @@ export class Guild {
   }
 
 
+
+  // The widget is Discord's public embed of who is online. discord.js patches
+  // its settings and answers the guild; the route is the guild's own widget.
+  setWidgetSettings(settings: any, reason: string = ""): any {
+    const body: any = {};
+    if (settings.enabled !== undefined) { body.enabled = settings.enabled; }
+    if (settings.channelId !== undefined) {
+      body.channel_id = settings.channelId === null ? null : settings.channelId;
+    }
+    const data: any = this.client.rest.patch(Routes.guildWidget(this.id),
+      { body: body, reason: reason });
+    if (data !== undefined && data !== null) { this.raw = data; }
+    return this;
+  }
+
+
   fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
   // `widget.json` is the public widget: null when the guild has it switched
   // off, which is a real answer rather than a failure.
