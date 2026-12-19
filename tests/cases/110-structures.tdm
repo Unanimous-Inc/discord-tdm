@@ -2446,4 +2446,22 @@ export async fn run(): void {
       "the owner is read from the member route");
     eq(owner.userId, "100000000000000003", "and comes back as that member");
   });
+  await area("event-description", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000232", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "old",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js writes a description through the event's edit, and nothing else.
+    answered(fake, { id: "940000000000000232", guild_id: "900000000000000001",
+      name: "party", description: "new words", status: 1 });
+    event.setDescription("new words", "clearer");
+    eq(fake.last.method, "PATCH", "the description is patched");
+    eq(fake.body(), { description: "new words" }, "with only the description");
+    eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
+  });
 }
