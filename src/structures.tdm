@@ -1893,6 +1893,20 @@ export class Guild {
   // The guild's integrations - the bots, Twitch and YouTube links Discord
   // shows in the server settings. discord.js answers the API's array as it
   // comes, since each integration's shape depends on its type.
+
+  // The guild's own emojis: discord.js answers a collection keyed by id, and the
+  // Emoji structure already knows how to render one's url and identifier.
+  fetchEmojis(): Collection {
+    const data: any = this.client.rest.get(Routes.guildEmojis(this.id));
+    const out: Collection = new Collection();
+    for (const emoji of data ?? []) {
+      const struct = new Emoji(emoji);
+      out.set(struct.id, struct);
+    }
+    return out;
+  }
+
+
   fetchIntegrations(): any[] {
     const data: any = this.client.rest.get(Routes.guildIntegrations(this.id));
     return data === null || data === undefined ? [] : data;
