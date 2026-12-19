@@ -2716,6 +2716,15 @@ export class ApplicationCommand {
     return this.edit({ descriptionLocalizations: descriptionLocalizations });
   }
 
+  // Who may use the command, and whether it works in a DM: discord.js names a
+  // setter for each and the edit renames them.
+  setDefaultMemberPermissions(defaultMemberPermissions: any): ApplicationCommand {
+    return this.edit({ defaultMemberPermissions: defaultMemberPermissions });
+  }
+  setDMPermission(dmPermission: boolean = true): ApplicationCommand {
+    return this.edit({ dmPermission: dmPermission });
+  }
+
   delete(): any {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)

@@ -3170,4 +3170,25 @@ export async fn run(): void {
     eq(fake.body(), { description_localizations: { de: "ein bot" } },
       "and the descriptions as their own field");
   });
+  await area("command-set-permissions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // The permission string reaches Discord as default_member_permissions.
+    answered(fake, { id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setDefaultMemberPermissions("8");
+    eq(fake.body(), { default_member_permissions: "8" },
+      "the permissions travel under the API's name");
+
+    // `setDMPermission()` with no argument allows DMs, which is its default.
+    answered(fake, { id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "3" });
+    command.setDMPermission();
+    eq(fake.body(), { dm_permission: true }, "and the DM permission is its own field");
+  });
 }
