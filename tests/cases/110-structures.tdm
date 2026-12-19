@@ -2739,4 +2739,34 @@ export async fn run(): void {
     eq(invite.toString(), "https://discord.gg/capy", "which is the invite url");
     eq(invite.valueOf(), "capy", "and the value form is the code");
   });
+  await area("webhook-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const hook: any = new Webhook(wire.client, {
+      id: "880000000000000002", type: 1, name: "poster", token: "tok",
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // A name edit stays on the token route and sends only the name.
+    answered(fake, { id: "880000000000000002", type: 1, name: "renamed",
+      channel_id: "910000000000000001" });
+    hook.edit({ name: "renamed" }, "typo");
+    eq(fake.last.method, "PATCH", "the webhook is patched");
+    check(fake.last.url.endsWith("/webhooks/880000000000000002/tok"),
+      "on the token route");
+    eq(fake.body(), { name: "renamed" }, "with the new name");
+    eq(fake.header(-1, "x-audit-log-reason"), "typo", "and its reason");
+    eq(hook.name, "renamed", "and the webhook reads its name back");
+
+    // Moving a webhook is a channel edit: `channel` reaches Discord as
+    // `channel_id`, and the token must not be in the path for it.
+    answered(fake, { id: "880000000000000002", type: 1, name: "renamed",
+      channel_id: "910000000000000009" });
+    hook.edit({ channel: "910000000000000009" });
+    check(fake.last.url.endsWith("/webhooks/880000000000000002"),
+      "the token leaves the path when a channel is given");
+    eq(fake.body(), { name: "renamed", channel_id: "910000000000000009" },
+      "the channel reaches Discord as channel_id, with the name resent");
+    eq(hook.channelId, "910000000000000009", "and the webhook knows its new channel");
+  });
 }
