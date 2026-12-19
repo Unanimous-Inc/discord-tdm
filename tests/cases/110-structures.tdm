@@ -2903,4 +2903,34 @@ export async fn run(): void {
     check(fake.last.body.indexOf('filename="b.png"') > 0, "the file has its name");
     check(fake.last.body.indexOf("MORE") > 0, "and its bytes");
   });
+  await area("channel-edit-names", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = new TextChannel(wire.client, {
+      id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+
+    // discord.js renames the fields a caller passes: rateLimitPerUser reaches
+    // Discord as rate_limit_per_user, and the parent as parent_id.
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", rate_limit_per_user: 10 });
+    channel.edit({ rateLimitPerUser: 10, topic: "slow" });
+    eq(fake.last.method, "PATCH", "the channel is patched");
+    eq(fake.body(), { rate_limit_per_user: 10, topic: "slow" },
+      "with the API's own field names");
+
+    // A key already in the API's spelling is passed through, so the tree's own
+    // setters keep working unchanged.
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", rate_limit_per_user: 5 });
+    channel.edit({ rate_limit_per_user: 5 });
+    eq(fake.body(), { rate_limit_per_user: 5 }, "and a snake_case key is untouched");
+
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", parent_id: "910000000000000001" });
+    channel.edit({ parentId: "910000000000000001" });
+    eq(fake.body(), { parent_id: "910000000000000001" },
+      "a camelCase parent reaches Discord as parent_id");
+  });
 }
