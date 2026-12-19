@@ -1556,6 +1556,10 @@ export class Guild {
     if (options.premiumProgressBarEnabled !== undefined) {
       body.premium_progress_bar_enabled = options.premiumProgressBarEnabled;
     }
+
+    // discord.js's edit() carries features too: it is the only way to write
+    // INVITES_DISABLED, which is how Discord turns invites on and off.
+    if (options.features !== undefined) { body.features = options.features; }
     if (options.safetyAlertsChannel !== undefined) {
       body.safety_alerts_channel_id = options.safetyAlertsChannel;
     }
@@ -1671,6 +1675,19 @@ export class Guild {
   setMFALevel(level: number, reason: string = ""): any {
     this.client.rest.post(Routes.guildMFA(this.id), { body: { level: level }, reason: reason });
     return undefined;
+  }
+
+
+  // Off by writing INVITES_DISABLED into the feature list, back on by taking it
+  // out: discord.js has no separate invites endpoint. The guild's other
+  // features have to survive the toggle, which is what a naive overwrite lost.
+  disableInvites(disabled: boolean = true): Guild {
+    const features: string[] = [];
+    for (const f of this.features) {
+      if (f !== "INVITES_DISABLED") { features.push(f); }
+    }
+    if (disabled) { features.push("INVITES_DISABLED"); }
+    return this.edit({ features: features });
   }
 
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
