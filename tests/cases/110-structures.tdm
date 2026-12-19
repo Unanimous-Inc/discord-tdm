@@ -2427,4 +2427,23 @@ export async fn run(): void {
     eq(fake.header(-1, "x-audit-log-reason"), "renamed", "and its reason");
     eq(after.name, "new name", "the event reads back the new name");
   });
+  await area("thread-owner", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000292", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000003",
+    });
+
+    // discord.js asks the member route for the thread's owner id, so the answer is
+    // the same ThreadMember fetchMember returns.
+    answered(fake, { id: "920000000000000292", user_id: "100000000000000003",
+      join_timestamp: "2024-01-01T00:00:00Z", flags: 0 });
+    const owner: any = thread.fetchOwner();
+    check(fake.last.url.endsWith(
+      "/channels/920000000000000292/thread-members/100000000000000003"),
+      "the owner is read from the member route");
+    eq(owner.userId, "100000000000000003", "and comes back as that member");
+  });
 }

@@ -1146,6 +1146,12 @@ export class ThreadChannel extends TextChannel {
   }
 
 
+
+  // Who opened the thread: the member route answers the owner id, which is what
+  // discord.js's fetchOwner reads.
+  fetchOwner(): ThreadMember { return this.fetchMember(this.ownerId); }
+
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
