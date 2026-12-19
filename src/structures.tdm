@@ -3089,6 +3089,12 @@ export class AutoModerationRule {
     return this.edit({ enabled: enabled, reason: reason });
   }
 
+  // A rule's actions are replaced whole, which is what discord.js's setActions
+  // does: the edit carries the new list and nothing else.
+  setActions(actions: any[], reason: string = ""): AutoModerationRule {
+    return this.edit({ actions: actions, reason: reason });
+  }
+
   delete(): any {
     return this.client.rest.delete(
       Routes.guildAutoModerationRule(this.guildId, this.id));

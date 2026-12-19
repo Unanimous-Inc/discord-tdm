@@ -3026,4 +3026,25 @@ export async fn run(): void {
     eq(fake.body(), { enabled: false }, "and false turns it off");
     eq(fake.header(-1, "x-audit-log-reason"), "off%20for%20now", "with its reason");
   });
+  await area("rule-set-actions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000004", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // The new action list replaces the old one, renamed by the edit underneath.
+    answered(fake, { id: "950000000000000004", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setActions([{ type: 2, metadata: { durationSeconds: 600 } }], "timeout");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { actions: [{ type: 2, metadata: { duration_seconds: 600 } }] },
+      "with the new actions, renamed for the wire");
+    eq(fake.header(-1, "x-audit-log-reason"), "timeout", "and its reason");
+  });
 }
