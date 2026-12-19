@@ -2604,6 +2604,12 @@ export class GuildScheduledEvent {
     return this.edit({ scheduledStartTime: start }, reason);
   }
 
+  // The end of an event goes through the same edit; an event with no end sends
+  // null rather than an empty string.
+  setScheduledEndTime(end: any, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ scheduledEndTime: end }, reason);
+  }
+
   // Cancelling, starting or completing an event is a status change; discord.js
   // writes it through the same edit.
   setStatus(status: number, reason: string = ""): GuildScheduledEvent {

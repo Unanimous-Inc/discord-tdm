@@ -2483,4 +2483,27 @@ export async fn run(): void {
       "as the API's own ISO field");
     eq(fake.header(-1, "x-audit-log-reason"), "moved", "with its reason");
   });
+  await area("event-end-time", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000234", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z",
+      scheduled_end_time: "2024-03-01T20:00:00Z",
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's own note on this setter: null resets the end time, and that
+    // reset is a documented call rather than an accident.
+    answered(fake, { id: "940000000000000234", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-03-01T18:00:00Z",
+      scheduled_end_time: null, status: 1 });
+    event.setScheduledEndTime(null, "no end");
+    eq(fake.last.method, "PATCH", "the end is patched");
+    eq(fake.body(), { scheduled_end_time: null }, "as an emptied end");
+    // The reason reaches Discord percent-encoded, which is what every
+    // audit-log reason looks like on the wire.
+    eq(fake.header(-1, "x-audit-log-reason"), "no%20end", "with its reason, encoded");
+  });
 }
