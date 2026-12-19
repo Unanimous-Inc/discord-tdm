@@ -462,6 +462,13 @@ export async fn run(): void {
     answered(fake, { id: "900000000000000009", name: "Named", discovery_splash: null });
     named.setDiscoverySplash(null);
     eq(fake.body(), { discovery_splash: null }, "null drops it");
+    // The system-channel flags, as discord.js's setSystemChannelFlags sets
+    // them: edit() with the bits, which reach the wire as the number
+    // system_channel_flags.
+    answered(fake, { id: "900000000000000009", name: "Named", system_channel_flags: 4 });
+    named.setSystemChannelFlags(4, "no boost notices");
+    eq(fake.body(), { system_channel_flags: 4 }, "the flags reach the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "no%20boost%20notices", "with its reason");
   });
 
   await area("member", () => {
