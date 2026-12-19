@@ -1042,6 +1042,15 @@ export class TextChannel extends Channel {
   setNSFW(nsfw: boolean = true): TextChannel { this.edit({ nsfw: nsfw }); return this; }
 
 
+
+  // How long an inactive thread in this channel survives, in minutes. discord.js
+  // sets it with the API's own name for the field.
+  setDefaultAutoArchiveDuration(minutes: number): TextChannel {
+    this.edit({ default_auto_archive_duration: minutes });
+    return this;
+  }
+
+
   setTopic(topic: string): TextChannel {
     this.edit({ topic: topic });
     return this;

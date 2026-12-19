@@ -2173,4 +2173,18 @@ export async fn run(): void {
     channel.setNSFW(false);
     eq(fake.body(), { nsfw: false }, "false turns it off again");
   });
+  await area("channel-auto-archive", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000251"));
+
+    // discord.js's setDefaultAutoArchiveDuration writes the API's field name, so a
+    // bot changes how long threads live in a channel without a raw edit.
+    answered(fake, channelData("910000000000000251",
+      { default_auto_archive_duration: 10080 }));
+    channel.setDefaultAutoArchiveDuration(10080);
+    eq(fake.last.method, "PATCH", "setDefaultAutoArchiveDuration patches");
+    eq(fake.body(), { default_auto_archive_duration: 10080 },
+      "with the minutes under the API's name");
+  });
 }
