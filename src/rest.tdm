@@ -47,6 +47,8 @@ export const Routes = {
     "/channels/" + id + "/pins/" + messageId,
   channelTyping: (id: string): string => "/channels/" + id + "/typing",
   channelThreads: (id: string): string => "/channels/" + id + "/threads",
+  channelMessageThread: (id: string, messageId: string): string =>
+    "/channels/" + id + "/messages/" + messageId + "/threads",
   channelThreadsActive: (id: string): string =>
     "/channels/" + id + "/threads/active",
   channelThreadMembers: (id: string): string =>

@@ -1501,6 +1501,17 @@ export class Message {
   // discord.js answers the Message the reply points at and refuses when there
   // is no reference at all, rather than handing back JSON a caller would have
   // to build the structure from.
+
+  // Starting a thread from a message: Discord opens the thread off the message,
+  // so the route names the channel and the message, and the answer is the thread.
+  startThread(options: any = null): any {
+    const body: any = options === null ? {} : options;
+    const data: any = this.client.rest.post(
+      Routes.channelMessageThread(this.channelId, this.id), { body: body });
+    return new ThreadChannel(this.client, data);
+  }
+
+
   fetchReference(): Message {
     if (this.reference === undefined || this.reference === null) {
       throw "message.fetchReference: this message is not a reply";

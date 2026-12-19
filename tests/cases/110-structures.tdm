@@ -2120,4 +2120,26 @@ export async fn run(): void {
     guild.setWidgetSettings({ enabled: false, channelId: null });
     eq(fake.body(), { enabled: false, channel_id: null }, "null clears the channel");
   });
+  await area("message-start-thread", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const said = new Message(wire.client, messageData("920000000000000211"));
+
+    // discord.js opens a thread off the message itself, so the route names both
+    // the channel and the message, and the answer is the thread it made.
+    answered(fake, { id: "930000000000000211", type: 11, name: "topic",
+      guild_id: "900000000000000001", parent_id: "910000000000000001",
+      owner_id: "100000000000000001", message_count: 0, member_count: 1,
+      permission_overwrites: [], last_message_id: null });
+    const thread: any = said.startThread({ name: "topic",
+      auto_archive_duration: 1440 });
+    eq(fake.last.method, "POST", "startThread posts");
+    check(fake.last.url.endsWith(
+      "/channels/910000000000000001/messages/920000000000000211/threads"),
+      "to the message's thread route");
+    eq(fake.body(), { name: "topic", auto_archive_duration: 1440 },
+      "with the thread's options");
+    check(thread instanceof ThreadChannel, "the answer is a ThreadChannel");
+    eq(thread.name, "topic", "carrying its name");
+  });
 }
