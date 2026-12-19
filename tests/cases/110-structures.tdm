@@ -2071,4 +2071,26 @@ export async fn run(): void {
     check(emojis.get("900000000000000142").url.endsWith(".gif"),
       "and an animated one renders as a gif");
   });
+  await area("guild-stickers", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000151", name: "Stickers", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's fetchStickers answers a collection keyed by id; a guild's own
+    // sticker says type 2 and carries the guild id it belongs to.
+    answered(fake, [
+      { id: "900000000000000161", name: "hype", description: "hype", tags: "hype",
+        type: 2, format_type: 1, available: true, guild_id: "900000000000000151" },
+    ]);
+    const stickers: any = guild.fetchStickers();
+    eq(fake.last.method, "GET", "fetchStickers is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000151/stickers"),
+      "on the guild's stickers route");
+    eq(stickers.size, 1, "the sticker comes back");
+    eq(stickers.get("900000000000000161").guildId, "900000000000000151",
+      "keyed by id and carrying its guild");
+  });
 }

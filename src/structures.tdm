@@ -1907,6 +1907,20 @@ export class Guild {
   }
 
 
+
+  // The guild's stickers, keyed by id, as discord.js answers them. The Sticker
+  // structure already handles a guild sticker's type and format.
+  fetchStickers(): Collection {
+    const data: any = this.client.rest.get(Routes.guildStickers(this.id));
+    const out: Collection = new Collection();
+    for (const sticker of data ?? []) {
+      const struct = new Sticker(sticker);
+      out.set(struct.id, struct);
+    }
+    return out;
+  }
+
+
   fetchIntegrations(): any[] {
     const data: any = this.client.rest.get(Routes.guildIntegrations(this.id));
     return data === null || data === undefined ? [] : data;
