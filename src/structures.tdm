@@ -318,6 +318,26 @@ export class Role {
     return this.position - other;
   }
 
+
+  // Whether the client user may edit this role: Discord does not manage it, the
+  // bot holds ManageRoles, and the bot's own highest role sits above it. Those
+  // are the three things discord.js asks before it offers an edit.
+  get editable(): boolean {
+    if (this.managed) { return false; }
+    const guild: any = this.client.guilds.get(this.guildId);
+    if (guild === undefined) { return false; }
+    const me: any = guild.me;
+    if (me === undefined || me === null) { return false; }
+    if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) { return false; }
+    let highest: number = -1;
+    for (const roleId of me.roles.keys()) {
+      const role: any = guild.roles.get(roleId);
+      if (role !== undefined && role.position > highest) { highest = role.position; }
+    }
+    return highest > this.position;
+  }
+
+
   setName(name: string): Role { return this.edit({ name: name }); }
   setColor(color: any): Role { return this.edit({ color: color }); }
   setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }

@@ -1942,4 +1942,49 @@ export async fn run(): void {
       "the same features in another order are not equal");
     eq(a.equals(null), false, "null is not a guild");
   });
+  await area("role-editable", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+    const guild = new Guild(client, {
+      id: "900000000000000101", name: "Roles", icon: null, owner_id: "100000000000000009",
+      member_count: 1, roles: [
+        { id: "900000000000000101", name: "@everyone", color: 0, hoist: false, position: 0,
+          permissions: String(PermissionFlagsBits.ViewChannel), managed: false,
+          mentionable: false },
+        { id: "900000000000000102", name: "mod", color: 0, hoist: false, position: 3,
+          permissions: String(PermissionFlagsBits.ManageRoles), managed: false,
+          mentionable: false },
+        { id: "900000000000000103", name: "low", color: 0, hoist: false, position: 1,
+          permissions: "0", managed: false, mentionable: false },
+        { id: "900000000000000104", name: "high", color: 0, hoist: false, position: 5,
+          permissions: "0", managed: false, mentionable: false },
+        { id: "900000000000000105", name: "integration", color: 0, hoist: false, position: 2,
+          permissions: "0", managed: true, mentionable: false },
+      ],
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000102"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+
+    // discord.js's three conditions: not managed, ManageRoles held, and the bot's
+    // own highest role above the one it wants to change.
+    eq(guild.roles.get("900000000000000103").editable, true,
+      "a role below the bot's highest is editable");
+    eq(guild.roles.get("900000000000000104").editable, false,
+      "a role above the bot's highest is not");
+    eq(guild.roles.get("900000000000000105").editable, false,
+      "a role Discord manages is not editable");
+
+    // A role whose guild is not cached has nobody to ask, so it is not editable.
+    const orphan = new Role(client, "900000000000000199", {
+      id: "900000000000000106", name: "orphan", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    });
+    eq(orphan.editable, false, "a role with no guild to ask is not editable");
+  });
 }
