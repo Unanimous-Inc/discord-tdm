@@ -482,6 +482,19 @@ export async fn run(): void {
       public_updates_channel_id: null });
     named.setPublicUpdatesChannel(null);
     eq(fake.body(), { public_updates_channel_id: null }, "null clears it");
+    // The safety-alerts channel, as discord.js's setSafetyAlertsChannel sets
+    // it: edit() with the id, which reaches the wire as
+    // safety_alerts_channel_id.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      safety_alerts_channel_id: "910000000000000014" });
+    named.setSafetyAlertsChannel("910000000000000014", "raid alerts");
+    eq(fake.body(), { safety_alerts_channel_id: "910000000000000014" },
+      "the channel id reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "raid%20alerts", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named",
+      safety_alerts_channel_id: null });
+    named.setSafetyAlertsChannel(null);
+    eq(fake.body(), { safety_alerts_channel_id: null }, "null clears it");
   });
 
   await area("member", () => {
