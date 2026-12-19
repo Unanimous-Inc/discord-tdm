@@ -11,6 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  GuildScheduledEvent,
   Attachment,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
@@ -2231,5 +2232,38 @@ export async fn run(): void {
       parent_id: null, bitrate: 64000, user_limit: 0, rtc_region: null });
     channel.setUserLimit(0);
     eq(fake.body(), { user_limit: 0 }, "zero lifts the cap");
+  });
+  await area("scheduled-event-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000211", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "game night", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's edit renames the caller's fields to the API's and sends each
+    // instant as ISO, and the status keeps the numbers Discord uses.
+    answered(fake, { id: "940000000000000211", guild_id: "900000000000000001",
+      name: "game night", status: 2, scheduled_start_time: "2024-03-01T18:00:00.000Z" });
+    const after: any = event.edit({ name: "game night", status: 2,
+      scheduledStartTime: 1709316000000 }, "starting");
+    eq(fake.last.method, "PATCH", "edit patches");
+    check(fake.last.url.endsWith(
+      "/guilds/900000000000000001/scheduled-events/940000000000000211"),
+      "on the event's route");
+    eq(fake.body(), { name: "game night", status: 2,
+      scheduled_start_time: "2024-03-01T18:00:00.000Z" },
+      "with the API's names and an ISO instant");
+    eq(fake.header(-1, "x-audit-log-reason"), "starting", "and its reason");
+    eq(after.status, 2, "the event reads back the new status");
+
+    // setStatus is the same PATCH with only the status in the body.
+    answered(fake, { id: "940000000000000211", guild_id: "900000000000000001",
+      name: "game night", status: 4 });
+    event.setStatus(4, "cancelled");
+    eq(fake.body(), { status: 4 }, "setStatus writes just the status");
+    eq(fake.header(-1, "x-audit-log-reason"), "cancelled", "with the reason");
   });
 }
