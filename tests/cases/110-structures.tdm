@@ -1829,4 +1829,66 @@ export async fn run(): void {
         author: { id: "100000000000000001", username: "bot", discriminator: "0" } }));
     eq(dmSaid.editable, true, "its own message in a DM is editable");
   });
+  await area("thread-permissions", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+    const guild = new Guild(client, {
+      id: "900000000000000201", name: "Threads", icon: null, owner_id: "100000000000000009",
+      member_count: 1, roles: [
+        { id: "900000000000000201", name: "@everyone", color: 0, hoist: false, position: 0,
+          permissions: String(PermissionFlagsBits.ViewChannel), managed: false,
+          mentionable: false },
+        { id: "900000000000000202", name: "mod", color: 0, hoist: false, position: 3,
+          permissions: "0", managed: false, mentionable: false },
+      ],
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000202"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+    const me: any = guild.me;
+
+    // The channel under a category denies @everyone the view; the thread hanging
+    // off it carries no overwrites at all. discord.js asks the parent, so both
+    // answer the same thing, and the thread's answer is not the guild's role bits.
+    const parent = new TextChannel(client, {
+      id: "910000000000000201", type: 0, name: "staff", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: "0",
+          deny: String(PermissionFlagsBits.ViewChannel) },
+      ],
+      parent_id: null, last_message_id: null,
+    });
+    client.channels.set(parent.id, parent);
+    guild.channels.set(parent.id, parent);
+
+    const thread = new ThreadChannel(client, {
+      id: "920000000000000201", type: 11, name: "topic", guild_id: guild.id,
+      parent_id: parent.id, position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    client.channels.set(thread.id, thread);
+
+    eq(me.permissions.has(PermissionFlagsBits.ViewChannel), true,
+      "the guild's answer grants the view");
+    eq(parent.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "the channel's overwrite takes it away");
+    eq(thread.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "and the thread answers what the channel answers");
+
+    // A thread whose parent is not cached has nobody to ask, so it grants nothing
+    // rather than the guild's bits.
+    const orphan = new ThreadChannel(client, {
+      id: "920000000000000202", type: 11, name: "orphan", guild_id: guild.id,
+      parent_id: "910000000000000299", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    eq(orphan.permissionsFor(me).bitfield, 0,
+      "a thread with no cached parent grants nothing");
+  });
 }

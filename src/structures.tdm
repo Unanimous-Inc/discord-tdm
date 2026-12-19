@@ -1033,6 +1033,18 @@ export class ThreadChannel extends TextChannel {
     this.edit({ auto_archive_duration: minutes });
     return this;
   }
+
+  // A thread carries no overwrites of its own: Discord resolves a thread's
+  // permissions from the channel it hangs off, and discord.js answers by asking
+  // that channel, so a bot reading a thread's permissions sees the same answer
+  // the channel gives rather than the guild's bare role bits.
+  permissionsFor(member: any): PermissionsBitField {
+    const parent: any = this.parent;
+    if (parent === undefined || parent === null) { return new PermissionsBitField(0); }
+    return parent.permissionsFor(member);
+  }
+
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
