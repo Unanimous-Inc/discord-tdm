@@ -2407,4 +2407,24 @@ export async fn run(): void {
     eq(member.userId, "100000000000000002", "carrying the user id");
     eq(member.flags, 1, "and its flags");
   });
+  await area("scheduled-event-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000231", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "old name", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's setName writes only the name through the event's edit, and
+    // answers the event.
+    answered(fake, { id: "940000000000000231", guild_id: "900000000000000001",
+      name: "new name", status: 1 });
+    const after: any = event.setName("new name", "renamed");
+    eq(fake.last.method, "PATCH", "setName patches");
+    eq(fake.body(), { name: "new name" }, "with just the name");
+    eq(fake.header(-1, "x-audit-log-reason"), "renamed", "and its reason");
+    eq(after.name, "new name", "the event reads back the new name");
+  });
 }

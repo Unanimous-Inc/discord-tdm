@@ -2610,6 +2610,14 @@ export class GuildScheduledEvent {
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
 
+
+  // Renaming an event goes through the same edit, which is where discord.js's
+  // named setters end up too.
+  setName(name: string, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ name: name }, reason);
+  }
+
+
   fetch(): GuildScheduledEvent {
     const data = this.client.rest.get(
       Routes.guildScheduledEvent(this.guildId, this.id));
