@@ -424,6 +424,15 @@ export async fn run(): void {
     answered(fake, { id: "900000000000000009", name: "Named", icon: null });
     named.setIcon(null);
     eq(fake.body(), { icon: null }, "null drops it");
+    // The invite splash, as discord.js's setSplash sets it: edit() with the
+    // base64 data, and null to drop it.
+    answered(fake, { id: "900000000000000009", name: "Named", splash: "sp" });
+    named.setSplash("sp", "invite art");
+    eq(fake.body(), { splash: "sp" }, "the splash data reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "invite%20art", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named", splash: null });
+    named.setSplash(null);
+    eq(fake.body(), { splash: null }, "null drops it");
 
   });
 
