@@ -318,6 +318,11 @@ export class Role {
   setColor(color: any): Role { return this.edit({ color: color }); }
   setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }
   setHoist(hoist: boolean = true): Role { return this.edit({ hoist: hoist }); }
+
+
+  // A role's own picture, which Discord shows in place of the unicode emoji.
+  setIcon(icon: any): Role { return this.edit({ icon: icon }); }
+
   setMentionable(mentionable: boolean = true): Role {
     return this.edit({ mentionable: mentionable });
   }
