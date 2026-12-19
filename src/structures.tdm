@@ -1642,6 +1642,12 @@ export class Guild {
     return this.edit({ publicUpdatesChannel: channel }, reason);
   }
 
+
+  // Where Discord posts the guild's safety alerts, or null.
+  setSafetyAlertsChannel(channel: any, reason: string = ""): Guild {
+    return this.edit({ safetyAlertsChannel: channel }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
