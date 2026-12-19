@@ -1636,6 +1636,12 @@ export class Guild {
     return this.edit({ systemChannelFlags: flags }, reason);
   }
 
+
+  // Where Discord announces new features and community updates, or null.
+  setPublicUpdatesChannel(channel: any, reason: string = ""): Guild {
+    return this.edit({ publicUpdatesChannel: channel }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

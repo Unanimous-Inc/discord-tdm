@@ -469,6 +469,19 @@ export async fn run(): void {
     named.setSystemChannelFlags(4, "no boost notices");
     eq(fake.body(), { system_channel_flags: 4 }, "the flags reach the body");
     eq(fake.header(-1, "x-audit-log-reason"), "no%20boost%20notices", "with its reason");
+    // The public-updates channel, as discord.js's setPublicUpdatesChannel sets
+    // it: edit() with the id, which reaches the wire as
+    // public_updates_channel_id.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      public_updates_channel_id: "910000000000000011" });
+    named.setPublicUpdatesChannel("910000000000000011", "updates here");
+    eq(fake.body(), { public_updates_channel_id: "910000000000000011" },
+      "the channel id reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "updates%20here", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named",
+      public_updates_channel_id: null });
+    named.setPublicUpdatesChannel(null);
+    eq(fake.body(), { public_updates_channel_id: null }, "null clears it");
   });
 
   await area("member", () => {
