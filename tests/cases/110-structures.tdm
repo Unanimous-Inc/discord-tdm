@@ -2048,4 +2048,27 @@ export async fn run(): void {
     eq(fake.body(), { colors: { primary_color: 16711680, secondary_color: null } },
       "a null stop clears the gradient");
   });
+  await area("guild-emojis", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000131", name: "Emojis", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's fetchEmojis answers a collection keyed by id, and each entry is
+    // the Emoji structure the rest of the tree already builds.
+    answered(fake, [
+      { id: "900000000000000141", name: "party", animated: false, roles: [] },
+      { id: "900000000000000142", name: "wave", animated: true, roles: [] },
+    ]);
+    const emojis: any = guild.fetchEmojis();
+    eq(fake.last.method, "GET", "fetchEmojis is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000131/emojis"),
+      "on the guild's emojis route");
+    eq(emojis.size, 2, "both emojis come back");
+    eq(emojis.get("900000000000000141").name, "party", "keyed by id");
+    check(emojis.get("900000000000000142").url.endsWith(".gif"),
+      "and an animated one renders as a gif");
+  });
 }
