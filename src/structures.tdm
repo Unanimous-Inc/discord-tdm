@@ -2725,6 +2725,12 @@ export class ApplicationCommand {
     return this.edit({ dmPermission: dmPermission });
   }
 
+  // The option list is replaced whole through the edit, which renames each
+  // option's fields and the subcommands' beneath them.
+  setOptions(options: any[]): ApplicationCommand {
+    return this.edit({ options: options });
+  }
+
   delete(): any {
     const path = this.guildId === ""
       ? Routes.applicationCommand(this.applicationId, this.id)
