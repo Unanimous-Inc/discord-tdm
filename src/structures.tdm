@@ -154,7 +154,9 @@ export class User {
     this.client = client;
     this.raw = data;
     this.id = data.id;
-    this.username = data.username;
+    // An absent username reads as empty, the way every other optional field
+    // here does; a user resolved from an id alone is then `partial`.
+    this.username = optional(data, "username", "");
     this.discriminator = optional(data, "discriminator", "0");
     this.globalName = optional(data, "global_name", "");
     this.bot = optional(data, "bot", false) === true;
@@ -171,6 +173,10 @@ export class User {
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
   get tag(): string { return this.username + "#" + this.discriminator; }
+  // discord.js calls a user partial when its payload carried no username, which
+  // is what a bare `{ id }` reference resolves to. The tree stores an absent
+  // username as "", so that is the value that means partial here.
+  get partial(): boolean { return this.username === ""; }
   get displayName(): string {
     return this.globalName !== "" ? this.globalName : this.username;
   }

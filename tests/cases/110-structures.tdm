@@ -3631,4 +3631,20 @@ export async fn run(): void {
       "https://discord.com/api/v10/channels/910000000000000001/typing",
       "the shorter name reaches the same place");
   });
+
+  await area("user-partial", () => {
+    const wire: any = wired();
+
+    // A user is partial when its payload carried no username: the id-only form a
+    // mention resolves to. discord.js answers that so a caller knows to fetch
+    // before printing a name, and a name read off a partial user is empty.
+    const bare: any = new User(wire.client, { id: "1174109840999087001" });
+    eq(bare.partial, true, "an id-only user is partial");
+    eq(bare.username, "", "and an absent username reads as empty");
+    eq(bare.displayName, "", "so the display name is empty too");
+
+    const whole: any = new User(wire.client, userData());
+    eq(whole.partial, false, "a user with a payload is whole");
+    eq(whole.displayName, "Arti", "and prints its name");
+  });
 }
