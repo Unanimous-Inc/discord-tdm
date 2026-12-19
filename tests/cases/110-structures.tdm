@@ -3540,4 +3540,37 @@ export async fn run(): void {
     eq(elsewhere.channel, undefined, "an uncached channel answers undefined");
     eq(elsewhere.guild, undefined, "and an uncached guild too");
   });
+
+  await area("event-where", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000001", name: "Test Guild", owner_id: "1",
+      member_count: 1, verification_level: 0, roles: [], members: [], channels: [],
+    });
+    wire.client.guilds.set("900000000000000001", guild);
+    wire.client._addChannel(channelData("910000000000000001", { type: 2 }));
+
+    const event: any = new GuildScheduledEvent(wire.client, {
+      id: "980000000000000003", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", creator_id: "1", name: "town hall",
+      scheduled_start_time: "2024-01-01T18:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 2, user_count: 4,
+    });
+
+    // An event can name where it happens, resolved through the caches rather
+    // than left to the caller to look up from the ids in raw.
+    eq(event.channel.id, "910000000000000001", "the channel resolves through the cache");
+    eq(event.guild.id, "900000000000000001", "and so does the guild");
+
+    // An external event has no channel, and an event in a guild the client has
+    // not seen has no guild; both answer undefined rather than a new object.
+    const external: any = new GuildScheduledEvent(wire.client, {
+      id: "980000000000000004", guild_id: "900000000000000099",
+      creator_id: "1", name: "somewhere else",
+      scheduled_start_time: "2024-01-01T18:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 3, user_count: 0,
+    });
+    eq(external.channel, undefined, "an external event has no channel");
+    eq(external.guild, undefined, "and an uncached guild answers undefined");
+  });
 }
