@@ -2997,4 +2997,33 @@ export async fn run(): void {
     eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
     eq(rule.name, "renamed", "the rule reads its name back");
   });
+  await area("rule-set-enabled", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000003", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // `setEnabled()` with no argument turns the rule on, which is the default
+    // the reference gives the parameter.
+    answered(fake, { id: "950000000000000003", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEnabled();
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { enabled: true }, "and the default turns it on");
+    eq(rule.enabled, true, "the rule reads itself as enabled");
+
+    answered(fake, { id: "950000000000000003", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEnabled(false, "off for now");
+    eq(fake.body(), { enabled: false }, "and false turns it off");
+    eq(fake.header(-1, "x-audit-log-reason"), "off%20for%20now", "with its reason");
+  });
 }

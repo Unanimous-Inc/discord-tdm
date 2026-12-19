@@ -3083,6 +3083,12 @@ export class AutoModerationRule {
     return this.edit({ name: name, reason: reason });
   }
 
+  // Switching a rule on or off is one field of the same edit; `true` is the
+  // default the reference gives it, so `setEnabled()` turns a rule on.
+  setEnabled(enabled: boolean = true, reason: string = ""): AutoModerationRule {
+    return this.edit({ enabled: enabled, reason: reason });
+  }
+
   delete(): any {
     return this.client.rest.delete(
       Routes.guildAutoModerationRule(this.guildId, this.id));
