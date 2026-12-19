@@ -719,6 +719,34 @@ export class GuildMember {
 
 // ---- Channels -------------------------------------------------------------
 
+// discord.js renames a channel edit's fields on the way out. A key this tree's
+// own setters already write in the API's spelling passes through untouched, so
+// `parent_id` and `rate_limit_per_user` keep working while `parentId` and
+// `rateLimitPerUser` now reach Discord as well.
+fn channelPatch(options: any): any {
+  const renames: any = {
+    userLimit: "user_limit",
+    rtcRegion: "rtc_region",
+    videoQualityMode: "video_quality_mode",
+    rateLimitPerUser: "rate_limit_per_user",
+    defaultAutoArchiveDuration: "default_auto_archive_duration",
+    defaultThreadRateLimitPerUser: "default_thread_rate_limit_per_user",
+    permissionOverwrites: "permission_overwrites",
+    availableTags: "available_tags",
+    defaultReactionEmoji: "default_reaction_emoji",
+    defaultSortOrder: "default_sort_order",
+    defaultForumLayout: "default_forum_layout",
+    parentId: "parent_id",
+  };
+  const body: any = {};
+  for (const key of Object.keys(options)) {
+    const target: string = hasKey(renames, key) ? renames[key] : key;
+    body[target] = options[key];
+  }
+  return body;
+}
+
+
 export class Channel {
   client: any;
   raw: any;
@@ -789,7 +817,7 @@ export class Channel {
 
   edit(options: any, reason: string = ""): Channel {
     const data = this.client.rest.patch(Routes.channel(this.id),
-      { body: options, reason: reason });
+      { body: channelPatch(options), reason: reason });
     this._patch(data);
     return this;
   }
