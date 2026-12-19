@@ -2266,4 +2266,26 @@ export async fn run(): void {
     eq(fake.body(), { status: 4 }, "setStatus writes just the status");
     eq(fake.header(-1, "x-audit-log-reason"), "cancelled", "with the reason");
   });
+  await area("scheduled-event-status", () => {
+    const wire: any = wired();
+    const make = (status: number): any =>
+      new GuildScheduledEvent(wire.client, {
+        id: "940000000000000221", guild_id: "900000000000000001",
+        channel_id: null, creator_id: "1", name: "event", description: "",
+        scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+        privacy_level: 2, status: status, entity_type: 3, user_count: 0,
+      });
+
+    // discord.js answers each of these from the status number, and exactly one is
+    // true for any event.
+    const scheduled = make(1);
+    eq(scheduled.isScheduled(), true, "1 is scheduled");
+    eq(scheduled.isActive(), false, "and not active");
+    const active = make(2);
+    eq(active.isActive(), true, "2 is active");
+    eq(active.isScheduled(), false, "and not scheduled");
+    eq(make(3).isCompleted(), true, "3 is completed");
+    eq(make(4).isCanceled(), true, "4 is canceled");
+    eq(make(4).isCompleted(), false, "a canceled event is not completed");
+  });
 }
