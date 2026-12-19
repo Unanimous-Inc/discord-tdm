@@ -2593,6 +2593,11 @@ export class GuildScheduledEvent {
     return this;
   }
 
+  // A description is one field of the same edit, named the way discord.js names it.
+  setDescription(description: string, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ description: description }, reason);
+  }
+
   // Cancelling, starting or completing an event is a status change; discord.js
   // writes it through the same edit.
   setStatus(status: number, reason: string = ""): GuildScheduledEvent {
