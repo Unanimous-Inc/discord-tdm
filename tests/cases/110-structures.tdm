@@ -161,6 +161,14 @@ export async fn run(): void {
     answered(fake, { id: "930000000000000001", name: "Moderator", icon: null });
     role.setIcon(null);
     eq(fake.body(), { icon: null }, "null drops it");
+    // A role's unicode emoji, as discord.js's setUnicodeEmoji sets it:
+    // edit() with the emoji, which reaches the wire as unicode_emoji.
+    answered(fake, { id: "930000000000000001", name: "Moderator", unicode_emoji: "🛡" });
+    role.setUnicodeEmoji("🛡");
+    eq(fake.body(), { unicode_emoji: "🛡" }, "the emoji reaches the body");
+    answered(fake, { id: "930000000000000001", name: "Moderator", unicode_emoji: null });
+    role.setUnicodeEmoji(null);
+    eq(fake.body(), { unicode_emoji: null }, "null drops it");
 
     answered(fake, { id: "930000000000000001", color: 0 });
     role.setColor(0);
