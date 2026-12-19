@@ -452,6 +452,16 @@ export async fn run(): void {
     named.setSplash(null);
     eq(fake.body(), { splash: null }, "null drops it");
 
+    // The discovery splash, as discord.js's setDiscoverySplash sets it: edit()
+    // with the base64 data and the reason, and null to drop it. The field was
+    // already mapped onto discovery_splash; no setter reached it.
+    answered(fake, { id: "900000000000000009", name: "Named", discovery_splash: "ds" });
+    named.setDiscoverySplash("ds", "discovery art");
+    eq(fake.body(), { discovery_splash: "ds" }, "the splash data reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "discovery%20art", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named", discovery_splash: null });
+    named.setDiscoverySplash(null);
+    eq(fake.body(), { discovery_splash: null }, "null drops it");
   });
 
   await area("member", () => {

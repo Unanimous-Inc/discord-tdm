@@ -1622,6 +1622,13 @@ export class Guild {
     return this.edit({ splash: splash }, reason);
   }
 
+
+  // The discovery splash, painted behind the guild in the server-discovery
+  // list: base64 data, or null to drop it.
+  setDiscoverySplash(splash: any, reason: string = ""): Guild {
+    return this.edit({ discoverySplash: splash }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
