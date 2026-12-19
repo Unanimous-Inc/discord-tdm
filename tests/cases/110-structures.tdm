@@ -520,6 +520,19 @@ export async fn run(): void {
     eq(integrations[0].name, "twitch", "with its fields");
     answered(fake, null);
     eq(guild.fetchIntegrations().length, 0, "no body reads as an empty list");
+    // An invite by code, on Discord's public invite route: discord.js answers
+    // an Invite structure, and the request carries no bot token because the
+    // route does not need one.
+    answered(fake, { code: "abc123", guild: { id: "900000000000000001", name: "g" },
+      channel: { id: "910000000000000001", name: "general", type: 0 }, uses: 5 });
+    const invite: any = wire.client.fetchInvite("abc123");
+    eq(fake.last.method, "GET", "fetchInvite is a GET");
+    eq(fake.last.url, "https://discord.com/api/v10/invites/abc123",
+      "on the invite route");
+    eq(fake.header(-1, "authorization"), "",
+      "and the route is read without the bot token");
+    eq(invite.code, "abc123", "the answer is an Invite");
+    eq(invite.uses, 5, "with its uses");
   });
 
   await area("member", () => {
