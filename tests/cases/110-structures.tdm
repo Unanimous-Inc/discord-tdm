@@ -3707,4 +3707,33 @@ export async fn run(): void {
     });
     eq(fake.body().prompts[0].id, "940000000000000009", "an existing prompt keeps its id");
   });
+
+  await area("channel-shapes", () => {
+    const wire: any = wired();
+    const text: any = wire.client._addChannel(channelData("910000000000000001"));
+    const category: any = wire.client._addChannel({
+      id: "995000000000000001", type: 4, name: "Rooms",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+    const voice: any = wire.client._addChannel({
+      id: "910000000000000002", type: 2, name: "Lounge",
+      guild_id: "900000000000000001", position: 1, permission_overwrites: [],
+    });
+    const forum: any = wire.client._addChannel({
+      id: "910000000000000003", type: 15, name: "Help",
+      guild_id: "900000000000000001", position: 2, permission_overwrites: [],
+      available_tags: [],
+    });
+
+    // A bot deciding where it may post asks the channel, and a category or a
+    // voice room answers no without the caller knowing the channel types.
+    eq(text.isSendable(), true, "a text channel is sendable");
+    eq(category.isSendable(), false, "a category is not");
+    eq(voice.isSendable(), false, "and a voice room is not");
+    eq(forum.isSendable(), true, "a forum is, because a post is a message");
+
+    // A forum is the one channel that exists only to hold threads.
+    eq(forum.isThreadOnly(), true, "a forum is thread-only");
+    eq(text.isThreadOnly(), false, "a text channel is not");
+  });
 }
