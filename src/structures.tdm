@@ -874,6 +874,19 @@ export class Channel {
   get parent(): any {
     return this.parentId === "" ? undefined : this.client.channels.get(this.parentId);
   }
+  // Whether a message can be sent here, and whether the channel exists only to
+  // hold threads. discord.js asks whether the object has `send` / `availableTags`;
+  // this tree's hierarchy answers the same question, because every sendable
+  // channel here extends the text channel and only a forum is thread-only.
+  isSendable(): boolean {
+    const me: any = this;
+    return me instanceof TextChannel;
+  }
+  isThreadOnly(): boolean {
+    const me: any = this;
+    return me instanceof ForumChannel;
+  }
+
   isTextBased(): boolean {
     return this.type === ChannelType.GuildText || this.type === ChannelType.DM ||
       this.type === ChannelType.GroupDM || this.type === ChannelType.GuildAnnouncement ||
