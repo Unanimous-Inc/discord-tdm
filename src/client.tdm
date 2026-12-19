@@ -514,6 +514,14 @@ export class Client extends Emitter {
     return new Webhook(this, data);
   }
 
+  // An invite by its code, resolved through Discord's own route: the one way
+  // to read an invite the bot has not cached, which discord.js answers as an
+  // Invite structure.
+  fetchInvite(code: string): Invite {
+    const data: any = this.rest.get(Routes.invite(code), { auth: false });
+    return new Invite(this, data);
+  }
+
   // ---- commands -----------------------------------------------------------
 
   command(builder: any, handler: (interaction: any) => void): Client {
