@@ -2709,6 +2709,7 @@ export class GuildScheduledEvent {
   privacyLevel: number;
   status: number;
   entityType: number;
+  entityMetadata: any;
   userCount: number;
 
   constructor(client: any, data: any) {
@@ -2728,6 +2729,7 @@ export class GuildScheduledEvent {
     this.privacyLevel = data.privacy_level ?? 0;
     this.status = data.status ?? 0;
     this.entityType = data.entity_type ?? 0;
+    this.entityMetadata = optional(data, "entity_metadata", null);
     this.userCount = data.user_count ?? 0;
   }
 
@@ -2746,6 +2748,7 @@ export class GuildScheduledEvent {
     if (options.status !== undefined) { body.status = options.status; }
     if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
     if (options.entityType !== undefined) { body.entity_type = options.entityType; }
+    if (options.entityMetadata !== undefined) { body.entity_metadata = options.entityMetadata; }
     if (options.channelId !== undefined) { body.channel_id = options.channelId; }
     if (options.scheduledStartTime !== undefined) {
       body.scheduled_start_time = incidentInstant(options.scheduledStartTime);
@@ -2759,6 +2762,9 @@ export class GuildScheduledEvent {
     this.raw = data;
     if (data.name !== undefined) { this.name = data.name; }
     if (data.status !== undefined) { this.status = data.status; }
+    if (data.entity_metadata !== undefined) {
+      this.entityMetadata = data.entity_metadata;
+    }
     return this;
   }
 
@@ -2781,6 +2787,12 @@ export class GuildScheduledEvent {
 
   // Cancelling, starting or completing an event is a status change; discord.js
   // writes it through the same edit.
+  // An external event says where it is in `entity_metadata.location`; discord.js
+  // names the setter, and the field has to be mapped or it never leaves.
+  setLocation(location: string, reason: string = ""): GuildScheduledEvent {
+    return this.edit({ entityMetadata: { location: location } }, reason);
+  }
+
   setStatus(status: number, reason: string = ""): GuildScheduledEvent {
     return this.edit({ status: status }, reason);
   }
