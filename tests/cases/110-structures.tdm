@@ -495,6 +495,20 @@ export async fn run(): void {
       safety_alerts_channel_id: null });
     named.setSafetyAlertsChannel(null);
     eq(fake.body(), { safety_alerts_channel_id: null }, "null clears it");
+    // The boost progress bar, as discord.js's
+    // setPremiumProgressBarEnabled sets it: edit() with the boolean, which
+    // reaches the wire as premium_progress_bar_enabled.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      premium_progress_bar_enabled: false });
+    named.setPremiumProgressBarEnabled(false, "hide the bar");
+    eq(fake.body(), { premium_progress_bar_enabled: false },
+      "the boolean reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "hide%20the%20bar", "with its reason");
+    answered(fake, { id: "900000000000000009", name: "Named",
+      premium_progress_bar_enabled: true });
+    named.setPremiumProgressBarEnabled();
+    eq(fake.body(), { premium_progress_bar_enabled: true },
+      "and calling it with nothing turns the bar on");
   });
 
   await area("member", () => {

@@ -1648,6 +1648,12 @@ export class Guild {
     return this.edit({ safetyAlertsChannel: channel }, reason);
   }
 
+
+  // The boost progress bar Discord draws in the sidebar.
+  setPremiumProgressBarEnabled(enabled: boolean = true, reason: string = ""): Guild {
+    return this.edit({ premiumProgressBarEnabled: enabled }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
