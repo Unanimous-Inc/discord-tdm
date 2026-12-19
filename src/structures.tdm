@@ -2979,6 +2979,11 @@ export class StageInstance {
     return this;
   }
 
+  // A stage instance's topic is one field of its edit, named as discord.js names it.
+  setTopic(topic: string): StageInstance {
+    return this.edit({ topic: topic });
+  }
+
   delete(): any {
     return this.client.rest.delete(Routes.stageInstance(this.channelId));
   }
