@@ -11,6 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  Webhook,
   GuildScheduledEvent,
   Attachment,
 } from "../../src/structures.tdm";
@@ -2322,5 +2323,18 @@ export async fn run(): void {
     check(fake.last.url.endsWith("/channels/910000000000000281/messages/920000000000000281"),
       "on the parent channel's message route");
     eq(starter.id, "920000000000000281", "and the message is the thread's id");
+  });
+  await area("webhook-created", () => {
+    const wire: any = wired();
+    const hook = new Webhook(wire.client, {
+      id: "950000000000000211", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // The creation instant comes out of the id, the same way User and Message
+    // derive theirs.
+    eq(hook.createdTimestamp, SnowflakeUtil.timestamp("950000000000000211"),
+      "createdTimestamp comes from the id");
+    eq(hook.createdAt.getTime(), hook.createdTimestamp, "createdAt is that date");
   });
 }

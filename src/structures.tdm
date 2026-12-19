@@ -2312,6 +2312,13 @@ export class Webhook {
       { body: payload, files: files, query: query, auth: false });
   }
 
+
+  // When the webhook was created, from its snowflake, as every other structure
+  // here answers it.
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
+
   fetchMessage(messageId: string, threadId: string = ""): any {
     let query = "";
     if (threadId !== "") { query = "thread_id=" + threadId; }
