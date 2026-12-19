@@ -1629,6 +1629,13 @@ export class Guild {
     return this.edit({ discoverySplash: splash }, reason);
   }
 
+
+  // The bits that decide which of the guild's own notices Discord posts in the
+  // system channel, as discord.js's setSystemChannelFlags sets them.
+  setSystemChannelFlags(flags: any, reason: string = ""): Guild {
+    return this.edit({ systemChannelFlags: flags }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
