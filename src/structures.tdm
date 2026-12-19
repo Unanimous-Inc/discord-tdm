@@ -1690,6 +1690,17 @@ export class Guild {
     return this.edit({ features: features });
   }
 
+
+  // A template is a saved copy of the guild's layout. discord.js posts the name
+  // and description and answers with the template it created; fetchTemplates
+  // already builds that structure here, so the create path answers with the
+  // same shape rather than the raw object.
+  createTemplate(name: string, description: string = ""): Template {
+    const data: any = this.client.rest.post(Routes.guildTemplates(this.id),
+      { body: { name: name, description: description } });
+    return new Template(data);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

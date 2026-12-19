@@ -1654,4 +1654,28 @@ export async fn run(): void {
     guild.disableInvites(false);
     eq(fake.body(), { features: ["NEWS"] }, "and taken out again");
   });
+  await area("guild-template", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000051", name: "Templated", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's createTemplate posts the name and description and answers
+    // with the template, so a caller can read its code without a second call.
+    answered(fake, {
+      code: "tpl1", name: "Layout", description: "our layout", usage_count: 0,
+      creator_id: "1", created_at: "2024-01-01T00:00:00Z",
+      serialized_source_guild: { name: "Templated" },
+    });
+    const made: any = guild.createTemplate("Layout", "our layout");
+    eq(fake.last.method, "POST", "createTemplate posts");
+    check(fake.last.url.endsWith("/guilds/900000000000000051/templates"),
+      "to the guild's templates route");
+    eq(fake.body(), { name: "Layout", description: "our layout" },
+      "with the name and description");
+    check(made instanceof Template, "the answer is a Template");
+    eq(made.code, "tpl1", "carrying its code");
+  });
 }
