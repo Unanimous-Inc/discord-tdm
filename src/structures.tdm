@@ -1654,6 +1654,16 @@ export class Guild {
     return this.edit({ premiumProgressBarEnabled: enabled }, reason);
   }
 
+
+
+  // The guild's integrations - the bots, Twitch and YouTube links Discord
+  // shows in the server settings. discord.js answers the API's array as it
+  // comes, since each integration's shape depends on its type.
+  fetchIntegrations(): any[] {
+    const data: any = this.client.rest.get(Routes.guildIntegrations(this.id));
+    return data === null || data === undefined ? [] : data;
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
