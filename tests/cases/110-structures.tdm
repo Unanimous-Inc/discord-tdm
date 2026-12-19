@@ -2207,4 +2207,29 @@ export async fn run(): void {
     eq(fake.body(), { bitrate: 128000 }, "with the bitrate in bits");
     eq(after.bitrate, 128000, "and the channel reads back the new bitrate");
   });
+  await area("voice-user-limit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new VoiceChannel(wire.client, {
+      id: "910000000000000271", type: 2, name: "Voice", guild_id: "900000000000000001",
+      position: 0, permission_overwrites: [], parent_id: null, bitrate: 64000,
+      user_limit: 0, rtc_region: null,
+    });
+
+    // discord.js's setUserLimit writes the API's user_limit and answers the
+    // channel; 0 is the value that lifts the cap, not a missing field.
+    answered(fake, { id: "910000000000000271", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 64000, user_limit: 5, rtc_region: null });
+    const after: any = channel.setUserLimit(5);
+    eq(fake.last.method, "PATCH", "setUserLimit patches");
+    eq(fake.body(), { user_limit: 5 }, "with the cap");
+    eq(after.userLimit, 5, "and the channel reads back the cap");
+
+    answered(fake, { id: "910000000000000271", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 64000, user_limit: 0, rtc_region: null });
+    channel.setUserLimit(0);
+    eq(fake.body(), { user_limit: 0 }, "zero lifts the cap");
+  });
 }
