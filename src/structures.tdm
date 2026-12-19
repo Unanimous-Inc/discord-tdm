@@ -3121,6 +3121,10 @@ export class AutoModerationRule {
     this.exemptChannels = data.exempt_channels ?? [];
   }
 
+  // A rule's id is a snowflake, so the time it was created is in it.
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
   fetch(): AutoModerationRule {
     const data = this.client.rest.get(
       Routes.guildAutoModerationRule(this.guildId, this.id));

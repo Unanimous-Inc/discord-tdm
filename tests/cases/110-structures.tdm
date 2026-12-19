@@ -3361,4 +3361,18 @@ export async fn run(): void {
     eq(stage.createdTimestamp, 1644183864355, "the timestamp is the instance's snowflake");
     eq(stage.createdAt.getTime(), 1644183864355, "and the date is that instant");
   });
+
+  await area("rule-created-at", () => {
+    const wire: any = wired();
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "930000000000000001", guild_id: "900000000000000001", name: "no spam",
+      creator_id: "1", event_type: 1, trigger_type: 1, trigger_metadata: {},
+      actions: [], enabled: true, exempt_roles: [], exempt_channels: [],
+    });
+
+    // A rule carries no created_at field; its snowflake holds the time, which is
+    // what discord.js reads for both forms.
+    eq(rule.createdTimestamp, 1641799678564, "the timestamp is the rule's snowflake");
+    eq(rule.createdAt.getTime(), 1641799678564, "and the date is that instant");
+  });
 }
