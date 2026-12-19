@@ -1412,6 +1412,15 @@ export class Emoji {
     return this.id === "" ? "" : CDN + "/emojis/" + this.id +
       (this.animated ? ".gif" : ".png");
   }
+
+  // The emoji's own image, which is what discord.js's imageURL answers and the
+  // `url` getter above deprecates itself in favour of. A unicode emoji has no
+  // id, so there is no image and the answer is null, not an empty link.
+  imageURL(size: number = 128): string | null {
+    if (this.id === "") { return null; }
+    return CDN + "/emojis/" + this.id + (this.animated ? ".gif" : ".png") +
+      "?size=" + size;
+  }
   // A custom emoji's id is a snowflake; a unicode emoji has none, so there is no
   // creation instant to answer and discord.js returns null rather than a Date
   // built out of an empty string.

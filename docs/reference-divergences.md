@@ -11,9 +11,9 @@ divergence is not in this file, it is a defect.
 
 - **The reference:** `Role#iconURL(options)` builds the `role-icons/<role>/<hash>` path and **omits**
   the `size` query when the caller gives no size.
-- **This tree:** `Role#iconURL` and every neighbour built on the same helper (`User#avatarURL`,
-  `User#bannerURL`, `Guild#iconURL`, `Guild#bannerURL`, `Guild#discoverySplashURL`, …) always carry a
-  `?size=`, defaulting to `128`.
+- **This tree:** `Role#iconURL`, `Emoji#imageURL` and every neighbour built on the same helper
+  (`User#avatarURL`, `User#bannerURL`, `Guild#iconURL`, `Guild#bannerURL`,
+  `Guild#discoverySplashURL`, …) always carry a `?size=`, defaulting to `128`.
 - **Where the decision lives:** one shared helper, not a per-structure choice. Before `Role#iconURL`
   landed, every other icon url in the tree already carried the parameter.
 - **Why:** a role icon that alone omitted the parameter would be the one url whose shape differs from

@@ -3447,4 +3447,29 @@ export async fn run(): void {
     });
     eq(open.scheduledEndAt, null, "an event with no end answers null");
   });
+
+
+  await area("emoji-image-url", () => {
+    const wire: any = wired();
+    const custom: any = new Emoji({ id: "1174109840999087000", name: "wave", animated: false });
+    const animated: any = new Emoji({ id: "1174109840999087001", name: "party", animated: true });
+
+    // discord.js answers imageURL() where it deprecated the url getter, and the
+    // size is a query on it. The tree's icon urls all carry one, defaulting to
+    // 128, which docs/reference-divergences.md records.
+    eq(custom.imageURL(),
+      "https://cdn.discordapp.com/emojis/1174109840999087000.png?size=128",
+      "a custom emoji is a png on the CDN");
+    eq(custom.imageURL(64),
+      "https://cdn.discordapp.com/emojis/1174109840999087000.png?size=64",
+      "and the size is a query on it");
+    eq(animated.imageURL(),
+      "https://cdn.discordapp.com/emojis/1174109840999087001.gif?size=128",
+      "an animated one is a gif");
+
+    // A unicode emoji has no id and therefore no image: discord.js answers null
+    // so a caller can fall back rather than print a broken link.
+    const unicode: any = new Emoji({ id: null, name: "wave", animated: false });
+    eq(unicode.imageURL(), null, "a unicode emoji has no image");
+  });
 }
