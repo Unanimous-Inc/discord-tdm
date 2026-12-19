@@ -152,6 +152,16 @@ export async fn run(): void {
       "setName goes to the role route");
     eq(fake.body(), { name: "Staff" }, "setName sends the name");
 
+    // A role's icon, as discord.js's setIcon sets it: edit() with the base64
+    // data under the role's own icon field, and null to drop it.
+    answered(fake, { id: "930000000000000001", name: "Moderator", icon: "abc" });
+    role.setIcon("abc");
+    eq(fake.last.method, "PATCH", "setIcon is a PATCH");
+    eq(fake.body(), { icon: "abc" }, "the icon data reaches the body");
+    answered(fake, { id: "930000000000000001", name: "Moderator", icon: null });
+    role.setIcon(null);
+    eq(fake.body(), { icon: null }, "null drops it");
+
     answered(fake, { id: "930000000000000001", color: 0 });
     role.setColor(0);
     eq(fake.body(), { color: 0 }, "setColor sends the colour as a number");
