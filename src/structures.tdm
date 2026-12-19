@@ -1694,6 +1694,7 @@ export class Guild {
   rulesChannelId: string;
   publicUpdatesChannelId: string;
   widgetChannelId: string;
+  widgetEnabled: boolean;
   safetyAlertsChannelId: string;
   verificationLevel: number;
   explicitContentFilter: number;
@@ -1730,6 +1731,7 @@ export class Guild {
     this.rulesChannelId = optional(data, "rules_channel_id", "");
     this.publicUpdatesChannelId = optional(data, "public_updates_channel_id", "");
     this.widgetChannelId = optional(data, "widget_channel_id", "");
+    this.widgetEnabled = optional(data, "widget_enabled", false) === true;
     this.safetyAlertsChannelId = optional(data, "safety_alerts_channel_id", "");
     this.verificationLevel = optional(data, "verification_level", 0);
     this.explicitContentFilter = optional(data, "explicit_content_filter", 0);
@@ -1847,6 +1849,16 @@ export class Guild {
   get rulesChannel(): any { return this._namedChannel(this.rulesChannelId); }
   get publicUpdatesChannel(): any { return this._namedChannel(this.publicUpdatesChannelId); }
   get systemChannel(): any { return this._namedChannel(this.systemChannelId); }
+  // The widget's on/off switch and its channel are their own route, separate
+  // from the guild payload, so they are read rather than assumed.
+  fetchWidgetSettings(): any {
+    const data: any = this.client.rest.get(Routes.guildWidgetSettings(this.id));
+    this.widgetEnabled = optional(data, "enabled", false) === true;
+    this.widgetChannelId = optional(data, "channel_id", "");
+    return { enabled: this.widgetEnabled,
+      channel: this._namedChannel(this.widgetChannelId) };
+  }
+
   get widgetChannel(): any { return this._namedChannel(this.widgetChannelId); }
   get safetyAlertsChannel(): any {
     return this._namedChannel(this.safetyAlertsChannelId);

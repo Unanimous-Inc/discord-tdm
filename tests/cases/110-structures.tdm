@@ -2649,4 +2649,25 @@ export async fn run(): void {
     eq(fake.header(-1, "x-audit-log-reason"), "marked", "and its reason");
     eq(member.flags, 4, "the member reads them back");
   });
+  await area("widget-settings", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000023", name: "Widget", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+
+    // discord.js reads the widget settings route, keeps both fields on the
+    // guild, and answers the switch plus the channel object when it is cached.
+    answered(fake, { enabled: true, channel_id: null });
+    const settings: any = guild.fetchWidgetSettings();
+    eq(fake.last.method, "GET", "the settings are read");
+    check(fake.last.url.endsWith("/guilds/900000000000000023/widget-settings"),
+      "on the widget-settings route");
+    eq(settings.enabled, true, "the switch comes back on");
+    eq(settings.channel, null, "and an unset channel is null");
+    eq(guild.widgetEnabled, true, "the guild remembers the switch");
+    eq(guild.widgetChannelId, "", "and the empty channel id");
+  });
 }
