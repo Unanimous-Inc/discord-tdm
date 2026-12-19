@@ -1664,6 +1664,15 @@ export class Guild {
     return data === null || data === undefined ? [] : data;
   }
 
+
+  // discord.js writes the MFA requirement through its own route rather than
+  // through the guild PATCH: a level of 1 raises moderation above 2FA-less
+  // moderators, 0 lowers it. The reason travels as the audit-log header.
+  setMFALevel(level: number, reason: string = ""): any {
+    this.client.rest.post(Routes.guildMFA(this.id), { body: { level: level }, reason: reason });
+    return undefined;
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

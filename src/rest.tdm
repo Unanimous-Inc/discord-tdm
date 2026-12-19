@@ -93,6 +93,7 @@ export const Routes = {
   guildWidgetImage: (id: string): string => "/guilds/" + id + "/widget.png",
   guildWidgetJSON: (id: string): string => "/guilds/" + id + "/widget.json",
   guildVanityURL: (id: string): string => "/guilds/" + id + "/vanity-url",
+  guildMFA: (id: string): string => "/guilds/" + id + "/mfa",
   guildWelcomeScreen: (id: string): string =>
     "/guilds/" + id + "/welcome-screen",
   guildOnboarding: (id: string): string => "/guilds/" + id + "/onboarding",
