@@ -3418,4 +3418,33 @@ export async fn run(): void {
     }));
     eq(elsewhere.cleanContent, null, "a message whose channel is not cached answers null");
   });
+
+  await area("event-scheduled-at", () => {
+    const wire: any = wired();
+
+    // An event carries its times as timestamps and as Dates, and discord.js
+    // answers both. A bot scheduling around an event reads the Date; a bot
+    // ordering by it reads the number.
+    const event: any = new GuildScheduledEvent(wire.client, {
+      id: "980000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", creator_id: "1", name: "town hall",
+      description: "ask anything", scheduled_start_time: "2024-01-01T18:00:00+00:00",
+      scheduled_end_time: "2024-01-01T19:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 2, user_count: 12,
+    });
+    eq(event.scheduledStartAt.getTime(), 1704132000000, "the start date is the start time");
+    eq(event.scheduledEndAt.getTime(), 1704135600000, "and the end date is the end time");
+    eq(event.scheduledStartAt.getTime(), event.scheduledStartTimestamp,
+      "the two forms describe one instant");
+
+    // An event with no end answers null rather than a date in 1970, which is
+    // what discord.js answers for a time the payload does not carry.
+    const open: any = new GuildScheduledEvent(wire.client, {
+      id: "980000000000000002", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", creator_id: "1", name: "open house",
+      scheduled_start_time: "2024-01-01T18:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 2, user_count: 0,
+    });
+    eq(open.scheduledEndAt, null, "an event with no end answers null");
+  });
 }

@@ -2947,6 +2947,16 @@ export class GuildScheduledEvent {
     this.userCount = data.user_count ?? 0;
   }
 
+  // The Dates beside the timestamps, which is the pair discord.js answers. An
+  // event with no end has 0 here rather than a date in 1970, so it answers null
+  // the way the reference does for an absent time.
+  get scheduledStartAt(): any {
+    return this.scheduledStartTimestamp === 0 ? null : new Date(this.scheduledStartTimestamp);
+  }
+  get scheduledEndAt(): any {
+    return this.scheduledEndTimestamp === 0 ? null : new Date(this.scheduledEndTimestamp);
+  }
+
   get url(): string {
     return "https://discord.com/events/" + this.guildId + "/" + this.id;
   }
