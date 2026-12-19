@@ -1085,6 +1085,7 @@ export class ThreadChannel extends TextChannel {
   messageCount: number = 0;
   memberCount: number = 0;
   threadMetadata: any = null;
+  appliedTags: string[] = [];
 
   constructor(client: any, data: any) {
     super(client, data);
@@ -1092,6 +1093,7 @@ export class ThreadChannel extends TextChannel {
     this.messageCount = optional(data, "message_count", 0);
     this.memberCount = optional(data, "member_count", 0);
     this.threadMetadata = optional(data, "thread_metadata", null);
+    this.appliedTags = optional(data, "applied_tags", []);
     if (this.threadMetadata !== null) {
       this.archived = optional(this.threadMetadata, "archived", false);
       this.locked = optional(this.threadMetadata, "locked", false);
@@ -1176,6 +1178,14 @@ export class ThreadChannel extends TextChannel {
     const flags: number = bitRemove(this.flags, ChannelFlags.Pinned);
     this.edit({ flags: flags }, reason);
     this.flags = flags;
+    return this;
+  }
+
+  // A forum thread carries the tags it was filed under, and setting them is one
+  // field of the thread's edit.
+  setAppliedTags(tags: string[], reason: string = ""): ThreadChannel {
+    this.edit({ applied_tags: tags }, reason);
+    this.appliedTags = tags;
     return this;
   }
 

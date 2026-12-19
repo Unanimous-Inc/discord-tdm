@@ -2612,4 +2612,22 @@ export async fn run(): void {
     eq(fake.body(), { flags: 0 }, "with the pinned bit cleared");
     eq(thread.flags, 0, "and the thread knows it");
   });
+  await area("thread-applied-tags", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000297", type: 11, name: "tagged", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", applied_tags: ["a"],
+    });
+    eq(thread.appliedTags, ["a"], "the tags it arrived with are read");
+
+    // discord.js sends the tag ids as `applied_tags` through the same edit.
+    answered(fake, { id: "920000000000000297", type: 11, name: "tagged",
+      guild_id: "900000000000000001", applied_tags: ["b", "c"] });
+    thread.setAppliedTags(["b", "c"], "retagged");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { applied_tags: ["b", "c"] }, "with the tag ids");
+    eq(thread.appliedTags, ["b", "c"], "and the thread reads them back");
+  });
 }
