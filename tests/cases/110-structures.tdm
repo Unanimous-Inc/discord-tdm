@@ -3346,4 +3346,19 @@ export async fn run(): void {
     eq(command.createdTimestamp, 1648952235937, "the timestamp is the command's snowflake");
     eq(command.createdAt.getTime(), 1648952235937, "and the date is that instant");
   });
+
+
+  await area("stage-created-at", () => {
+    const wire: any = wired();
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: false, created_by: "1",
+    });
+
+    // The instance carries no created_at field; its snowflake holds the time,
+    // which is what discord.js reads for both createdAt and createdTimestamp.
+    eq(stage.createdTimestamp, 1644183864355, "the timestamp is the instance's snowflake");
+    eq(stage.createdAt.getTime(), 1644183864355, "and the date is that instant");
+  });
 }
