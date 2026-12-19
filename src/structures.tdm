@@ -1582,6 +1582,11 @@ export class Guild {
     return this.edit({ afkTimeout: seconds }, reason);
   }
 
+  // The channel Discord points members at for the rules, and null to drop it.
+  setRulesChannel(channel: any, reason: string = ""): Guild {
+    return this.edit({ rulesChannel: channel }, reason);
+  }
+
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {

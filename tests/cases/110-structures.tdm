@@ -384,6 +384,14 @@ export async fn run(): void {
     named.setAFKTimeout(300, "shorter");
     eq(fake.body(), { afk_timeout: 300 }, "the timeout reaches the body in seconds");
     eq(fake.header(-1, "x-audit-log-reason"), "shorter", "with its reason");
+    // The rules channel, as discord.js's setRulesChannel sets it: edit() with
+    // rulesChannel, which reaches the wire as rules_channel_id.
+    answered(fake, { id: "900000000000000009", name: "Named",
+      rules_channel_id: "910000000000000010" });
+    named.setRulesChannel("910000000000000010", "rules moved");
+    eq(fake.body(), { rules_channel_id: "910000000000000010" },
+      "the rules channel reaches the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "rules%20moved", "with its reason");
 
   });
 
