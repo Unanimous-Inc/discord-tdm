@@ -9,7 +9,8 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
   bitRemove, resolveColor }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
-import { ChannelType, MessageFlags, ComponentType, PermissionFlagsBits } from "./constants.tdm";
+import { ChannelType, MessageFlags, ComponentType, PermissionFlagsBits,
+  GuildScheduledEventStatus } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
@@ -2537,6 +2538,15 @@ export class GuildScheduledEvent {
   setStatus(status: number, reason: string = ""): GuildScheduledEvent {
     return this.edit({ status: status }, reason);
   }
+
+
+
+  // The four questions discord.js answers about an event's status. The numbers
+  // are Discord's, and GuildScheduledEventStatus names them in constants.tdm.
+  isScheduled(): boolean { return this.status === GuildScheduledEventStatus.Scheduled; }
+  isActive(): boolean { return this.status === GuildScheduledEventStatus.Active; }
+  isCompleted(): boolean { return this.status === GuildScheduledEventStatus.Completed; }
+  isCanceled(): boolean { return this.status === GuildScheduledEventStatus.Canceled; }
 
 
   fetch(): GuildScheduledEvent {
