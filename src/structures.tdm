@@ -805,6 +805,14 @@ export class Channel {
     if (present(data, "nsfw")) { this.nsfw = data.nsfw; }
   }
   setName(name: string): Channel { return this.edit({ name: name }); }
+  // discord.js's channel link: a guild channel carries its guild, and a DM has
+  // no guild, so it is addressed as @me. The tree has no guildId for a DM, and
+  // an empty segment would be a link that opens nowhere.
+  get url(): string {
+    const guild: string = this.guildId === "" ? "@me" : this.guildId;
+    return "https://discord.com/channels/" + guild + "/" + this.id;
+  }
+
   setPosition(position: number): Channel { return this.edit({ position: position }); }
   // lockPermissions defaults to true in discord.js: a channel moved into a
   // category inherits that category's overwrites unless the caller says
