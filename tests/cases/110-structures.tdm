@@ -3209,4 +3209,21 @@ export async fn run(): void {
       options: [{ type: 3, name: "who", description: "who", channel_types: [0] }] }] },
       "the options travel renamed, including the nested ones");
   });
+  await area("stage-set-topic", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000002", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: false, created_by: "1",
+    });
+
+    // discord.js's setTopic is the edit with one field.
+    answered(fake, { id: "940000000000000002", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask away", privacy_level: 2 });
+    stage.setTopic("Ask away");
+    eq(fake.last.method, "PATCH", "the instance is patched");
+    eq(fake.body(), { topic: "Ask away" }, "with just the topic");
+    eq(stage.topic, "Ask away", "and the instance reads it back");
+  });
 }
