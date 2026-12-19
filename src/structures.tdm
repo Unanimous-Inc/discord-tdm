@@ -386,6 +386,13 @@ export class GuildMember {
 
   // discord.js's GuildMember#partial is `joinedTimestamp === null`; here an
   // absent joined_at parses to 0, so 0 is the value that means "not joined".
+
+  // discord.js's GuildMember#createDM is the member's own user's DM: the same
+  // channel a DM from the user side would answer, found once per pair.
+  createDM(): any {
+    return this.user.createDM();
+  }
+
   get partial(): boolean { return this.joinedTimestamp === 0; }
 
   // The same rule as every other `_patch`: only the fields the payload

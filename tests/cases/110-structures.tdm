@@ -1705,4 +1705,23 @@ export async fn run(): void {
     check(fake.last.url.endsWith("/webhooks/930000000000000001"), "the webhook route is read");
     eq(hook.id, "930000000000000001", "and the answer is the Webhook");
   });
+  await area("member-dm", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000061", name: "DMs", icon: null, owner_id: "1",
+      member_count: 1, roles: [],
+      members: [{ user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" }],
+    });
+    const member: any = guild.members.get("1174109840999087000");
+
+    // A member can open the DM the reference opens, from the member rather than
+    // from the user the caller had to dig out first.
+    answered(fake, { id: "910000000000000061", type: 1, recipients: [userData()] });
+    const dm: any = member.createDM();
+    eq(fake.last.method, "POST", "creating a DM posts");
+    eq(fake.body().recipient_id, "1174109840999087000",
+      "with the member as the recipient");
+    eq(dm.id, "910000000000000061", "and the channel comes back");
+  });
 }
