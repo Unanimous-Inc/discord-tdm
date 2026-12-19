@@ -2528,4 +2528,25 @@ export async fn run(): void {
     eq(screen.description, "say hi", "the screen reads back what was stored");
     eq(screen.enabled, true, "and says it is on");
   });
+  await area("vanity-data", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000022", name: "Vanity", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    eq(guild.vanityURLUses, null, "the use count is unknown before the read");
+
+    // discord.js reads the vanity route, keeps the code and the uses on the
+    // guild, and hands the payload back to the caller.
+    answered(fake, { code: "capy", uses: 42 });
+    const data: any = guild.fetchVanityData();
+    eq(fake.last.method, "GET", "the vanity read is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000022/vanity-url"),
+      "on the guild's vanity route");
+    eq(data.code, "capy", "the payload comes back to the caller");
+    eq(guild.vanityURLCode, "capy", "the guild keeps the code");
+    eq(guild.vanityURLUses, 42, "and the number of uses behind it");
+  });
 }
