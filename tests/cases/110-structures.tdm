@@ -1891,4 +1891,18 @@ export async fn run(): void {
     eq(orphan.permissionsFor(me).bitfield, 0,
       "a thread with no cached parent grants nothing");
   });
+  await area("guild-joined", () => {
+    const wire: any = wired();
+    const guild = new Guild(wire.client, {
+      id: "900000000000000081", name: "Joined", icon: null, owner_id: "1",
+      member_count: 0, roles: [], joined_at: "2024-01-01T12:00:00.000000+00:00",
+    });
+
+    // discord.js answers joinedAt as a Date built from joinedTimestamp, which is
+    // what a bot reads to know how long it has been in a guild.
+    eq(guild.joinedAt.getTime(), guild.joinedTimestamp,
+      "joinedAt is joinedTimestamp as a Date");
+    eq(guild.joinedAt.toISOString(), "2024-01-01T12:00:00.000Z",
+      "and it is the joined_at instant");
+  });
 }
