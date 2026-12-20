@@ -1666,6 +1666,66 @@ export class Message {
     }
   }
 
+  // The same rule as every other `_patch`: only the fields the payload carries.
+  // `fetch()` goes through it, which is the part that was missing -- it copied
+  // `raw` and `content` and left the embeds, the attachments, the edit date, the
+  // flags and the components as they were on the copy this tree already held, so
+  // a bot that re-fetched a message to see its current state was shown the state
+  // from whenever that message was first seen. Discord carries a message's whole
+  // current body on GET /channels/{id}/messages/{id}, embeddings and all.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "content")) {
+      this.content = data.content === null ? "" : data.content;
+    }
+    if (hasKey(data, "author")) { this.author = this.client._resolveUser(data.author); }
+    if (hasKey(data, "member")) {
+      this.member = this.guildId === ""
+        ? null : new GuildMember(this.client, this.guildId, data.member);
+    }
+    if (hasKey(data, "pinned")) { this.pinned = data.pinned === true; }
+    if (hasKey(data, "tts")) { this.tts = data.tts === true; }
+    if (hasKey(data, "system")) { this.system = data.system === true; }
+    if (present(data, "type")) { this.type = data.type; }
+    if (present(data, "flags")) { this.flags = data.flags; }
+    // A null is the value here: a message edited twice keeps its first edit date
+    // only if the key is absent, and discord.js reads an absent key as "no news".
+    if (hasKey(data, "edited_timestamp")) {
+      this.editedTimestamp = parseTimestamp(data.edited_timestamp);
+    }
+    if (hasKey(data, "message_reference")) {
+      this.reference = optional(data, "message_reference", undefined);
+    }
+    if (hasKey(data, "interaction")) {
+      this.interaction = optional(data, "interaction", undefined);
+    }
+    if (hasKey(data, "webhook_id")) { this.webhookId = optional(data, "webhook_id", ""); }
+    if (hasKey(data, "application_id")) {
+      this.applicationId = optional(data, "application_id", "");
+    }
+    // The collections are taken whole rather than appended to: the payload's
+    // list is the message's current list, and a deleted attachment or a removed
+    // reaction that stayed in the old array would be a body the API no longer
+    // has. The constructor appends because it starts empty; a patch does not.
+    if (hasKey(data, "attachments")) {
+      const attachments: Attachment[] = [];
+      for (const at of data.attachments) { attachments.push(new Attachment(at)); }
+      this.attachments = attachments;
+    }
+    if (hasKey(data, "embeds")) { this.embeds = data.embeds; }
+    if (hasKey(data, "components")) { this.components = data.components; }
+    if (hasKey(data, "reactions")) {
+      const reactions: MessageReaction[] = [];
+      for (const r of data.reactions) { reactions.push(new MessageReaction(this, r)); }
+      this.reactions = reactions;
+    }
+    if (hasKey(data, "sticker_items")) {
+      const stickers: Sticker[] = [];
+      for (const st of data.sticker_items) { stickers.push(new Sticker(st)); }
+      this.stickers = stickers;
+    }
+  }
+
   get channel(): any { return this.client.channels.get(this.channelId); }
 
   // The content as a reader would see it: mentions resolved to names, command
@@ -1829,8 +1889,7 @@ export class Message {
 
   fetch(): Message {
     const data = this.client.rest.get(Routes.channelMessage(this.channelId, this.id));
-    this.raw = data;
-    this.content = data.content;
+    this._patch(data);
     return this;
   }
 

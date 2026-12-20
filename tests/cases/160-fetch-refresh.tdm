@@ -17,7 +17,7 @@
 import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
-import { Guild, GuildMember } from "../../src/structures.tdm";
+import { Guild, GuildMember, Message } from "../../src/structures.tdm";
 import { DiscordAPIError } from "../../src/core.tdm";
 
 fn wired(): any {
@@ -35,6 +35,28 @@ fn userData(id: string, name: string): any {
   return {
     id: id, username: name, discriminator: "0", global_name: name, bot: false,
   };
+}
+
+fn messageData(extra: any = null): any {
+  const out: any = {
+    id: "1300000000000000001",
+    channel_id: "1400000000000000001",
+    guild_id: "900000000000000001",
+    author: userData("1174109840999087000", "arti"),
+    content: "old-body",
+    timestamp: "2026-12-01T00:00:00.000000+00:00",
+    edited_timestamp: null,
+    tts: false,
+    mention_everyone: false,
+    pinned: false,
+    type: 0,
+    flags: 0,
+    embeds: [],
+    attachments: [],
+    components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
 }
 
 fn guildData(extra: any = null): any {
@@ -262,5 +284,96 @@ export async fn run(): void {
     check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
     eq(refused.code, 10004, "the reference's error code");
     eq(refused.message, "Unknown Guild", "the reference's sentence");
+  });
+
+  // And one level down: GET /channels/{id}/messages/{id} answered, and the
+  // message kept the body it already had. The reference's message object is what
+  // discord.js's `MessageManager#fetch` patches into the cached message.
+  await area("message fetch", () => {
+    const wire: any = wired();
+    const message = new Message(wire.client, messageData());
+    eq(message.content, "old-body", "the message starts on the first payload");
+    eq(message.embeds.length, 0, "with no embeds");
+    eq(message.attachments.length, 0, "and no attachments");
+    eq(message.editedTimestamp, 0, "and no edit date");
+
+    const attachment = {
+      id: "1500000000000000001", filename: "cat.png", size: 2048,
+      url: "https://cdn.discordapp.com/attachments/1/2/cat.png",
+      proxy_url: "https://media.discordapp.net/attachments/1/2/cat.png",
+      content_type: "image/png", width: 320, height: 240, spoiler: false,
+    };
+    wire.fake.answer(200, JSON.stringify(messageData({
+      content: "new-body",
+      edited_timestamp: "2026-12-02T00:00:00.000000+00:00",
+      pinned: true,
+      tts: true,
+      flags: 4,
+      embeds: [{ title: "the reference's embed", type: "rich" }],
+      attachments: [attachment],
+      components: [{ type: 1, components: [{ type: 2, style: 1,
+        label: "press", custom_id: "press" }] }],
+      reactions: [{ count: 3, me: true, emoji: { id: null, name: "\u{1F44D}" } }],
+      sticker_items: [{ id: "1600000000000000001", name: "wave", format_type: 1 }],
+      webhook_id: "1700000000000000001",
+    })));
+    message.fetch();
+
+    // The wire the reference names for a message fetch.
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "GET", "a GET");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/1400000000000000001/messages/1300000000000000001"),
+      "the message route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+
+    // Every field of the body the answer carried.
+    eq(message.content, "new-body", "the content");
+    check(message.editedTimestamp === new Date(
+      "2026-12-02T00:00:00.000Z").getTime(), "the edit date the payload named");
+    eq(message.pinned, true, "the pin");
+    eq(message.tts, true, "the tts flag");
+    eq(message.flags, 4, "the flags");
+    eq(message.embeds.length, 1, "the embed: " + String(message.embeds.length));
+    eq(message.embeds[0].title, "the reference's embed", "the embed's title");
+    eq(message.attachments.length, 1,
+      "the attachment: " + String(message.attachments.length));
+    eq(message.attachments[0].name, "cat.png", "the attachment's name");
+    eq(message.attachments[0].size, 2048, "the attachment's size");
+    eq(message.components.length, 1,
+      "the component: " + String(message.components.length));
+    eq(message.components[0].components[0].custom_id, "press", "the button's id");
+    eq(message.reactions.length, 1, "the reaction: " + String(message.reactions.length));
+    eq(message.reactions[0].count, 3, "the reaction's count");
+    eq(message.stickers.length, 1, "the sticker: " + String(message.stickers.length));
+    eq(message.stickers[0].name, "wave", "the sticker's name");
+    eq(message.webhookId, "1700000000000000001", "the webhook that posted it");
+    eq(message.raw.content, "new-body", "the raw payload is the one that came back");
+
+    // A second fetch whose answer carries the content and the edit date only:
+    // the embeds, the attachments and the pin stay, because a key the payload
+    // leaves out is not news. This is the difference between a patch and a
+    // replace, and it is the rule every other `_patch` in this tree keeps.
+    wire.fake.answer(200, JSON.stringify({ id: "1300000000000000001",
+      channel_id: "1400000000000000001", content: "third-body" }));
+    message.fetch();
+    eq(message.content, "third-body", "a second fetch takes the new content");
+    eq(message.embeds.length, 1,
+      "and keeps the embed the answer did not carry: " + String(message.embeds.length));
+    eq(message.attachments.length, 1, "and the attachment");
+    eq(message.pinned, true, "and the pin");
+    check(message.editedTimestamp > 0, "and the edit date");
+
+    // The reference's refusal for a message that is not there.
+    wire.fake.answer(404, JSON.stringify({ code: 10008, message: "Unknown Message" }));
+    let refused: any = null;
+    try {
+      message.fetch();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    eq(refused.code, 10008, "the reference's error code");
+    eq(refused.message, "Unknown Message", "the reference's sentence");
   });
 }
