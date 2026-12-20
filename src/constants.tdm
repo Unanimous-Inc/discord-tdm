@@ -10,6 +10,10 @@ export const Events = {
   // docs/reference-divergences.md.
   Ready: "ready",
   ClientReady: "clientReady",
+  // A guild that was down and comes back is a moment of its own in the
+  // reference: guildCreate is for joining, this is for a guild becoming usable
+  // again after an outage.
+  GuildAvailable: "guildAvailable",
   GuildCreate: "guildCreate",
   GuildDelete: "guildDelete",
   GuildUpdate: "guildUpdate",

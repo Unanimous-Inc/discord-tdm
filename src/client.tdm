@@ -915,8 +915,17 @@ export class Client extends Emitter {
     this._emitSafe(Events.Raw, rawEvent, data);
 
     if (event === "guildCreate") {
+      // A guild that was cached and unavailable is coming back, not joining:
+      // the reference raises guildAvailable for that and guildCreate for a new
+      // one, and a bot that re-armed its per-guild state on either is the
+      // reason the two names exist.
+      const known: any = this.guilds.get(data.id);
       const guild = new Guild(this, data);
       this.guilds.set(guild.id, guild);
+      if (known !== undefined && known.available === false) {
+        this._emitSafe(Events.GuildAvailable, guild);
+        return;
+      }
       this._emitSafe(Events.GuildCreate, guild);
       return;
     }

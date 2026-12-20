@@ -220,7 +220,8 @@ fn dispatchTable(): any[] {
 // place here and no dispatch above fails the last area.
 fn synthesized(): string[] {
   return [
-    Events.Ready, Events.GuildUnavailable, Events.ShardReady, Events.ShardResume,
+    Events.Ready, Events.GuildUnavailable, Events.GuildAvailable,
+    Events.ShardReady, Events.ShardResume,
     Events.ShardDisconnect, Events.ShardReconnect, Events.ShardError, Events.Warn,
     Events.Error, Events.Debug, Events.Invalidated, Events.Raw,
     Events.ClientReady,
@@ -286,9 +287,11 @@ export async fn run(): void {
     const bot: any = wired();
     const gone = watcher(bot, Events.GuildDelete);
     const down = watcher(bot, Events.GuildUnavailable);
+    const join = watcher(bot, Events.GuildCreate);
 
     bot._dispatch("GUILD_CREATE", guildPayload());
     eq(bot.guilds.has(GUILD), true, "the guild is cached");
+    eq(join.fired, 1, "the first GUILD_CREATE is a join");
 
     bot._dispatch("GUILD_DELETE", { id: GUILD, unavailable: true });
     eq(down.fired, 1, "an outage raises guildUnavailable");
@@ -299,9 +302,21 @@ export async fn run(): void {
     bot._dispatch("GUILD_CREATE", guildPayload());
     eq(bot.guilds.get(GUILD).available, true, "and available again when it returns");
 
+    // Coming back is its own event, not a second guildCreate: the guild was
+    // never left, and a bot that re-armed its state on guildCreate fired twice.
+    const back = watcher(bot, Events.GuildAvailable);
+    bot._dispatch("GUILD_DELETE", { id: GUILD, unavailable: true });
+    bot._dispatch("GUILD_CREATE", guildPayload());
+    eq(back.fired, 1, "a guild coming back raises guildAvailable");
+    eq(join.fired, 1, "and not a second guildCreate");
+
+    // The count before the removal, not a literal: the coming-back scenario
+    // above raised guildUnavailable once of its own, and what this assertion
+    // is about is that a real removal adds nothing to it.
+    const outages: number = down.fired;
     bot._dispatch("GUILD_DELETE", { id: GUILD });
     eq(gone.fired, 1, "a real removal raises guildDelete");
-    eq(down.fired, 1, "and leaves guildUnavailable alone");
+    eq(down.fired, outages, "and leaves guildUnavailable alone");
     eq(bot.guilds.has(GUILD), false, "the guild leaves the cache");
   });
 
