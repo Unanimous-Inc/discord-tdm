@@ -1,0 +1,143 @@
+// An overwrite says what the caller said.
+//
+// The reference's `channel.permissionOverwrites.edit(id, options)` takes
+// permissions by name and turns them into the two bitfields Discord reads:
+//
+//   channel.permissionOverwrites.edit(everyone, { ViewChannel: false })
+//
+// becomes `PUT /channels/{id}/permissions/{everyone}` with
+// `{ allow: "0", deny: "1024" }`. This tree read only `allow` and `deny`, so the
+// call above sent `{}`, Discord answered 204, and the channel stayed readable --
+// the failure was silent and it failed open.
+//
+// The expectations below are the reference's: the two bitfields as decimal
+// strings, both of them always present, the type passed through, and a name that
+// is not a permission refused here rather than dropped.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel } from "../../src/structures.tdm";
+import { ChannelType, PermissionFlagsBits } from "../../src/constants.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+const EVERYONE: string = "900000000000000001";
+const ROLE: string = "800000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: "1400000000000000001", guild_id: "900000000000000001",
+    name: "general", type: ChannelType.GuildText, position: 0,
+    permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn permissionName(value: number): string {
+  return String(value);
+}
+
+export async fn run(): void {
+  await area("channel overwrite: permissions by name", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    wire.channel.permissionOverwrite(EVERYONE, {
+      ViewChannel: false, SendMessages: true, type: 0,
+    });
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "PUT", "a PUT");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/1400000000000000001/permissions/" + EVERYONE),
+      "the overwrite route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+
+    const body: any = wire.fake.body(0);
+    // The two masks, as the decimal strings the API takes.
+    eq(body.allow, permissionName(PermissionFlagsBits.SendMessages),
+      "the allow mask: " + String(body.allow));
+    eq(body.deny, permissionName(PermissionFlagsBits.ViewChannel),
+      "the deny mask: " + String(body.deny));
+    eq(body.type, 0, "the type");
+    // Both fields are always sent: a body carrying only `deny` leaves whatever
+    // `allow` the overwrite had, which is not what the caller described.
+    eq(Object.keys(body).length, 3,
+      "allow, deny and type: " + Object.keys(body).join(", "));
+  });
+
+  await area("channel overwrite: a role, and two permissions at once", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    wire.channel.permissionOverwrite(ROLE, {
+      ViewChannel: true, ReadMessageHistory: true, SendMessages: false, type: 0,
+    });
+
+    const body: any = wire.fake.body(0);
+    const allow: number = Number(body.allow);
+    const deny: number = Number(body.deny);
+    check((allow & PermissionFlagsBits.ViewChannel) === PermissionFlagsBits.ViewChannel,
+      "the role may see the channel");
+    check((allow & PermissionFlagsBits.ReadMessageHistory) ===
+      PermissionFlagsBits.ReadMessageHistory, "and read its history");
+    check((deny & PermissionFlagsBits.SendMessages) === PermissionFlagsBits.SendMessages,
+      "and may not speak in it");
+    check((allow & PermissionFlagsBits.SendMessages) === 0,
+      "the allow mask does not carry the denied permission");
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+  });
+
+  await area("channel overwrite: allow and deny are still taken", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    wire.channel.permissionOverwrite(EVERYONE, {
+      allow: ["ViewChannel"], deny: ["SendMessages"], type: 0,
+    });
+
+    const body: any = wire.fake.body(0);
+    eq(body.allow, permissionName(PermissionFlagsBits.ViewChannel),
+      "the allow mask from a list");
+    eq(body.deny, permissionName(PermissionFlagsBits.SendMessages),
+      "the deny mask from a list");
+  });
+
+  await area("channel overwrite: a name that is not a permission", () => {
+    const wire: any = wired();
+
+    let refused: any = null;
+    try {
+      wire.channel.permissionOverwrite(EVERYONE, { ViewChanel: false, type: 0 });
+    } catch (e) {
+      refused = e;
+    }
+    check(refused !== null, "the call is refused");
+    check(String(refused).indexOf("ViewChanel") >= 0,
+      "and the refusal names the offender: " + String(refused));
+    eq(wire.fake.requests.length, 0, "nothing was sent");
+  });
+
+  await area("channel overwrite: a refusal from the API", () => {
+    const wire: any = wired();
+    wire.fake.answer(403, JSON.stringify({ code: 50013,
+      message: "Missing Permissions" }));
+
+    let refused: any = null;
+    try {
+      wire.channel.permissionOverwrite(EVERYONE, { ViewChannel: false });
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    eq(refused.code, 50013, "the reference's error code");
+    eq(refused.message, "Missing Permissions", "the reference's sentence");
+    eq(refused.status, 403, "the status");
+  });
+}

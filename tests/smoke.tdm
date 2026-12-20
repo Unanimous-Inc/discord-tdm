@@ -41,6 +41,7 @@ import * as welcome from "./cases/150-welcome-screen.tdm";
 import * as entitlements from "./cases/155-entitlements.tdm";
 import * as fetchRefresh from "./cases/160-fetch-refresh.tdm";
 import * as channelCreate from "./cases/165-channel-create.tdm";
+import * as channelOverwrite from "./cases/170-channel-overwrite.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -66,6 +67,7 @@ const names: string[] = [
   "tests/cases/155-entitlements.tdm",
   "tests/cases/160-fetch-refresh.tdm",
   "tests/cases/165-channel-create.tdm",
+  "tests/cases/170-channel-overwrite.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -92,6 +94,7 @@ const runners: (() => any)[] = [
   entitlements.run,
   fetchRefresh.run,
   channelCreate.run,
+  channelOverwrite.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

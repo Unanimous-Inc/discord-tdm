@@ -947,10 +947,37 @@ export class Channel {
     return this.edit({ parent_id: channelId, lock_permissions: lockPermissions });
   }
   setNSFW(nsfw: boolean = true): Channel { return this.edit({ nsfw: nsfw }); }
+  // The reference's `permissionOverwrites.edit(id, options)` takes permissions by
+  // name -- `{ ViewChannel: false }` -- and turns them into the two bitfields the
+  // API reads. Here only `allow` and `deny` were read, so a caller who named a
+  // permission sent an empty body, Discord answered 204 and the overwrite stayed
+  // exactly as it was: on a channel that was meant to be closed, the quiet
+  // failure is the wrong way round.
+  //
+  // Both bitfields always go out, as discord.js sends them, so an overwrite that
+  // grants one permission also states that it denies nothing.
   permissionOverwrite(id: string, options: any): any {
-    const body: any = {};
-    if (options.allow !== undefined) { body.allow = String(PermissionsBitField.resolve(options.allow)); }
-    if (options.deny !== undefined) { body.deny = String(PermissionsBitField.resolve(options.deny)); }
+    let allow: number = 0;
+    let deny: number = 0;
+    if (options.allow !== undefined) {
+      allow = PermissionsBitField.resolve(options.allow);
+    }
+    if (options.deny !== undefined) { deny = PermissionsBitField.resolve(options.deny); }
+    const named: any = PermissionFlagsBits;
+    for (const key of Object.keys(options)) {
+      if (key === "allow" || key === "deny" || key === "type") { continue; }
+      const bit: any = named[key];
+      // A name that is not a permission is refused here rather than sent and
+      // ignored: `{ ViewChannel: false, ViewChanel: true }` would otherwise drop
+      // the typo and keep the channel open.
+      if (bit === undefined) {
+        throw "permissionOverwrite: '" + key + "' is not a permission name; " +
+          "an overwrite takes allow, deny, type, or permissions by name";
+      }
+      if (options[key] === true) { allow = bitOr(allow, bit); }
+      if (options[key] === false) { deny = bitOr(deny, bit); }
+    }
+    const body: any = { allow: String(allow), deny: String(deny) };
     if (options.type !== undefined) { body.type = options.type; }
     return this.client.rest.put(Routes.channel(this.id) + "/permissions/" + id,
       { body: body });
