@@ -900,6 +900,9 @@ export class Client extends Emitter {
         this.shards.every((s: Shard) => s.ready)) {
       this.allReady = true;
       this._emitSafe(Events.Ready, this);
+      // The reference's name for the same moment. Emitted after the old one so
+      // a handler on either name sees a client that is already all-ready.
+      this._emitSafe(Events.ClientReady, this);
       if (this.autoRegister && shard.id === 0 &&
           this.commands.entries.length > 0) {
         this.registerCommands(this.devGuildId);

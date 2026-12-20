@@ -48,3 +48,18 @@ divergence is not in this file, it is a defect.
   timestamp and reads it back gets what it set.
 - **What the case pins:** the number (`tests/cases/030-builders.tdm`, `embed-reference-names`), and that
   the reference's names and this tree's short names produce a byte-identical embed.
+
+## Ready answers to two names
+
+- **The reference:** discord.js 14.28 renamed this event — `Events.ClientReady` is `"clientReady"`,
+  and there is no `"ready"` in the enum at all.
+- **This tree:** both names are emitted at the same moment. `Events.Ready` (`"ready"`) is what every
+  bot written against this tree listens on, and `Events.ClientReady` (`"clientReady"`) is what a bot
+  ported from the reference listens on. Dropping the old one would silence the first group; keeping
+  only the old one leaves the second group silent, which is the worse failure.
+- **Why two emissions rather than one:** this is a rename in the reference, not a new event, and the
+  tree cannot rename without breaking the bots it was written for. A caller registering both handlers
+  subscribes twice; that is the cost of the compatibility, and it is stated here rather than hidden.
+- **What the case pins:** a single readiness raises both names once each (`tests/cases/060-shards.tdm`,
+  the shard-readiness area), and `tests/cases/145-events.tdm` counts `ClientReady` among the names the
+  client raises itself, so it can never be a name with no source.

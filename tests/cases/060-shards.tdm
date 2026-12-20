@@ -5,6 +5,7 @@
 
 import { area, check, eq } from "../support/harness.tdm";
 import { Client, Discord } from "../../src/client.tdm";
+import { Events } from "../../src/constants.tdm";
 import { Shards, Shard, ShardingManager, ShardProcess, auto }
   from "../../src/shards.tdm";
 import { FakeRest, FakeSocket } from "../support/fakes.tdm";
@@ -142,6 +143,11 @@ export async fn run(): void {
     bot.shards.count = 3;
     let readies = 0;
     bot.whenReady(() => { readies++; });
+    // The reference's name for the same moment: discord.js 14.28 answers
+    // "clientReady" and no longer defines "ready", so a bot ported from it
+    // waits on this one.
+    let referred = 0;
+    bot.on(Events.ClientReady, () => { referred++; });
     const data: any = { user: { id: "1", username: "bot" },
       application: { id: "2" }, guilds: [] };
 
@@ -165,6 +171,7 @@ export async fn run(): void {
 
     bot._shardReady(last, data);
     eq(readies, 1, "and only once");
+    eq(referred, 1, "and the reference's name for ready fires with it");
   });
 
   // The two shard registrations: one fires as a shard comes up, the other as it
