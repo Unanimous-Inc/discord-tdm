@@ -1,0 +1,144 @@
+// Editing and deleting a message keep the channel's copy honest.
+//
+// The channel cache holds one message per id, and the reference's `Message#edit`
+// patches the message it was called on and answers it; `Message#delete` removes
+// it from the channel and answers it. This tree built a *second* Message from
+// the edit's answer and left the first one in the cache untouched, so:
+//
+//   const sent = channel.send("down");
+//   sent.edit("up");
+//   channel.messages.get(sent.id).content   // still "down"
+//
+// and a delete left the message in the cache, so a "did that delete work?" check
+// answered yes for a message Discord no longer had.
+//
+// The assertions are about the cache, which is the thing an edit or a delete has
+// to keep true, plus the identity the reference promises: the same object.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, Message } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+const MESSAGE: string = "1300000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn messageData(content: string, extra: any = null): any {
+  const out: any = {
+    id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD,
+    author: { id: "1174109840999087000", username: "arti", discriminator: "0",
+      global_name: "arti", bot: false },
+    content: content, timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("message edit: the cache answers the edit", () => {
+    const wire: any = wired();
+    const message = new Message(wire.client, messageData("status: starting"));
+    wire.channel.messages.set(message.id, message);
+
+    wire.fake.answer(200, JSON.stringify(messageData("status: ready", {
+      edited_timestamp: "2026-12-20T00:00:05.000000+00:00",
+    })));
+
+    const edited: any = message.edit("status: ready");
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "PATCH", "a PATCH");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/" + CHANNEL + "/messages/" + MESSAGE),
+      "the message route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+    eq(wire.fake.body(0).content, "status: ready", "the new content on the wire");
+
+    // The reference answers the message it was called on, patched.
+    check(edited === message, "the edit answers the same message object");
+    eq(message.content, "status: ready", "and the message carries the new content");
+    check(message.editedTimestamp > 0, "and the edit date the payload named");
+    // The cache is the thing that was wrong before: one message per id, current.
+    check(wire.channel.messages.get(message.id) === message,
+      "the cache still holds the same message");
+    eq(wire.channel.messages.get(message.id).content, "status: ready",
+      "and answers the new content");
+    eq(wire.channel.messages.size, 1,
+      "one message in the cache: " + String(wire.channel.messages.size));
+  });
+
+  await area("message edit: a field the answer did not carry", () => {
+    const wire: any = wired();
+    const message = new Message(wire.client, messageData("before", {
+      embeds: [{ title: "kept", type: "rich" }], pinned: true,
+    }));
+    wire.channel.messages.set(message.id, message);
+
+    wire.fake.answer(200, JSON.stringify({ id: MESSAGE, channel_id: CHANNEL,
+      content: "after" }));
+    message.edit({ content: "after" });
+
+    eq(message.content, "after", "the new content");
+    eq(message.embeds.length, 1,
+      "the embed the answer did not carry: " + String(message.embeds.length));
+    eq(message.pinned, true, "and the pin");
+  });
+
+  await area("message delete: the cache lets go", () => {
+    const wire: any = wired();
+    const message = new Message(wire.client, messageData("going away"));
+    wire.channel.messages.set(message.id, message);
+
+    wire.fake.answer(204, "");
+
+    const answer: any = message.delete();
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "DELETE", "a DELETE");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/" + CHANNEL + "/messages/" + MESSAGE),
+      "the message route: " + String(wire.fake.requests[0].url));
+    check(answer === message, "the delete answers the same message object");
+    eq(wire.channel.messages.size, 0,
+      "the cache has let go: " + String(wire.channel.messages.size));
+    check(wire.channel.messages.get(message.id) === undefined,
+      "and the message is not there to be read");
+  });
+
+  await area("message delete: a refusal leaves the cache alone", () => {
+    const wire: any = wired();
+    const message = new Message(wire.client, messageData("still here"));
+    wire.channel.messages.set(message.id, message);
+
+    wire.fake.answer(403, JSON.stringify({ code: 50013,
+      message: "Missing Permissions" }));
+    let refused: any = null;
+    try {
+      message.delete();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused !== null, "the refusal reaches the caller");
+    eq(wire.channel.messages.size, 1,
+      "and the message is still cached, because it still exists: " +
+      String(wire.channel.messages.size));
+  });
+}
