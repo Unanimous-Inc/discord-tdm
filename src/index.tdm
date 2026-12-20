@@ -28,6 +28,7 @@ export {
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
   hyperlink,
+  channelLink, messageLink, hideLinkEmbed, formatEmoji,
   bitSum,
 } from "./core.tdm";
 
