@@ -2001,6 +2001,92 @@ export class Guild {
     }
   }
 
+  // The same rule as every other `_patch`: only the fields the payload carries,
+  // so a GUILD_UPDATE that carries a new name does not zero the member count.
+  // `fetch()` goes through it, which is the part that was missing: it copied the
+  // name out of the answer and left memberCount, features, owner, premium tier,
+  // verification level and the role list as they were at the last gateway event.
+  // A bot that fetches its guild on start and prints the member count was
+  // printing a number from whenever the socket last spoke about that guild.
+  //
+  // The roles are set into the existing collection rather than into a new one:
+  // discord.js keeps one Role per id for the life of the guild, and a handler
+  // holding a role across a fetch is holding the same object.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "name")) { this.name = data.name; }
+    // A nullable field clears with a null and keeps its old value only by being
+    // absent, which is what discord.js's patch does with every image and code.
+    if (hasKey(data, "icon")) { this.icon = data.icon; }
+    if (hasKey(data, "splash")) { this.splash = data.splash; }
+    if (hasKey(data, "discovery_splash")) { this.discoverySplash = data.discovery_splash; }
+    if (hasKey(data, "banner")) { this.banner = data.banner; }
+    if (hasKey(data, "vanity_url_code")) {
+      this.vanityURLCode = data.vanity_url_code === null ? "" : data.vanity_url_code;
+    }
+    if (hasKey(data, "description")) { this.description = data.description === null ? "" : data.description; }
+    if (present(data, "owner_id")) { this.ownerId = data.owner_id; }
+    if (present(data, "member_count")) { this.memberCount = data.member_count; }
+    if (present(data, "preferred_locale")) { this.preferredLocale = data.preferred_locale; }
+    if (hasKey(data, "afk_channel_id")) {
+      this.afkChannelId = data.afk_channel_id === null ? "" : data.afk_channel_id;
+    }
+    if (present(data, "afk_timeout")) { this.afkTimeout = data.afk_timeout; }
+    if (hasKey(data, "system_channel_id")) {
+      this.systemChannelId = data.system_channel_id === null ? "" : data.system_channel_id;
+    }
+    if (hasKey(data, "rules_channel_id")) {
+      this.rulesChannelId = data.rules_channel_id === null ? "" : data.rules_channel_id;
+    }
+    if (hasKey(data, "public_updates_channel_id")) {
+      this.publicUpdatesChannelId = data.public_updates_channel_id === null
+        ? "" : data.public_updates_channel_id;
+    }
+    if (hasKey(data, "widget_channel_id")) {
+      this.widgetChannelId = data.widget_channel_id === null ? "" : data.widget_channel_id;
+    }
+    if (present(data, "widget_enabled")) { this.widgetEnabled = data.widget_enabled === true; }
+    if (hasKey(data, "safety_alerts_channel_id")) {
+      this.safetyAlertsChannelId = data.safety_alerts_channel_id === null
+        ? "" : data.safety_alerts_channel_id;
+    }
+    if (present(data, "verification_level")) { this.verificationLevel = data.verification_level; }
+    if (present(data, "explicit_content_filter")) {
+      this.explicitContentFilter = data.explicit_content_filter;
+    }
+    if (present(data, "mfa_level")) { this.mfaLevel = data.mfa_level; }
+    if (present(data, "nsfw_level")) { this.nsfwLevel = data.nsfw_level; }
+    if (present(data, "premium_tier")) { this.premiumTier = data.premium_tier; }
+    if (present(data, "premium_subscription_count")) {
+      this.premiumSubscriptionCount = data.premium_subscription_count;
+    }
+    // `features` arrives as a new array on every payload, so it is taken whole.
+    if (present(data, "features")) { this.features = data.features; }
+    // `unavailable` and `large` are the gateway's words, not the REST guild
+    // object's: a fetch that carries neither leaves both as they were.
+    if (hasKey(data, "unavailable")) {
+      this.available = data.unavailable !== true;
+    }
+    if (hasKey(data, "large")) { this.large = data.large === true; }
+    // `joined_at` is the client user's join date and only a GUILD_CREATE has it.
+    if (hasKey(data, "joined_at")) {
+      this.joinedTimestamp = parseTimestamp(data.joined_at);
+    }
+    if (hasKey(data, "roles")) {
+      for (const r of data.roles) { this.roles.set(r.id, new Role(this.client, this.id, r)); }
+    }
+    if (hasKey(data, "members")) {
+      for (const m of data.members) {
+        this.members.set(m.user.id, new GuildMember(this.client, this.id, m));
+      }
+    }
+    if (hasKey(data, "channels")) {
+      for (const c of data.channels) {
+        this.channels.set(c.id, this.client._addChannel(c));
+      }
+    }
+  }
+
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
   // discord.js's `createdAt` is the Date form of the snowflake timestamp; the
   // number form stays for anything that compares or orders by it.
@@ -2110,8 +2196,7 @@ export class Guild {
 
   fetch(): Guild {
     const data = this.client.rest.get(Routes.guild(this.id));
-    this.raw = data;
-    this.name = data.name;
+    this._patch(data);
     return this;
   }
 

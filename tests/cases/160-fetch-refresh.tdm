@@ -17,7 +17,7 @@
 import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
-import { GuildMember } from "../../src/structures.tdm";
+import { Guild, GuildMember } from "../../src/structures.tdm";
 import { DiscordAPIError } from "../../src/core.tdm";
 
 fn wired(): any {
@@ -34,6 +34,49 @@ fn wired(): any {
 fn userData(id: string, name: string): any {
   return {
     id: id, username: name, discriminator: "0", global_name: name, bot: false,
+  };
+}
+
+fn guildData(extra: any = null): any {
+  const out: any = {
+    id: "900000000000000001",
+    name: "old-name",
+    icon: "old-icon-hash",
+    splash: null,
+    discovery_splash: null,
+    banner: null,
+    description: "",
+    owner_id: "1174109840999087000",
+    member_count: 12,
+    preferred_locale: "en-US",
+    afk_channel_id: null,
+    afk_timeout: 300,
+    system_channel_id: null,
+    rules_channel_id: null,
+    public_updates_channel_id: null,
+    widget_channel_id: null,
+    widget_enabled: false,
+    safety_alerts_channel_id: null,
+    verification_level: 0,
+    explicit_content_filter: 0,
+    mfa_level: 0,
+    nsfw_level: 0,
+    premium_tier: 0,
+    premium_subscription_count: 0,
+    vanity_url_code: null,
+    features: ["COMMUNITY"],
+    unavailable: false,
+    large: false,
+    joined_at: "2020-01-01T00:00:00.000000+00:00",
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn roleData(id: string, name: string, position: number): any {
+  return {
+    id: id, name: name, color: 255, hoist: false, position: position,
+    permissions: "8", managed: false, mentionable: true,
   };
 }
 
@@ -124,5 +167,100 @@ export async fn run(): void {
     eq(refused.code, 10007, "the reference's error code");
     eq(refused.message, "Unknown Member", "the reference's sentence");
     eq(refused.status, 404, "and the status");
+  });
+
+  // The same unit one level up: GET /guilds/{id} answered and the guild kept
+  // its name. The reference's guild object carried by that route is the one
+  // discord.js's `GuildManager#fetch` patches with, and every field it names is
+  // asserted below against a payload that differs in all of them.
+  await area("guild fetch", () => {
+    const wire: any = wired();
+    const guild = new Guild(wire.client, guildData());
+    eq(guild.name, "old-name", "the guild starts on the first payload");
+    eq(guild.memberCount, 12, "with twelve members");
+    eq(guild.premiumTier, 0, "on no boost tier");
+    eq(guild.roles.size, 0, "and no roles");
+
+    wire.fake.answer(200, JSON.stringify(guildData({
+      name: "new-name",
+      banner: "banner-hash",
+      description: "the reference's own sentence",
+      owner_id: "1234567890123456789",
+      member_count: 4812,
+      preferred_locale: "en-GB",
+      afk_timeout: 600,
+      widget_enabled: true,
+      verification_level: 4,
+      explicit_content_filter: 2,
+      mfa_level: 1,
+      nsfw_level: 1,
+      premium_tier: 3,
+      premium_subscription_count: 41,
+      vanity_url_code: "tandem",
+      features: ["COMMUNITY", "NEWS", "ANIMATED_BANNER"],
+      roles: [roleData("111111111111111111", "moderators", 5),
+        roleData("222222222222222222", "friends", 2)],
+    })));
+    guild.fetch();
+
+    // The wire the reference names for a guild fetch.
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "GET", "a GET");
+    check(String(wire.fake.requests[0].url).endsWith("/guilds/900000000000000001"),
+      "the guild route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+
+    // Every field the payload carried, and the roles it named.
+    eq(guild.name, "new-name", "the name");
+    eq(guild.memberCount, 4812, "the member count: " + String(guild.memberCount));
+    eq(guild.ownerId, "1234567890123456789", "the owner");
+    eq(guild.premiumTier, 3, "the boost tier");
+    eq(guild.premiumSubscriptionCount, 41, "the boost count");
+    eq(guild.verificationLevel, 4, "the verification level");
+    eq(guild.explicitContentFilter, 2, "the explicit content filter");
+    eq(guild.mfaLevel, 1, "the mfa level");
+    eq(guild.nsfwLevel, 1, "the nsfw level");
+    eq(guild.description, "the reference's own sentence", "the description");
+    eq(guild.vanityURLCode, "tandem", "the vanity code");
+    eq(guild.banner, "banner-hash", "the banner");
+    eq(guild.preferredLocale, "en-GB", "the locale");
+    eq(guild.afkTimeout, 600, "the afk timeout");
+    eq(guild.widgetEnabled, true, "the widget");
+    eq(guild.features.length, 3, "the features: " + String(guild.features.length));
+    check(guild.features.indexOf("ANIMATED_BANNER") >= 0, "the features the payload named");
+    eq(guild.roles.size, 2, "both roles: " + String(guild.roles.size));
+    eq(guild.roles.get("111111111111111111").name, "moderators", "the first role");
+    eq(guild.roles.get("222222222222222222").position, 2, "the second role's position");
+    check(guild.roles.get("111111111111111111").guildId === "900000000000000001",
+      "a fetched role knows its guild");
+
+    // A field the payload did not carry is not emptied: `icon` is absent from
+    // that answer, and the gateway's own words -- `unavailable`, `large`,
+    // `joined_at` -- are not part of a REST guild at all.
+    eq(guild.icon, "old-icon-hash", "the icon the answer did not carry");
+    eq(guild.available, true, "the guild is still available");
+    check(guild.joinedTimestamp > 0, "the join date the gateway gave");
+
+    // `client.fetchGuild` answers the cached guild, and a cached guild is what a
+    // bot on start has: the same gap, one call up.
+    wire.client.guilds.set(guild.id, guild);
+    wire.fake.answer(200, JSON.stringify(guildData({ name: "third-name",
+      member_count: 5000 })));
+    const again: any = wire.client.fetchGuild(guild.id);
+    check(again === guild, "the cached guild is the same object");
+    eq(again.name, "third-name", "and it took the new name");
+    eq(again.memberCount, 5000, "and the new member count");
+
+    // A guild that is gone is 10004, which is the reference's code for it.
+    wire.fake.answer(404, JSON.stringify({ code: 10004, message: "Unknown Guild" }));
+    let refused: any = null;
+    try {
+      guild.fetch();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    eq(refused.code, 10004, "the reference's error code");
+    eq(refused.message, "Unknown Guild", "the reference's sentence");
   });
 }

@@ -452,7 +452,7 @@ export class Client extends Emitter {
       this.guilds.set(id, guild);
       return guild;
     }
-    cached.raw = data;
+    cached._patch(data);
     return cached;
   }
 
