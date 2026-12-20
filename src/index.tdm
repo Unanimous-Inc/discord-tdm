@@ -27,6 +27,7 @@ export {
   Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
+  hyperlink,
   bitSum,
 } from "./core.tdm";
 

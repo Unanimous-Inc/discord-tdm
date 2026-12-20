@@ -299,7 +299,11 @@ export async fn run(): void {
     eq(Formatters.heading("Title"), "# Title", "heading defaults to one");
     eq(Formatters.heading("Title", 2), "## Title", "heading level");
     eq(Formatters.subtext("small"), "-# small", "subtext");
-    eq(Formatters.hyperlink("https://x.test", "x"), "[x](https://x.test)", "hyperlink");
+    // The reference's argument order: the text first, then where it points.
+    eq(Formatters.hyperlink("x", "https://x.test"), "[x](https://x.test)",
+      "hyperlink takes the text first");
+    eq(Formatters.hyperlink("x", "https://x.test", "a title"),
+      "[x](https://x.test \"a title\")", "and a title becomes the hover text");
 
     eq(escapeMarkdown("a*b_c"), "a\\*b\\_c", "escapeMarkdown escapes the markers");
     eq(escapeCodeBlock("a```b"), "a\\`\\`\\`b", "escapeCodeBlock");
