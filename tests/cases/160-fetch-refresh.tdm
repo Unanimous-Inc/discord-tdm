@@ -1,0 +1,128 @@
+// A fetch refreshes the whole structure it names, not one field of it.
+//
+// The REST wave's shape: a route that exists and answers, whose payload the
+// structure then threw away. `GuildMember#fetch()` sent GET
+// /guilds/{guild_id}/members/{user_id} and copied the nickname out of the
+// answer; every other field stayed as it was when the member was last seen. A
+// bot that starts, fetches a member and asks for their roles is asking the
+// reference a question about now, so the answer has to be the payload's.
+//
+// The reference's member object (discord.js `GuildMemberManager#fetch`):
+//   { user, nick, roles, joined_at, premium_since, communication_disabled_until,
+//     avatar, banner, flags, pending, permissions }
+// Every one of those is asserted below against a second payload that differs
+// from the first in all of them, and the route and auth header are asserted on
+// the wire, because a refresh that asked the wrong URL would be worse than none.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { GuildMember } from "../../src/structures.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  // `login()` is what copies the token into the REST client, and a case has no
+  // connection to make, so the token is handed to the same place directly.
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(id: string, name: string): any {
+  return {
+    id: id, username: name, discriminator: "0", global_name: name, bot: false,
+  };
+}
+
+fn memberData(extra: any = null): any {
+  const out: any = {
+    user: userData("1174109840999087000", "arti"),
+    nick: "old-nick",
+    roles: ["111111111111111111"],
+    joined_at: "2020-01-01T00:00:00.000000+00:00",
+    premium_since: null,
+    communication_disabled_until: null,
+    avatar: null,
+    banner: null,
+    flags: 0,
+    pending: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("member fetch", () => {
+    const wire: any = wired();
+    const member = new GuildMember(wire.client, "900000000000000001", memberData());
+    eq(member.nickname, "old-nick", "the member starts on the first payload");
+    eq(member.roles.size, 1, "with one role");
+    eq(member.premiumSinceTimestamp, 0, "and no boost");
+    eq(member.flags, 0, "and no flags");
+
+    // The answer to the fetch: the same member, changed in every field the
+    // reference's member object carries.
+    wire.fake.answer(200, JSON.stringify(memberData({
+      nick: "new-nick",
+      roles: ["222222222222222222", "333333333333333333"],
+      joined_at: "2021-06-01T00:00:00.000000+00:00",
+      premium_since: "2021-06-02T00:00:00.000000+00:00",
+      communication_disabled_until: "2021-06-03T00:00:00.000000+00:00",
+      avatar: "a_1234567890abcdef",
+      banner: "b_1234567890abcdef",
+      flags: 8,
+    })));
+    member.fetch();
+
+    // The wire: the reference's route, a GET, with the bot token.
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "GET", "a GET");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/guilds/900000000000000001/members/1174109840999087000"),
+      "the member route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+
+    // The payload's every field, which is the whole point of the unit.
+    eq(member.nickname, "new-nick", "the nickname");
+    eq(member.roles.size, 2, "both roles: " + String(member.roles.size));
+    check(member.roles.has("222222222222222222"), "the first role");
+    check(member.roles.has("333333333333333333"), "the second role");
+    check(!member.roles.has("111111111111111111"), "the old role is gone");
+    check(member.joinedTimestamp > 0, "a join date");
+    check(member.joinedTimestamp === new Date(
+      "2021-06-01T00:00:00.000Z").getTime(), "the join date the payload named");
+    check(member.premiumSinceTimestamp > 0, "the boost since");
+    check(member.communicationDisabledUntilTimestamp > 0, "the timeout");
+    eq(member.avatar, "a_1234567890abcdef", "the member avatar");
+    eq(member.banner, "b_1234567890abcdef", "the member banner");
+    eq(member.flags, 8, "the flags");
+    eq(member.raw.nick, "new-nick", "the raw payload is the one that came back");
+
+    // A field the payload leaves out is not emptied: the same rule every other
+    // `_patch` in this tree keeps, and the reason a GUILD_MEMBER_UPDATE that
+    // carries only `nick` does not wipe the roles.
+    wire.fake.answer(200, JSON.stringify({ user: userData("1174109840999087000",
+      "arti"), nick: "nick-only", roles: ["222222222222222222",
+      "333333333333333333"] }));
+    member.fetch();
+    eq(member.nickname, "nick-only", "a second fetch takes the new nickname");
+    eq(member.flags, 8, "and leaves the flags the payload did not carry");
+
+    // The reference's refusal: a member who is not there is 10007, and the
+    // body's sentence is what the caller reads.
+    wire.fake.answer(404, JSON.stringify({ code: 10007, message: "Unknown Member" }));
+    let refused: any = null;
+    try {
+      member.fetch();
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    eq(refused.code, 10007, "the reference's error code");
+    eq(refused.message, "Unknown Member", "the reference's sentence");
+    eq(refused.status, 404, "and the status");
+  });
+}

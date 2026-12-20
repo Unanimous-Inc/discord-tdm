@@ -783,10 +783,14 @@ export class GuildMember {
     return dm.send(options);
   }
 
+  // A fetch is the whole member from the reference's member route, so it goes
+  // through `_patch` the way every gateway event does. It used to set the
+  // nickname and stop, which answered a freshly fetched member with the roles,
+  // join date, timeout and flags it had when it was last seen -- and those are
+  // the fields a permission check reads first.
   fetch(): GuildMember {
     const data = this.client.rest.get(Routes.guildMember(this.guildId, this.id));
-    this.raw = data;
-    this.nickname = memberNick(data);
+    this._patch(data);
     return this;
   }
 
