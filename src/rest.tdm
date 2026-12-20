@@ -296,8 +296,10 @@ export class REST {
       if (String(optional(res.headers, "x-ratelimit-global", "false")) === "true") {
         global = true;
       }
+      // Both numbers travel: the wait in milliseconds for the scheduler, and
+      // Discord's own `retry_after` seconds as the float it sent.
       throw new RateLimitError(Math.ceil(seconds * 1000), global, method, path,
-        optional(res.headers, "x-ratelimit-bucket", ""));
+        optional(res.headers, "x-ratelimit-bucket", ""), seconds);
     }
 
     let data: any = null;

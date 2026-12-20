@@ -1,0 +1,168 @@
+// A REST failure carries the shape Discord documents.
+//
+// Discord's error body is `{ code, message }`, and a validation failure adds
+// `errors`: a map keyed by the field path, sometimes nested and sometimes ending
+// in `_errors`. A 429 answers with `{ message, retry_after, global }` where
+// `retry_after` is **seconds as a float** (1.25 means a second and a quarter).
+//
+// What this tree threw was the first two fields and nothing else, so a client
+// switching over its errors had no field to blame and no seconds to wait: the
+// rate limit carried milliseconds only, and a 400 carried the offending field
+// nowhere it could be named from.
+//
+// The assertions below are the body's own keys and the error's own fields: a
+// numeric code, a message, and the first field Discord names; for a 429 the
+// float seconds beside the millisecond wait the scheduler uses.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { DiscordAPIError, RateLimitError, HTTPError } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn thrown(body: string, status: number): any {
+  const wire: any = wired();
+  wire.fake.answer(status, body);
+  try {
+    wire.client.rest.post(Routes.channelMessages("1400000000000000001"),
+      { body: { content: "" } });
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+export async fn run(): void {
+  await area("error shape: a validation failure names the field", () => {
+    // The body Discord sends for an empty message: nested one level, with the
+    // field path spelled out in the map.
+    const refused: any = thrown(JSON.stringify({
+      code: 50035, message: "Invalid Form Body",
+      errors: { content: { _errors: [{ code: "BASE_TYPE_REQUIRED",
+        message: "This field is required" }] } },
+    }), 400);
+
+    check(refused instanceof DiscordAPIError, "400 raises DiscordAPIError");
+    eq(refused.code, 50035, "the reference's numeric code");
+    eq(refused.message, "Invalid Form Body", "the reference's message");
+    eq(refused.status, 400, "the status");
+    eq(refused.field, "content", "and the field Discord named: " + refused.field);
+    // The map itself, so a caller with several failures can read them all.
+    check(refused.errors !== null && refused.errors.content !== undefined,
+      "the whole errors map is on the error");
+    eq(refused.errors.content._errors[0].code, "BASE_TYPE_REQUIRED",
+      "with Discord's own per-field code");
+  });
+
+  await area("error shape: a nested field path", () => {
+    const refused: any = thrown(JSON.stringify({
+      code: 50035, message: "Invalid Form Body",
+      errors: { embeds: { "0": { title: { _errors: [{ code: "BASE_TYPE_MAX_LENGTH",
+        message: "Must be 256 or fewer in length." }] } } } },
+    }), 400);
+
+    eq(refused.field, "embeds.0.title",
+      "the path is joined with dots: " + refused.field);
+    eq(refused.code, 50035, "the code");
+  });
+
+  await area("error shape: a refusal that names no field", () => {
+    const refused: any = thrown(JSON.stringify({ code: 50013,
+      message: "Missing Permissions" }), 403);
+
+    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    eq(refused.code, 50013, "the code");
+    eq(refused.message, "Missing Permissions", "the message");
+    eq(refused.field, "",
+      "no field is claimed when the body names none: " + refused.field);
+    eq(refused.errors, null, "and no errors map is invented");
+  });
+
+  await area("error shape: the body's keys", () => {
+    // A snapshot of the keys Discord documents on a validation failure, so a
+    // handler can switch on them.
+    const refused: any = thrown(JSON.stringify({
+      code: 50035, message: "Invalid Form Body",
+      errors: { name: { _errors: [{ code: "BASE_TYPE_BAD_LENGTH",
+        message: "Must be between 1 and 100 in length." }] } },
+    }), 400);
+
+    eq(Object.keys(refused.data).length, 3,
+      "code, message and errors: " + Object.keys(refused.data).join(", "));
+    check(Object.keys(refused.data).indexOf("code") >= 0, "the body has code");
+    check(Object.keys(refused.data).indexOf("message") >= 0,
+      "the body has message");
+    check(Object.keys(refused.data).indexOf("errors") >= 0,
+      "the body has errors");
+  });
+
+  await area("error shape: a rate limit carries seconds as a float", () => {
+    const wire: any = wired();
+    wire.fake.answer(429, JSON.stringify({ message: "You are being rate limited.",
+      retry_after: 1.25, global: false }),
+      { "x-ratelimit-bucket": "abc123" });
+
+    let limited: any = null;
+    try {
+      wire.client.rest.post(Routes.channelMessages("1400000000000000001"),
+        { body: { content: "hi" } });
+    } catch (e) {
+      limited = e;
+    }
+
+    check(limited instanceof RateLimitError, "429 raises RateLimitError");
+    // Discord's own number, unrounded: 1.25 seconds is not 1250 and not 2.
+    eq(limited.retryAfterSeconds, 1.25,
+      "the retry_after seconds as sent: " + String(limited.retryAfterSeconds));
+    // And the millisecond wait the scheduler uses, which is the same instant.
+    eq(limited.retryAfter, 1250, "the wait in milliseconds");
+    eq(limited.global, false, "the scope");
+    eq(limited.bucket, "abc123", "the bucket");
+  });
+
+  await area("error shape: a global limit", () => {
+    const wire: any = wired();
+    wire.fake.answer(429, JSON.stringify({ message: "You are being rate limited.",
+      retry_after: 0.5, global: true }), {});
+
+    let limited: any = null;
+    try {
+      wire.client.rest.get(Routes.user("@me"));
+    } catch (e) {
+      limited = e;
+    }
+
+    check(limited instanceof RateLimitError, "429 raises RateLimitError");
+    eq(limited.retryAfterSeconds, 0.5,
+      "half a second stays half a second: " + String(limited.retryAfterSeconds));
+    eq(limited.retryAfter, 500, "and 500 milliseconds");
+    eq(limited.global, true, "the global scope");
+  });
+
+  await area("error shape: a body that is not JSON", () => {
+    const wire: any = wired();
+    wire.fake.answer(502, "<html>bad gateway</html>");
+
+    let refused: any = null;
+    try {
+      wire.client.rest.get(Routes.user("@me"));
+    } catch (e) {
+      refused = e;
+    }
+
+    // Not JSON means there is no code and no field to claim: an HTTPError keeps
+    // the body as text so a handler can log what the proxy actually said.
+    check(refused instanceof HTTPError, "a non-JSON failure is an HTTPError");
+    eq(refused.status, 502, "the status");
+    eq(String(refused.body), "<html>bad gateway</html>", "and the body");
+  });
+}
