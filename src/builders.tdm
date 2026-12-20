@@ -345,6 +345,32 @@ export class Embed extends Builder {
     return this;
   }
 
+  // The reference's names for the same embed, in the reference's shapes: an
+  // options object for the author and the footer, fields splatted, and a
+  // timestamp in milliseconds. Each writes the field its short name writes, so
+  // an embed built either way is the same embed; setTimestamp keeps the number
+  // this tree stores rather than the reference's ISO string, which
+  // docs/reference-divergences.md records.
+  setTitle(text: string): Embed { return this.title(text); }
+  setDescription(text: string): Embed { return this.about(text); }
+  setColor(color: any): Embed { return this.color(color); }
+  setURL(url: string): Embed { return this.url(url); }
+  setImage(url: string): Embed { return this.image(url); }
+  setThumbnail(url: string): Embed { return this.thumb(url); }
+  setTimestamp(timestamp: number = Date.now()): Embed { return this.when(timestamp); }
+  setAuthor(options: any): Embed {
+    if (options === null) { this.data.author = null; return this; }
+    return this.author(options.name,
+      options.iconURL === undefined ? "" : options.iconURL,
+      options.url === undefined ? "" : options.url);
+  }
+  setFooter(options: any): Embed {
+    if (options === null) { this.data.footer = null; return this; }
+    return this.footer(options.text,
+      options.iconURL === undefined ? "" : options.iconURL);
+  }
+  addFields(...fields: any[]): Embed { return this.fields(...fields); }
+
   toJSON(): any { return this.data; }
 
   static from(other: any): Embed {

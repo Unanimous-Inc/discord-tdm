@@ -14,6 +14,7 @@ import {
   ButtonStyle, ComponentType, TextInputStyle,
 } from "../../src/constants.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { embed } from "../../src/builders.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -212,5 +213,42 @@ export async fn run(): void {
       "a context command's permission field reaches its payload");
     eq(Object.keys(menuCmd).indexOf("dm_permission") >= 0, true,
       "and so does dm_permission");
+  });
+
+  await area("embed-reference-names", () => {
+    // The reference's builder names answer here too. A bot ported from
+    // discord.js calls setTitle, addFields and an options object for the author
+    // and the footer; each of them writes the field the short name writes, so
+    // the two spellings have to produce one embed.
+    const shaped: any = embed()
+      .setTitle("Release")
+      .setDescription("v1.2.3")
+      .setURL("https://example.com")
+      .setColor(5793266)
+      .setTimestamp(1704067200000)
+      .setAuthor({ name: "capy", iconURL: "https://example.com/i.png",
+        url: "https://example.com" })
+      .setFooter({ text: "field", iconURL: "https://example.com/f.png" })
+      .setImage("https://example.com/i.png")
+      .setThumbnail("https://example.com/t.png")
+      .addFields({ name: "a", value: "1", inline: true },
+        { name: "b", value: "2" });
+    const short: any = embed()
+      .title("Release").about("v1.2.3").url("https://example.com").color(5793266)
+      .when(1704067200000)
+      .author("capy", "https://example.com/i.png", "https://example.com")
+      .footer("field", "https://example.com/f.png")
+      .image("https://example.com/i.png").thumb("https://example.com/t.png")
+      .field("a", "1", true).field("b", "2");
+
+    eq(JSON.stringify(shaped.toJSON()), JSON.stringify(short.toJSON()),
+      "both spellings build the same embed");
+    eq(shaped.toJSON().author.name, "capy", "the author options object is read");
+    eq(shaped.toJSON().author.icon_url, "https://example.com/i.png",
+      "including its icon");
+    eq(shaped.toJSON().fields.length, 2, "addFields takes the reference's objects");
+    eq(shaped.toJSON().fields[0].inline, true, "and an inline flag");
+    eq(shaped.toJSON().timestamp, 1704067200000,
+      "setTimestamp keeps the number this tree stores");
   });
 }
