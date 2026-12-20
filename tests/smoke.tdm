@@ -43,6 +43,7 @@ import * as fetchRefresh from "./cases/160-fetch-refresh.tdm";
 import * as channelCreate from "./cases/165-channel-create.tdm";
 import * as channelOverwrite from "./cases/170-channel-overwrite.tdm";
 import * as banList from "./cases/175-ban-list.tdm";
+import * as webhookThread from "./cases/180-webhook-thread.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -70,6 +71,7 @@ const names: string[] = [
   "tests/cases/165-channel-create.tdm",
   "tests/cases/170-channel-overwrite.tdm",
   "tests/cases/175-ban-list.tdm",
+  "tests/cases/180-webhook-thread.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -98,6 +100,7 @@ const runners: (() => any)[] = [
   channelCreate.run,
   channelOverwrite.run,
   banList.run,
+  webhookThread.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
