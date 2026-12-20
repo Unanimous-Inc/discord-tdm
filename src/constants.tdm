@@ -31,6 +31,12 @@ export const Events = {
   GuildRoleDelete: "guildRoleDelete",
   GuildBanAdd: "guildBanAdd",
   GuildBanRemove: "guildBanRemove",
+  // The emoji events carry the reference's names, which are not the gateway's
+  // camelCased ones: discord.js answers "emojiCreate", never "guildEmojiCreate",
+  // so a handler ported from it listens for a name the fallback never sends.
+  GuildEmojiCreate: "emojiCreate",
+  GuildEmojiUpdate: "emojiUpdate",
+  GuildEmojiDelete: "emojiDelete",
   InviteCreate: "inviteCreate",
   InviteDelete: "inviteDelete",
   WebhooksUpdate: "webhooksUpdate",

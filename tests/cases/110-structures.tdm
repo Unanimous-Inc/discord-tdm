@@ -17,7 +17,7 @@ import {
   Attachment,
   Invite,
 } from "../../src/structures.tdm";
-import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
 import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
 import { embed, row, button } from "../../src/builders.tdm";
 
@@ -3735,5 +3735,40 @@ export async fn run(): void {
     // A forum is the one channel that exists only to hold threads.
     eq(forum.isThreadOnly(), true, "a forum is thread-only");
     eq(text.isThreadOnly(), false, "a text channel is not");
+  });
+
+  await area("emoji-events", () => {
+    const wire: any = wired();
+    const client: any = wire.client;
+    let created: any = null;
+    let updated: any = null;
+    let deleted: any = null;
+    client.on(Events.GuildEmojiCreate, (emoji: any) => { created = emoji; });
+    client.on(Events.GuildEmojiUpdate, (emoji: any) => { updated = emoji; });
+    client.on(Events.GuildEmojiDelete, (emoji: any) => { deleted = emoji; });
+
+    // discord.js answers "emojiCreate", not the gateway's camelCased
+    // "guildEmojiCreate", so a handler ported from it listens for a name the
+    // fallback never sends and the event is silent for that bot.
+    eq(Events.GuildEmojiCreate, "emojiCreate", "the create event has the reference's name");
+    eq(Events.GuildEmojiUpdate, "emojiUpdate", "and so does the update");
+    eq(Events.GuildEmojiDelete, "emojiDelete", "and the delete");
+
+    client._dispatch("GUILD_EMOJI_CREATE", {
+      id: "1174109840999087000", name: "wave", animated: false,
+    });
+    check(created !== null, "the create event reaches its handler");
+    eq(created.name, "wave", "with an emoji, not the raw payload");
+    eq(created.animated, false, "and its own fields");
+
+    client._dispatch("GUILD_EMOJI_UPDATE", {
+      id: "1174109840999087000", name: "party", animated: true,
+    });
+    eq(updated.name, "party", "an update is delivered as the new emoji");
+
+    client._dispatch("GUILD_EMOJI_DELETE", {
+      id: "1174109840999087000", name: "party", animated: true,
+    });
+    eq(deleted.id, "1174109840999087000", "and a delete names the emoji that went");
   });
 }

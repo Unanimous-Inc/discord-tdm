@@ -109,6 +109,12 @@ fn dispatchTable(): any[] {
       { guild_id: GUILD, user: { id: USER, username: "someone" } }],
     ["presenceUpdate", "PRESENCE_UPDATE",
       { guild_id: GUILD, user: { id: USER }, status: "online", activities: [] }],
+    ["emojiCreate", "GUILD_EMOJI_CREATE",
+      { id: "940000000000000001", name: "wave", animated: false }],
+    ["emojiUpdate", "GUILD_EMOJI_UPDATE",
+      { id: "940000000000000001", name: "party", animated: false }],
+    ["emojiDelete", "GUILD_EMOJI_DELETE",
+      { id: "940000000000000001", name: "party", animated: false }],
     ["typingStart", "TYPING_START",
       { channel_id: CHANNEL, user_id: USER, timestamp: 1700000000 }],
     ["voiceStateUpdate", "VOICE_STATE_UPDATE",
@@ -184,6 +190,18 @@ class BrokenSocket {
   send(handle: number, text: string): void { }
   close(handle: number, code: number, reason: string): void { }
   isOpen(handle: number): boolean { return false; }
+}
+
+// The names in `keys` with no delivery path in `accounted`, as the message a
+// failure should carry. Pulled out of the guard so the message itself can be
+// proved, not just produced.
+fn undelivered(keys: string[], accounted: string[]): string[] {
+  const missing: string[] = [];
+  for (const key of keys) {
+    const value: string = Events[key];
+    if (accounted.indexOf(value) < 0) { missing.push("Events." + key + " (\"" + value + "\")"); }
+  }
+  return missing;
 }
 
 export async fn run(): void {
@@ -324,11 +342,22 @@ export async fn run(): void {
     for (const name of synthesized()) { accounted.push(name); }
 
     const names: string[] = Object.keys(Events);
-    eq(names.length, 58, "the Events table is 58 names");
-    for (const key of names) {
-      const value: string = Events[key];
-      check(accounted.indexOf(value) >= 0,
-        "Events." + key + " (\"" + value + "\") is delivered by this case");
-    }
+    const missing: string[] = undelivered(names, accounted);
+    // No hard-coded count: every unit that adds an event had to edit a number
+    // here, so three of my own branches conflicted on one line. What matters is
+    // that the two lists agree - nothing in Events without a delivery path, and
+    // nothing accounted for that is not an event.
+    eq(accounted.length, names.length,
+      "the delivery table and the Events table name the same number of events");
+    eq(missing.join(", "), "",
+      "every Events name is delivered by this case; missing: " + missing.join(", "));
+
+    // The message is the point, so it is proved against a table that is missing
+    // a name on purpose: a guard whose failure says nothing sends the next
+    // person to count the table instead of to the name that has no row.
+    eq(undelivered(["Ready", "TypingStart"], [Events.TypingStart]).join(", "),
+      "Events.Ready (\"ready\")", "the failure names the event with no delivery path");
+    eq(undelivered(["TypingStart"], [Events.TypingStart]).length, 0,
+      "and stays silent when every name has one");
   });
 }
