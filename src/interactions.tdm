@@ -4,7 +4,8 @@ import {
   User, GuildMember, Role, Message, Attachment, messageFiles, applyComponentFlags,
 } from "./structures.tdm";
 import { InteractionType, InteractionResponseType, ComponentType } from "./constants.tdm";
-import { hasKey, optional, bitOr } from "./core.tdm";
+import { hasKey, optional, bitOr, DiscordAPIError } from "./core.tdm";
+import { Routes } from "./rest.tdm";
 import { checkComponent } from "./builders.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
@@ -156,15 +157,27 @@ export class Interaction {
   //   const shown = await ctx.reply({...});
   //   const click = await shown.awaitMessageComponent({ timeout: 30000 });
   reply(options: any): any {
-    if (this.replied || this.deferred) {
-      throw "interaction already acknowledged; use editReply or followUp";
-    }
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
     const data = interactionPayload(options);
     const files = messageFiles(options);
+    // The flags are set after the request, not before: a callback Discord
+    // refused (an expired token) did not answer anything, and marking it
+    // answered would make every later editReply send into the same refusal.
+    const raw = this.client.createInteractionResponse(this.id, this.token,
+      { type: InteractionResponseType.ChannelMessageWithSource, data: data }, files);
     this.replied = true;
     this.ephemeral = data.flags !== undefined && Math.floor(data.flags / 64) % 2 === 1;
-    return this._asMessage(this.client.createInteractionResponse(this.id, this.token,
-      { type: InteractionResponseType.ChannelMessageWithSource, data: data }, files));
+    return this._asMessage(raw);
+  }
+
+  // Discord refuses a second answer to one token with code 40060, and a bot
+  // written against it catches that code. A bare string here left the handler's
+  // catch empty and nothing said why, so the refusal carries the reference's
+  // shape: its code, its sentence, the status and the route that was refused.
+  _alreadyAnswered(): DiscordAPIError {
+    return new DiscordAPIError(
+      { code: 40060, message: "Interaction has already been acknowledged." },
+      400, "POST", Routes.interactionCallback(this.id, this.token));
   }
 
   // An answer that is not a whole message (a 204, or a body a fake returned)
@@ -178,19 +191,18 @@ export class Interaction {
   // discord.js reads `flags` here as well as the deprecated `ephemeral`, so a
   // caller that writes MessageFlags.Ephemeral gets a quiet thinking message.
   deferReply(options: any = null): any {
-    if (this.replied || this.deferred) {
-      throw "interaction already acknowledged";
-    }
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
     let flags = 0;
     if (options !== null) { flags = optional(options, "flags", 0); }
     if (options !== null && optional(options, "ephemeral", false) === true) {
       flags = bitOr(flags, 64);
     }
-    this.deferred = true;
-    this.ephemeral = Math.floor(flags / 64) % 2 === 1;
-    return this.client.createInteractionResponse(this.id, this.token,
+    const raw = this.client.createInteractionResponse(this.id, this.token,
       { type: InteractionResponseType.DeferredChannelMessageWithSource,
         data: { flags: flags } });
+    this.deferred = true;
+    this.ephemeral = Math.floor(flags / 64) % 2 === 1;
+    return raw;
   }
 
   // Editing, following up on and dropping a reply all need a reply to exist:
@@ -229,26 +241,29 @@ export class Interaction {
 
   // For message components: replace the message the component is on.
   update(options: any): any {
-    if (this.replied || this.deferred) {
-      throw "interaction already acknowledged";
-    }
-    this.replied = true;
-    return this.client.createInteractionResponse(this.id, this.token,
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
+    const raw = this.client.createInteractionResponse(this.id, this.token,
       { type: InteractionResponseType.UpdateMessage, data: interactionPayload(options) },
       messageFiles(options));
+    this.replied = true;
+    return raw;
   }
 
   deferUpdate(): any {
-    this.deferred = true;
-    return this.client.createInteractionResponse(this.id, this.token,
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
+    const raw = this.client.createInteractionResponse(this.id, this.token,
       { type: InteractionResponseType.DeferredUpdateMessage });
+    this.deferred = true;
+    return raw;
   }
 
   showModal(modal: any): any {
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
     const data = modal instanceof Builder ? modal.toJSON() : modal;
-    this.replied = true;
-    return this.client.createInteractionResponse(this.id, this.token,
+    const raw = this.client.createInteractionResponse(this.id, this.token,
       { type: InteractionResponseType.Modal, data: data });
+    this.replied = true;
+    return raw;
   }
 
   // ---- the short words ----------------------------------------------------
@@ -508,11 +523,13 @@ export class AutocompleteInteraction extends Interaction {
     for (const c of choices) {
       if (typeof c === "string") { out.push({ name: c, value: c }); } else { out.push(c); }
     }
-    this.replied = true;
-    return this.client.createInteractionResponse(this.id, this.token, {
+    if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
+    const raw = this.client.createInteractionResponse(this.id, this.token, {
       type: InteractionResponseType.ApplicationCommandAutocompleteResult,
       data: { choices: out },
     });
+    this.replied = true;
+    return raw;
   }
 
   get focused(): any { return this.getFocused(); }
