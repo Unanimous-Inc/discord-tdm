@@ -225,6 +225,9 @@ fn synthesized(): string[] {
     Events.ShardDisconnect, Events.ShardReconnect, Events.ShardError, Events.Warn,
     Events.Error, Events.Debug, Events.Invalidated, Events.Raw,
     Events.ClientReady,
+    // Raised from the GUILD_STICKERS_UPDATE diff rather than a frame of its
+    // own; the sticker-events area in 110 proves all three fire.
+    Events.GuildStickerCreate, Events.GuildStickerUpdate, Events.GuildStickerDelete,
   ];
 }
 

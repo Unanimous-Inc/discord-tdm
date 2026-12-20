@@ -3859,5 +3859,63 @@ export async fn run(): void {
         url: "https://x.test/a.txt", proxy_url: "https://x.test/a.txt" }] })), false,
       "an attachment the first message does not carry is a difference");
   });
+
+  await area("sticker-events", () => {
+    const wire: any = wired();
+    const client: any = wire.client;
+    const guildId: string = "900000000000000001";
+    let created: any = null;
+    let updatedOld: any = null;
+    let updatedNew: any = null;
+    let deleted: any = null;
+    client.on(Events.GuildStickerCreate, (sticker: any) => { created = sticker; });
+    client.on(Events.GuildStickerUpdate, (before: any, after: any) => {
+      updatedOld = before;
+      updatedNew = after;
+    });
+    client.on(Events.GuildStickerDelete, (sticker: any) => { deleted = sticker; });
+
+    // A guild's stickers arrive as one list, so the reference diffs the frame.
+    // The names are the reference's own and are not the gateway's camelCasing.
+    eq(Events.GuildStickerCreate, "stickerCreate", "a sticker create has the reference's name");
+    eq(Events.GuildStickerUpdate, "stickerUpdate", "and the update");
+    eq(Events.GuildStickerDelete, "stickerDelete", "and the delete");
+
+    client._dispatch("GUILD_CREATE", {
+      id: guildId, name: "Test Guild", owner_id: "1", member_count: 1,
+      verification_level: 0, roles: [], members: [], channels: [], emojis: [],
+      stickers: [{
+        id: "940000000000000001", name: "boing", description: "a spring",
+        tags: "boing", format_type: 1, available: true,
+      }],
+    });
+    eq(client.guilds.get(guildId).stickers.size, 1, "the guild caches its stickers");
+
+    // The same list with the first sticker renamed and a second added: one
+    // update and one create, and neither fires for the other.
+    client._dispatch("GUILD_STICKERS_UPDATE", {
+      guild_id: guildId,
+      stickers: [
+        { id: "940000000000000001", name: "spring", description: "a spring",
+          tags: "boing", format_type: 1, available: true },
+        { id: "940000000000000002", name: "zap", description: "a zap",
+          tags: "zap", format_type: 1, available: true },
+      ],
+    });
+    eq(updatedOld === null ? "" : updatedOld.name, "boing", "the update names what it was");
+    eq(updatedNew === null ? "" : updatedNew.name, "spring", "and what it became");
+    eq(created === null ? "" : created.name, "zap", "a new sticker is a create");
+
+    // A list without the second sticker deletes it, and the cache follows.
+    client._dispatch("GUILD_STICKERS_UPDATE", {
+      guild_id: guildId,
+      stickers: [
+        { id: "940000000000000001", name: "spring", description: "a spring",
+          tags: "boing", format_type: 1, available: true },
+      ],
+    });
+    eq(deleted === null ? "" : deleted.name, "zap", "a sticker missing from the list is deleted");
+    eq(client.guilds.get(guildId).stickers.size, 1, "and the cache forgets it");
+  });
 }
 

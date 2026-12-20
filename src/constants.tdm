@@ -41,6 +41,12 @@ export const Events = {
   GuildRoleDelete: "guildRoleDelete",
   GuildBanAdd: "guildBanAdd",
   GuildBanRemove: "guildBanRemove",
+  // A sticker list arrives as one GUILD_STICKERS_UPDATE frame and the reference
+  // diffs it into three events, so these names have no camelCased source of
+  // their own: "stickerCreate", not "guildStickersUpdate".
+  GuildStickerCreate: "stickerCreate",
+  GuildStickerUpdate: "stickerUpdate",
+  GuildStickerDelete: "stickerDelete",
   // The emoji events carry the reference's names, which are not the gateway's
   // camelCased ones: discord.js answers "emojiCreate", never "guildEmojiCreate",
   // so a handler ported from it listens for a name the fallback never sends.

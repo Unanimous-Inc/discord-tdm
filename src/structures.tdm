@@ -1554,6 +1554,7 @@ export class Emoji {
 }
 
 export class Sticker {
+  raw: any;
   id: string;
   name: string;
   description: string;
@@ -1563,6 +1564,7 @@ export class Sticker {
   available: boolean;
   guildId: string;
   constructor(data: any) {
+    this.raw = data;
     this.id = data.id;
     this.name = data.name;
     this.description = data.description === undefined ? "" : data.description;
@@ -1577,6 +1579,16 @@ export class Sticker {
     this.available = data.available === undefined ? true : data.available;
   }
   get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
+
+  // Whether two stickers differ in a field a person would see. A sticker list
+  // arrives whole, so this is what turns one frame into a create, an update or
+  // a delete; comparing the ids alone would call every rename a no-op.
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    return this.id === other.id && this.name === other.name &&
+      this.description === other.description && this.tags === other.tags &&
+      this.format === other.format && this.available === other.available;
+  }
   toString(): string { return this.name; }
 }
 
@@ -2154,6 +2166,7 @@ export class Guild {
   roles: Collection = new Collection();
   members: Collection = new Collection();
   channels: Collection = new Collection();
+  stickers: Collection = new Collection();
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2199,6 +2212,11 @@ export class Guild {
     if (hasKey(data, "channels")) {
       for (const c of data.channels) {
         this.channels.set(c.id, client._addChannel(c));
+      }
+    }
+    if (hasKey(data, "stickers")) {
+      for (const sticker of data.stickers) {
+        this.stickers.set(sticker.id, new Sticker(sticker));
       }
     }
   }

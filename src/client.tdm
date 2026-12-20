@@ -14,7 +14,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji,
+  SKU, Entitlement, Emoji, Sticker,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1018,6 +1018,36 @@ export class Client extends Emitter {
     }
     if (event === "guildEmojiDelete") {
       this._emitSafe(Events.GuildEmojiDelete, new Emoji(data));
+      return;
+    }
+
+    // A guild's stickers arrive as one whole list, so the reference diffs the
+    // frame against its cache into create, update and delete. Without the diff
+    // the three names would be constants that never fire; with it, a sticker
+    // added or removed is a moment a bot can hear.
+    if (event === "guildStickersUpdate") {
+      const guild: any = this.guilds.get(data.guild_id);
+      if (guild === undefined) { return; }
+      const before: string[] = [];
+      for (const known of guild.stickers.keys()) { before.push(known); }
+      const kept: Collection = new Collection();
+      for (const payload of data.stickers) {
+        kept.set(payload.id, true);
+        const cached: any = guild.stickers.get(payload.id);
+        const next: any = new Sticker(payload);
+        guild.stickers.set(payload.id, next);
+        if (cached === undefined) {
+          this._emitSafe(Events.GuildStickerCreate, next);
+        } else if (!cached.equals(next)) {
+          this._emitSafe(Events.GuildStickerUpdate, cached, next);
+        }
+      }
+      for (const known of before) {
+        const gone: any = guild.stickers.get(known);
+        if (kept.has(known)) { continue; }
+        guild.stickers.delete(known);
+        this._emitSafe(Events.GuildStickerDelete, gone);
+      }
       return;
     }
 
