@@ -390,6 +390,15 @@ export class Row extends Builder {
     return this;
   }
 
+  // The reference's names for the same row. addComponents appends and
+  // setComponents replaces, which is the pair discord.js gives a caller who is
+  // rebuilding a row in place.
+  addComponents(...components: any[]): Row { return this.add(...components); }
+  setComponents(...components: any[]): Row {
+    this.components = [];
+    return this.add(...components);
+  }
+
   toJSON(): any {
     return { type: ComponentType.ActionRow, components: this.components };
   }
@@ -411,6 +420,14 @@ export class Button extends Builder {
     this.data.style = ButtonStyle.Link;
     return this;
   }
+
+  // The reference's names for the same button; setURL is the link form above.
+  setCustomId(id: string): Button { return this.named(id); }
+  setLabel(text: string): Button { return this.label(text); }
+  setStyle(style: number): Button { return this.style(style); }
+  setEmoji(emoji: any): Button { return this.emoji(emoji); }
+  setDisabled(disabled: boolean = true): Button { return this.off(disabled); }
+  setURL(url: string): Button { return this.to(url); }
   toJSON(): any { return this.data; }
 }
 
@@ -445,10 +462,39 @@ export class Menu extends Builder {
   }
   options(...entries: any[]): Menu {
     for (const e of entries) {
-      if (typeof e === "string") { this.option(e); }
-      else { this.option(e.label, e.value, e.about === undefined ? "" : e.about); }
+      if (typeof e === "string") { this.option(e); continue; }
+      // The reference's option object carries its text under `description` and
+      // its emoji under `emoji`; `about` is this tree's short spelling for the
+      // description and stays as the alias a chained option() writes.
+      const about: string = e.description === undefined
+        ? (e.about === undefined ? "" : e.about)
+        : e.description;
+      this.option(e.label, e.value, about);
+      if (e.emoji !== undefined) {
+        this.data.options[this.data.options.length - 1].emoji = e.emoji;
+      }
     }
     return this;
+  }
+
+  // The reference's names for the same menu. addOptions appends and setOptions
+  // replaces, which is the pair a caller rebuilding a menu in place relies on.
+  setCustomId(id: string): Menu { return this.named(id); }
+  setPlaceholder(text: string): Menu { return this.placeholder(text); }
+  setMinValues(min: number): Menu {
+    this.data.min_values = min;
+    return this;
+  }
+  setMaxValues(max: number): Menu {
+    this.data.max_values = max;
+    return this;
+  }
+  setDisabled(disabled: boolean = true): Menu { return this.off(disabled); }
+  setChannelTypes(...types: number[]): Menu { return this.channels(...types); }
+  addOptions(...entries: any[]): Menu { return this.options(...entries); }
+  setOptions(...entries: any[]): Menu {
+    this.data.options = [];
+    return this.options(...entries);
   }
   toJSON(): any { return this.data; }
 }

@@ -14,7 +14,7 @@ import {
   ButtonStyle, ComponentType, TextInputStyle,
 } from "../../src/constants.tdm";
 import { PermissionFlagsBits } from "../../src/constants.tdm";
-import { embed } from "../../src/builders.tdm";
+import { embed, row, button, menu } from "../../src/builders.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -250,5 +250,48 @@ export async fn run(): void {
     eq(shaped.toJSON().fields[0].inline, true, "and an inline flag");
     eq(shaped.toJSON().timestamp, 1704067200000,
       "setTimestamp keeps the number this tree stores");
+  });
+
+  await area("component-reference-names", () => {
+    // A row, a button and a menu built with the reference's names have to be
+    // the same components this tree builds with the short ones: a ported bot
+    // calls setCustomId and addOptions, and neither existed.
+    const referred: any = row(
+      button("yes", "").setCustomId("yes").setLabel("Yes").setStyle(1)
+        .setEmoji("✅").setDisabled(false),
+      menu("pick").setCustomId("pick").setPlaceholder("Choose")
+        .setMinValues(1).setMaxValues(2)
+        .addOptions({ label: "one", value: "1", description: "the first" })
+        .addOptions({ label: "two", value: "2" }),
+    );
+    const short: any = row(
+      button("yes", "").named("yes").label("Yes").style(1).emoji("✅").off(false),
+      menu("pick").named("pick").placeholder("Choose").range(1, 2)
+        .option("one", "1", "the first").option("two", "2"),
+    );
+    eq(JSON.stringify(referred.toJSON()), JSON.stringify(short.toJSON()),
+      "both spellings build the same row");
+
+    // setOptions replaces where addOptions appends, which is the difference
+    // that makes a caller's rebuild work.
+    const menu1: any = menu("pick").setCustomId("pick").addOptions({ label: "one", value: "1" });
+    menu1.addOptions({ label: "two", value: "2" });
+    eq(menu1.toJSON().options.length, 2, "addOptions appends");
+    menu1.setOptions({ label: "only", value: "9" });
+    eq(menu1.toJSON().options.length, 1, "and setOptions replaces the list");
+    eq(menu1.toJSON().options[0].label, "only", "with what it was given");
+
+    // An option object carries its emoji on the option itself, so reading the
+    // reference's object has to keep that field too.
+    const emojiOpt: any = menu("pick")
+      .addOptions({ label: "party", value: "p", emoji: { name: "🎉" } });
+    eq(emojiOpt.toJSON().options[0].emoji.name, "🎉",
+      "an option object's emoji lands on the option");
+
+    // A row replaced in place keeps one row, not two.
+    const replaced: any = row(button("a", "A"));
+    replaced.setComponents(button("b", "B"));
+    eq(replaced.toJSON().components.length, 1, "setComponents replaces the row");
+    eq(replaced.toJSON().components[0].custom_id, "b", "with the new component");
   });
 }
