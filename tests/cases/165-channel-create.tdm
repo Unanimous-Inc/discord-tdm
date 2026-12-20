@@ -1,0 +1,178 @@
+// Creating a channel sends the channel the caller described.
+//
+// `guild.channels.create({ name, type, ...options })` in the reference is one
+// POST /guilds/{id}/channels whose body is the whole description: a voice
+// channel's bitrate, user limit, region and video quality; a thread's
+// auto-archive; a forum's tags, sort order and layout; and the audit-log reason
+// as a header. This tree sent name, type, topic, parent, nsfw, position, slow
+// mode and the overwrites, and dropped every other option on the floor without
+// a word -- so a voice channel came back on the guild's defaults and a forum
+// came back with no tags, and nothing failed.
+//
+// The expectations below are the reference's own field names on the wire
+// (`bitrate`, `user_limit`, `rtc_region`, `video_quality_mode`,
+// `default_auto_archive_duration`, `available_tags`, `default_sort_order`,
+// `default_forum_layout`, `default_reaction_emoji`, `flags`), and the reason
+// header Discord reads the audit log entry from.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: "900000000000000001", name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+// A red run must report the missing field, not die on it: a Tandem runtime type
+// error stops the whole file, which would hide every area after this one.
+fn size(value: any): number {
+  if (value === undefined || value === null) { return -1; }
+  return value.length;
+}
+
+fn nameAt(list: any, index: number): string {
+  if (list === undefined || list === null || list.length <= index) { return ""; }
+  return String(list[index].name);
+}
+
+fn channelData(id: string, name: string, type: number, extra: any = null): any {
+  const out: any = {
+    id: id, name: name, type: type, guild_id: "900000000000000001",
+    position: 3, permission_overwrites: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("channel create: a voice channel", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(channelData("1900000000000000001",
+      "General Voice", ChannelType.GuildVoice, {
+        bitrate: 96000, user_limit: 12, rtc_region: "us-east",
+        video_quality_mode: 2,
+      })));
+
+    const channel: any = wire.guild.createChannel("General Voice",
+      ChannelType.GuildVoice, {
+        bitrate: 96000, userLimit: 12, rtcRegion: "us-east",
+        videoQualityMode: 2, permissionOverwrites: [{ id: "900000000000000001",
+          type: 0, allow: "0", deny: "2048" }],
+        reason: "the case asked for it",
+      });
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "POST", "a POST");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/guilds/900000000000000001/channels"),
+      "the guild channels route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+    // Discord reads the audit-log entry out of this header, per request.
+    eq(wire.fake.header(0, "x-audit-log-reason"), "the%20case%20asked%20for%20it",
+      "the audit log reason: " + wire.fake.header(0, "x-audit-log-reason"));
+
+    const body: any = wire.fake.body(0);
+    eq(body.name, "General Voice", "the name");
+    eq(body.type, ChannelType.GuildVoice, "the type");
+    eq(body.bitrate, 96000, "the bitrate: " + String(body.bitrate));
+    eq(body.user_limit, 12, "the user limit: " + String(body.user_limit));
+    eq(body.rtc_region, "us-east", "the region");
+    eq(body.video_quality_mode, 2, "the video quality mode");
+    eq(body.permission_overwrites.length, 1, "the overwrite");
+
+    // What the answer says the channel is, which is what the caller holds.
+    eq(channel.id, "1900000000000000001", "the new channel's id");
+    eq(channel.name, "General Voice", "the new channel's name");
+    eq(channel.bitrate, 96000, "the channel's bitrate: " + String(channel.bitrate));
+    eq(channel.userLimit, 12, "the channel's user limit");
+    check(wire.client.channels.get(channel.id) === channel,
+      "the channel is in the client cache");
+  });
+
+  await area("channel create: a forum channel", () => {
+    const wire: any = wired();
+    const tags: any[] = [
+      { id: "2000000000000000001", name: "help", moderated: false },
+      { id: "2000000000000000002", name: "showcase", moderated: true },
+    ];
+    wire.fake.answer(201, JSON.stringify(channelData("1900000000000000002",
+      "help", ChannelType.GuildForum, {
+        available_tags: tags, default_sort_order: 1, default_forum_layout: 1,
+        default_auto_archive_duration: 1440,
+        default_reaction_emoji: { emoji_id: null, emoji_name: "wave" },
+        flags: 16,
+      })));
+
+    const channel: any = wire.guild.createChannel("help",
+      ChannelType.GuildForum, {
+        availableTags: tags, defaultSortOrder: 1, defaultForumLayout: 1,
+        defaultAutoArchiveDuration: 1440,
+        defaultReactionEmoji: { emojiId: null, emojiName: "wave" },
+        flags: 16, topic: "ask and answer",
+      });
+
+    const body: any = wire.fake.body(0);
+    eq(size(body.available_tags), 2,
+      "the tags (a -1 here means the key never reached the wire): " +
+      String(size(body.available_tags)));
+    eq(nameAt(body.available_tags, 1), "showcase", "the tag the caller named");
+    eq(body.default_sort_order, 1, "the sort order");
+    eq(body.default_forum_layout, 1, "the layout");
+    eq(body.default_auto_archive_duration, 1440, "the auto-archive");
+    eq(body.default_reaction_emoji.emoji_name, "wave", "the default reaction");
+    eq(body.flags, 16, "the flags");
+    eq(body.topic, "ask and answer", "the topic");
+    eq(channel.availableTags.length, 2, "the channel's tags");
+  });
+
+  await area("channel create: nothing the caller did not send", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(channelData("1900000000000000003",
+      "quiet", ChannelType.GuildText)));
+
+    wire.guild.createChannel("quiet");
+
+    const body: any = wire.fake.body(0);
+    // Two keys, and only two: an option nobody passed must not arrive as a
+    // `null` the API then applies as "unset". This is the half of the unit that
+    // keeps the new fields from leaking into every create.
+    eq(Object.keys(body).length, 2,
+      "the body is name and type alone: " + String(Object.keys(body).length) +
+      " keys, [" + Object.keys(body).join(", ") + "]");
+    eq(body.name, "quiet", "the name");
+    eq(body.type, ChannelType.GuildText, "the default type");
+    eq(body.bitrate, undefined, "no bitrate");
+    eq(body.user_limit, undefined, "no user limit");
+    eq(body.available_tags, undefined, "no tags");
+    eq(wire.fake.header(0, "x-audit-log-reason"), "", "and no reason header");
+    eq(wire.client.channels.get("1900000000000000003").name, "quiet",
+      "the channel came back into the cache");
+  });
+
+  await area("channel create: a refusal", () => {
+    const wire: any = wired();
+    wire.fake.answer(403, JSON.stringify({ code: 50013,
+      message: "Missing Permissions" }));
+    let refused: any = null;
+    try {
+      wire.guild.createChannel("nowhere", ChannelType.GuildText);
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    eq(refused.code, 50013, "the reference's error code");
+    eq(refused.message, "Missing Permissions", "the reference's sentence");
+    eq(refused.status, 403, "the status");
+    eq(wire.client.channels.size, 0, "and nothing entered the cache");
+  });
+}

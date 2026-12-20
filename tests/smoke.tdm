@@ -40,6 +40,7 @@ import * as events from "./cases/145-events.tdm";
 import * as welcome from "./cases/150-welcome-screen.tdm";
 import * as entitlements from "./cases/155-entitlements.tdm";
 import * as fetchRefresh from "./cases/160-fetch-refresh.tdm";
+import * as channelCreate from "./cases/165-channel-create.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -64,6 +65,7 @@ const names: string[] = [
   "tests/cases/150-welcome-screen.tdm",
   "tests/cases/155-entitlements.tdm",
   "tests/cases/160-fetch-refresh.tdm",
+  "tests/cases/165-channel-create.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -89,6 +91,7 @@ const runners: (() => any)[] = [
   welcome.run,
   entitlements.run,
   fetchRefresh.run,
+  channelCreate.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
@@ -96,9 +99,18 @@ const runners: (() => any)[] = [
 let only = "";
 if (argv.length > 0) { only = argv[0]; }
 
+// A name with no runner beside it used to fail at `runners[i]()` as an index
+// error that named a number; the guard names the case file instead, because the
+// file is what a lane forgot to add to the list.
+if (runners.length < names.length) {
+  fail("smoke: no runner for " + names[runners.length]);
+}
+const listed: number = runners.length < names.length
+  ? runners.length : names.length;
+
 let chosen = 0;
 println("discord.tdm offline suite");
-for (let i = 0; i < names.length; i++) {
+for (let i = 0; i < listed; i++) {
   if (only !== "" && only !== names[i]) { continue; }
   chosen++;
   const before = passed;

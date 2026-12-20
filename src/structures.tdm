@@ -2726,18 +2726,65 @@ export class Guild {
     return out;
   }
 
+  // The options the reference's `GuildChannelManager#create` sends. A voice
+  // channel's bitrate, user limit, region and video quality, a thread's
+  // auto-archive, and a forum's tags and layout all travel in this one body;
+  // sending only name/type/topic/parent created the channel without them and
+  // reported nothing, so the channel came back quiet, unbounded and default.
   createChannel(name: string, type: number = ChannelType.GuildText,
-                 options: any = null): any {
+                 options: any = null, reason: string = ""): any {
     const body: any = { name: name, type: type };
     if (options !== null) {
       if (options.topic !== undefined) { body.topic = options.topic; }
       if (options.parent !== undefined) { body.parent_id = options.parent; }
       if (options.nsfw !== undefined) { body.nsfw = options.nsfw; }
       if (options.position !== undefined) { body.position = options.position; }
-      if (options.rateLimitPerUser !== undefined) { body.rate_limit_per_user = options.rateLimitPerUser; }
-      if (options.permissionOverwrites !== undefined) { body.permission_overwrites = options.permissionOverwrites; }
+      if (options.rateLimitPerUser !== undefined) {
+        body.rate_limit_per_user = options.rateLimitPerUser;
+      }
+      if (options.permissionOverwrites !== undefined) {
+        body.permission_overwrites = options.permissionOverwrites;
+      }
+      if (options.bitrate !== undefined) { body.bitrate = options.bitrate; }
+      if (options.userLimit !== undefined) { body.user_limit = options.userLimit; }
+      // A null region is the value: it clears the channel's own region so the
+      // guild's takes over again.
+      if (options.rtcRegion !== undefined) { body.rtc_region = options.rtcRegion; }
+      if (options.videoQualityMode !== undefined) {
+        body.video_quality_mode = options.videoQualityMode;
+      }
+      if (options.defaultAutoArchiveDuration !== undefined) {
+        body.default_auto_archive_duration = options.defaultAutoArchiveDuration;
+      }
+      // The reference takes `{ emojiId, emojiName }` from the caller and sends
+      // the API's snake_case pair. Passing the caller's own object through sent
+      // `emojiName`, which Discord ignores, so a forum's default reaction came
+      // out as no reaction and nothing said so.
+      if (options.defaultReactionEmoji !== undefined) {
+        if (options.defaultReactionEmoji === null) {
+          body.default_reaction_emoji = null;
+        } else {
+          const emoji: any = options.defaultReactionEmoji;
+          body.default_reaction_emoji = {
+            emoji_id: emoji.emojiId === undefined ? null : emoji.emojiId,
+            emoji_name: emoji.emojiName === undefined ? null : emoji.emojiName,
+          };
+        }
+      }
+      if (options.availableTags !== undefined) {
+        body.available_tags = options.availableTags;
+      }
+      if (options.defaultSortOrder !== undefined) {
+        body.default_sort_order = options.defaultSortOrder;
+      }
+      if (options.defaultForumLayout !== undefined) {
+        body.default_forum_layout = options.defaultForumLayout;
+      }
+      if (options.flags !== undefined) { body.flags = options.flags; }
+      if (options.reason !== undefined) { reason = options.reason; }
     }
-    const data = this.client.rest.post(Routes.guildChannels(this.id), { body: body });
+    const data = this.client.rest.post(Routes.guildChannels(this.id),
+      { body: body, reason: reason });
     return this.client._addChannel(data);
   }
 
