@@ -37,3 +37,14 @@ divergence is not in this file, it is a defect.
 - **What the case pins:** a bare `{ id }` is partial with an empty name; a full payload is whole. It
   never pins `undefined`.
 - **If you change it:** change the convention for every structure in one unit, and update this entry.
+
+## An embed's timestamp stays a number
+
+- **The reference:** `EmbedBuilder#setTimestamp(timestamp)` stores
+  `new Date(timestamp).toISOString()` — a string on the wire.
+- **This tree:** `setTimestamp` (and the `when()` it delegates to) stores the number it was given,
+  because every timestamp in this tree is a number and the JSON a caller sends is the tree's own shape.
+- **Why:** two spellings of one field that store different types is the worse defect; a bot that sets a
+  timestamp and reads it back gets what it set.
+- **What the case pins:** the number (`tests/cases/030-builders.tdm`, `embed-reference-names`), and that
+  the reference's names and this tree's short names produce a byte-identical embed.
