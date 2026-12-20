@@ -3771,4 +3771,49 @@ export async fn run(): void {
     });
     eq(deleted.id, "1174109840999087000", "and a delete names the emoji that went");
   });
+
+  await area("event-names", () => {
+    const wire: any = wired();
+    const client: any = wire.client;
+
+    // Every one of these arrives from the gateway and the dispatcher already
+    // sends it under the reference's name; what was missing was the name to
+    // listen with, so the payload went out and nothing could subscribe.
+    eq(Events.ChannelPinsUpdate, "channelPinsUpdate", "a pin update has a name");
+    eq(Events.UserUpdate, "userUpdate", "and a user update");
+    eq(Events.VoiceServerUpdate, "voiceServerUpdate", "and a voice server");
+    eq(Events.VoiceChannelEffectSend, "voiceChannelEffectSend", "and a voice effect");
+    eq(Events.GuildMembersChunk, "guildMembersChunk", "and a member chunk");
+    eq(Events.GuildIntegrationsUpdate, "guildIntegrationsUpdate", "and an integration update");
+    eq(Events.GuildAuditLogEntryCreate, "guildAuditLogEntryCreate", "and an audit-log entry");
+    eq(Events.ThreadMemberUpdate, "threadMemberUpdate", "and a thread member update");
+    eq(Events.ThreadMembersUpdate, "threadMembersUpdate", "and a thread members update");
+    eq(Events.MessagePollVoteAdd, "messagePollVoteAdd", "and a poll vote");
+    eq(Events.MessagePollVoteRemove, "messagePollVoteRemove", "and its removal");
+    eq(Events.EntitlementCreate, "entitlementCreate", "and an entitlement");
+    eq(Events.SubscriptionCreate, "subscriptionCreate", "and a subscription");
+    eq(Events.GuildSoundboardSoundCreate, "guildSoundboardSoundCreate", "and a soundboard sound");
+    eq(Events.SoundboardSounds, "soundboardSounds", "and the soundboard list");
+
+    // A name that answers is not a name that fires: each of these is dispatched
+    // and the handler registered with the constant has to receive it.
+    let pins: any = null;
+    let poll: any = null;
+    let sound: any = null;
+    client.on(Events.ChannelPinsUpdate, (data: any) => { pins = data; });
+    client.on(Events.MessagePollVoteAdd, (data: any) => { poll = data; });
+    client.on(Events.GuildSoundboardSoundCreate, (data: any) => { sound = data; });
+    client._dispatch("CHANNEL_PINS_UPDATE", {
+      channel_id: "910000000000000001", last_pin_timestamp: "2024-01-01T00:00:00Z",
+    });
+    client._dispatch("MESSAGE_POLL_VOTE_ADD", {
+      channel_id: "910000000000000001", message_id: "920000000000000001", user_id: "1",
+    });
+    client._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", {
+      id: "940000000000000001", guild_id: "900000000000000001", name: "boing",
+    });
+    eq(pins.channel_id, "910000000000000001", "a pin update reaches the handler registered by constant");
+    eq(poll.user_id, "1", "and a poll vote");
+    eq(sound.name, "boing", "and a soundboard sound");
+  });
 }
