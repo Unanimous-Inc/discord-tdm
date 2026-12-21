@@ -19,7 +19,7 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import { Shard } from "../../src/shards.tdm";
 import { Events } from "../../src/constants.tdm";
-import { SoundboardSound } from "../../src/structures.tdm";
+import { SoundboardSound, User } from "../../src/structures.tdm";
 
 const GUILD = "900000000000000001";
 const CHANNEL = "800000000000000001";
@@ -415,6 +415,17 @@ export async fn run(): void {
     eq(kept.name, "boing", "each one reads its own name");
     eq(kept.url, "https://cdn.discordapp.com/soundboard-sounds/940000000000000011",
       "and its own url, which a raw payload answers as undefined");
+    // A sound carries no created_at, so the snowflake is the only date it has:
+    // the pair is asserted against each other rather than against a literal that
+    // would have to be recomputed by hand.
+    eq(kept.createdAt.getTime(), kept.createdTimestamp,
+      "a sound's date is its snowflake timestamp");
+    eq(kept.createdTimestamp > 1420070400000, true,
+      "which is a real instant after Discord's epoch");
+    check(kept.createdAt is Date, "and answered as a Date");
+    eq(kept.guild === guild, true,
+      "a guild's sound points at the guild that holds it");
+    eq(kept.user, null, "a sound payload with no user answers null, not undefined");
 
     // A guild with no sounds sends no key at all, and an empty cache is what
     // the reference answers rather than a null one.
@@ -431,6 +442,28 @@ export async fn run(): void {
     eq(created.fired, 1, "a created sound reaches its handler");
     check(created.first is SoundboardSound, "as a sound");
     eq(created.first.soundId, "940000000000000013", "with its id");
+
+    // Who made it: Discord sends the user object beside the sound, and the same
+    // user twice is one object, because it resolves through the client's cache.
+    const made: any = wired();
+    made._dispatch("GUILD_CREATE", guildPayload());
+    const withUser = watcher(made, Events.GuildSoundboardSoundCreate);
+    made._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", {
+      sound_id: "940000000000000016", guild_id: GUILD, name: "clang", volume: 1,
+      user: { id: USER, username: "someone" },
+    });
+    check(withUser.first.user is User, "a sound with a creator carries a user");
+    eq(withUser.first.user.id, USER, "the one who made it");
+    eq(made.users.get(USER) === withUser.first.user, true,
+      "and the user is the cached object, not a second copy");
+
+    // A sound Discord sends with only the id resolves the rest from the cache.
+    made._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", {
+      sound_id: "940000000000000017", guild_id: GUILD, name: "tap", volume: 1,
+      user_id: USER,
+    });
+    eq(made.guilds.get(GUILD).soundboardSounds.get("940000000000000017").user.id,
+      USER, "a sound naming only its creator's id resolves it from the cache");
     eq(guild.soundboardSounds.size, 3, "and the guild's cache already holds it");
 
     // An update keeps one entry per id: the reference replaces the sound, not
