@@ -3428,8 +3428,12 @@ export class Invite {
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
   get url(): string { return "https://discord.gg/" + this.code; }
-  get expiresAt(): number | null {
-    return this.expiresTimestamp === 0 ? null : this.expiresTimestamp;
+  // The Date form of the expiry, for the same reason `createdAt` above is one:
+  // the reference answers a Date here, and this answered the raw millisecond
+  // number, so a bot comparing `invite.expiresAt < new Date()` compared a number
+  // with a Date. A permanent invite has no expiry and answers null.
+  get expiresAt(): any {
+    return this.expiresTimestamp === 0 ? null : new Date(this.expiresTimestamp);
   }
   // The string forms: the link when the invite is used as text, the code when it
   // is compared, which is how discord.js answers both.
