@@ -462,4 +462,40 @@ export async fn run(): void {
   // A thread's members, as the reference hands them over: `thread.members.add`,
   // `.remove`, `.fetch` and `.fetchMe`. This tree had `join` and `leave` for the
   // bot itself and no way to add anyone else.
+
+  // A message can carry a poll, and the structure for one existed without any
+  // message ever building it: `message.poll` was missing, so a bot that sent a
+  // poll had no way to read its answers back.
+  await area("message-poll", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData(
+      "920000000000000201", {
+        poll: {
+          question: { text: "Tea or coffee?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Tea" }, answer_count: 4 },
+            { answer_id: 2, poll_media: { text: "Coffee" }, answer_count: 6 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: true, layout_type: 1,
+          results: { is_finalized: false, answer_counts: [] },
+        },
+      }));
+
+    check(message.poll instanceof Poll, "the poll is a structure");
+    eq(message.poll.question, "Tea or coffee?", "with its question");
+    eq(message.poll.answers.length, 2, "its answers");
+    eq(message.poll.answers[0].poll_media.text, "Tea", "each one's text");
+    eq(message.poll.answers[1].answer_count, 6, "and its count");
+    eq(message.poll.allowMultiselect, true, "whether more than one may be picked");
+    eq(message.poll.expiryTimestamp, 1714557600000,
+      "the expiry is read from Discord's timestamp, not stored as a string");
+    eq(message.poll.expired, true, "a poll past its expiry says so");
+
+    // A message without one carries null, not an empty poll.
+    const plain: any = new Message(wire.client, messageData(
+      "920000000000000202", {}));
+    eq(plain.poll, null, "a message with no poll answers null");
+  });
+
 }
