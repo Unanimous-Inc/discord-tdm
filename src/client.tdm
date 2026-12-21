@@ -24,7 +24,8 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, StickerPack, VoiceRegion, SoundboardSound, GuildPreview,
+  SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
+  SoundboardSound, GuildPreview,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1037,16 +1038,38 @@ export class Client extends Emitter {
     // is what a handler ported from discord.js subscribes to. The payload is
     // wrapped, not passed through, so the handler gets an emoji and not a raw
     // snake_case object.
-    if (event === "guildEmojiCreate") {
-      this._emitSafe(Events.GuildEmojiCreate, new Emoji(data));
-      return;
-    }
-    if (event === "guildEmojiUpdate") {
-      this._emitSafe(Events.GuildEmojiUpdate, new Emoji(data));
+    // A guild emoji event answers a `GuildEmoji` and keeps the guild's manager in
+    // step before the handler runs, which is what the reference does: a handler
+    // that reads `guild.emojis.cache` during the event already sees the emoji the
+    // event is about. `new Emoji(...)` here answered the reaction-shaped object,
+    // so `emoji.managed`, `emoji.available` and `emoji.roles` were undefined and
+    // the guild's cache never learned about a new emoji at all.
+    if (event === "guildEmojiCreate" || event === "guildEmojiUpdate") {
+      const guildId: string = optional(data, "guild_id", "");
+      // A frame that names no guild has no cache to keep in step, and asking the
+      // guild cache for `undefined` is a type error rather than a miss.
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      const emoji = new GuildEmoji(this, guildId, data);
+      if (guild !== undefined) { guild.emojis.cache.set(emoji.id, emoji); }
+      this._emitSafe(event === "guildEmojiCreate"
+        ? Events.GuildEmojiCreate : Events.GuildEmojiUpdate, emoji);
       return;
     }
     if (event === "guildEmojiDelete") {
-      this._emitSafe(Events.GuildEmojiDelete, new Emoji(data));
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      // The frame names its ids either way: Discord sends `emoji_id`, and a
+      // fixture written against the older shape may send `id`.
+      const emojiId: string = optional(data, "emoji_id", optional(data, "id", ""));
+      const cached: any = guild === undefined
+        ? undefined : guild.emojis.cache.get(emojiId);
+      if (guild !== undefined && emojiId !== "") {
+        guild.emojis.cache.delete(emojiId);
+      }
+      // The delete frame names the ids only, so an emoji this client never held
+      // is answered as the one thing the frame does say: that id, in that guild.
+      this._emitSafe(Events.GuildEmojiDelete, cached ??
+        new GuildEmoji(this, guildId, { id: emojiId }));
       return;
     }
 

@@ -1789,6 +1789,315 @@ export class Emoji {
   }
 }
 
+// A guild's own emoji. The tree's `Emoji` is the reaction-shaped one: an id, a
+// name and whether it is animated. A guild emoji carries more - whether it is
+// managed by an integration, whether it is available, the roles allowed to use
+// it and who uploaded it - and the members that change it live on the object,
+// which is what the reference's `GuildEmoji` answers. Its fields are declared
+// here rather than through a base class because every structure in this file is
+// flat, and a base whose only purpose is a count is a name that lies.
+export class GuildEmoji {
+  client: any;
+  raw: any;
+  guildId: string;
+  id: string;
+  name: string;
+  animated: boolean;
+  available: boolean;
+  managed: boolean;
+  requiresColons: boolean;
+  roleIds: string[];
+  // Who uploaded it, out of the payload's `user`. A payload without one leaves
+  // it null rather than inventing a user from the id.
+  author: any = null;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = optional(data, "id", "");
+    this.name = optional(data, "name", "");
+    this.animated = optional(data, "animated", false) === true;
+    this.available = optional(data, "available", true) === true;
+    this.managed = optional(data, "managed", false) === true;
+    // Discord sends `require_colons` true for every guild emoji it keeps; a
+    // payload that omits it is an emoji that can still be written `:name:`.
+    this.requiresColons = optional(data, "require_colons", true) === true;
+    this.roleIds = optional(data, "roles", []);
+    if (client !== null && present(data, "user")) {
+      this.author = client._resolveUser(data.user);
+    }
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  get url(): string {
+    return this.id === "" ? "" : CDN + "/emojis/" + this.id +
+      (this.animated ? ".gif" : ".png");
+  }
+
+  imageURL(size: number = 128): string | null {
+    if (this.id === "") { return null; }
+    return CDN + "/emojis/" + this.id + (this.animated ? ".gif" : ".png") +
+      "?size=" + size;
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
+  // A managed emoji belongs to an integration and deleting it would break that
+  // integration, so the reference answers false there - and false for an emoji
+  // whose guild this client has never seen, since nothing could be deleted.
+  get deletable(): boolean { return this.managed !== true && this.guild !== null; }
+
+  // The roles allowed to use it, as a manager of their own, which is the shape
+  // the reference answers: `emoji.roles.add(id)` is how a bot opens an emoji to
+  // a role.
+  get roles(): GuildEmojiRoleManager {
+    return new GuildEmojiRoleManager(this.client, this);
+  }
+
+  // Editing is one PATCH. The caller's field names are the API's own here, so
+  // only `roles` needs no rename, and an option left out is left out rather than
+  // sent as null, which would clear a field nobody touched.
+  edit(options: any, reason: string = ""): GuildEmoji {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.roles !== undefined) { body.roles = options.roles; }
+    const data: any = this.client.rest.patch(
+      Routes.guildEmoji(this.guildId, this.id),
+      { body: body, reason: reason });
+    this._patch(data);
+    return this;
+  }
+
+  setName(name: string, reason: string = ""): GuildEmoji {
+    return this.edit({ name: name }, reason);
+  }
+
+  // Deleting answers nothing, and leaves the guild's cache: an emoji that is
+  // gone must not still be handed to the next handler that reads it.
+  delete(reason: string = ""): void {
+    this.client.rest.delete(Routes.guildEmoji(this.guildId, this.id),
+      { reason: reason });
+    const guild: any = this.guild;
+    if (guild !== null) { guild.emojis.cache.delete(this.id); }
+  }
+
+  // Who uploaded the emoji, read from the emoji's own route: the payloads that
+  // carry a guild's emoji list leave the user out, so the author is a second
+  // request and the reference names it as one.
+  fetchAuthor(): any {
+    const data: any = this.client.rest.get(
+      Routes.guildEmoji(this.guildId, this.id));
+    if (data === null || !present(data, "user")) { return null; }
+    this.author = this.client._resolveUser(data.user);
+    return this.author;
+  }
+
+  // Two emoji are the same when they are the same emoji in the same guild and
+  // still carry the same name, animated flag and role restrictions - the fields
+  // an edit can change.
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    if (other.id !== this.id || other.guildId !== this.guildId) { return false; }
+    return other.name === this.name && other.animated === this.animated &&
+      other.roleIds.join(",") === this.roleIds.join(",");
+  }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "roles")) { this.roleIds = data.roles; }
+    if (present(data, "available")) { this.available = data.available === true; }
+  }
+
+  get identifier(): string { return this.name + ":" + this.id; }
+
+  toString(): string {
+    return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
+  }
+
+  toJSON(): any {
+    return { id: this.id, name: this.name, animated: this.animated,
+      roles: this.roleIds, managed: this.managed, available: this.available,
+      requiresColons: this.requiresColons };
+  }
+}
+
+// The roles a guild emoji is restricted to, as the reference's own object rather
+// than the array of ids a caller would otherwise have to edit by hand. All four
+// writes go through the emoji's PATCH, because that is the only route that
+// carries `roles`.
+export class GuildEmojiRoleManager {
+  client: any;
+  emoji: GuildEmoji;
+
+  constructor(client: any, emoji: GuildEmoji) {
+    this.client = client;
+    this.emoji = emoji;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.emoji.guildId === "") { return null; }
+    return this.client.guilds.get(this.emoji.guildId) ?? null;
+  }
+
+  get cache(): Collection {
+    const out: Collection = new Collection();
+    const guild: any = this.guild;
+    if (guild === null) { return out; }
+    for (const id of this.emoji.roleIds) {
+      const role: any = guild.roles.get(id);
+      if (role !== undefined) { out.set(id, role); }
+    }
+    return out;
+  }
+
+  // The three writes are one route with a different list: the union, the
+  // difference, and the list itself.
+  add(roles: string[]): GuildEmoji {
+    return this.emoji.edit({ roles: this._union(roles) });
+  }
+
+  remove(roles: string[]): GuildEmoji {
+    const removed: string[] = [];
+    for (const id of this.emoji.roleIds) {
+      if (roles.indexOf(id) === -1) { removed.push(id); }
+    }
+    return this.emoji.edit({ roles: removed });
+  }
+
+  set(roles: string[]): GuildEmoji {
+    return this.emoji.edit({ roles: roles });
+  }
+
+  _union(roles: string[]): string[] {
+    const out: string[] = [];
+    for (const id of this.emoji.roleIds) { out.push(id); }
+    for (const id of roles) {
+      if (out.indexOf(id) === -1) { out.push(id); }
+    }
+    return out;
+  }
+}
+
+// A guild's emoji cache and the routes that change it: the reference's
+// `GuildEmojiManager`, whose `.cache` is the same collection the gateway keeps
+// in step.
+export class GuildEmojiManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // Creating an emoji is a POST whose `image` is the file itself as a data URI,
+  // which is the one field the API does not accept as a name.
+  create(options: any): GuildEmoji {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.attachment !== undefined) { body.image = options.attachment; }
+    if (options.roles !== undefined) { body.roles = options.roles; }
+    const data: any = this.client.rest.post(
+      Routes.guildEmojis(this.guildId),
+      { body: body, reason: options.reason ?? "" });
+    const emoji = new GuildEmoji(this.client, this.guildId, data);
+    this.cache.set(emoji.id, emoji);
+    return emoji;
+  }
+
+  // One emoji by id from the cache, or from its route when the caller forces it
+  // or the cache has never held it; every emoji of the guild for no id.
+  fetch(emojiId: string = "", options: any = null): any {
+    if (emojiId !== "") {
+      const held: any = this.cache.get(emojiId);
+      if (held !== undefined && optional(options, "force", false) !== true) {
+        return held;
+      }
+      const data: any = this.client.rest.get(
+        Routes.guildEmoji(this.guildId, emojiId));
+      const emoji = new GuildEmoji(this.client, this.guildId, data);
+      this.cache.set(emoji.id, emoji);
+      return emoji;
+    }
+    const data: any = this.client.rest.get(Routes.guildEmojis(this.guildId));
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      const emoji = new GuildEmoji(this.client, this.guildId, raw);
+      out.set(emoji.id, emoji);
+      this.cache.set(emoji.id, emoji);
+    }
+    return out;
+  }
+
+  edit(emojiId: string, options: any): GuildEmoji {
+    const held: any = this.cache.get(emojiId);
+    if (held !== undefined) { return held.edit(options, options.reason ?? ""); }
+    const emoji = new GuildEmoji(this.client, this.guildId,
+      { id: emojiId });
+    this.cache.set(emojiId, emoji);
+    return emoji.edit(options, options.reason ?? "");
+  }
+
+  // An emoji as a caller writes it - `name:id`, a bare id, or a name - answered
+  // from the cache. This is the reference's own resolver, and it exists because
+  // a route takes an emoji as text while a structure carries an id.
+  resolveIdentifier(emoji: any): any {
+    if (emoji === null || emoji === undefined) { return null; }
+    // A string has no properties to test here, so the type check comes first -
+    // the same rule `emojiText` above follows.
+    let text: string = "" + emoji;
+    if (kind emoji !== "string" && present(emoji, "identifier")) {
+      text = emoji.identifier;
+    }
+    const cached: any = this.cache.get(text);
+    if (cached !== undefined) { return cached; }
+    const parts: string[] = text.split(":");
+    if (parts.length >= 2) {
+      const byId: any = this.cache.get(parts[1]);
+      if (byId !== undefined) { return byId; }
+    }
+    const values: any[] = this.cache.values();
+    for (const one of values) {
+      if (one.name === text) { return one; }
+    }
+    return null;
+  }
+
+  // Deleting answers nothing and leaves the cache, the same rule the object's
+  // own `delete` follows.
+  delete(emojiId: string, reason: string = ""): void {
+    this.client.rest.delete(Routes.guildEmoji(this.guildId, emojiId),
+      { reason: reason });
+    this.cache.delete(emojiId);
+  }
+
+  // Who uploaded an emoji, asked of that emoji's own route.
+  fetchAuthor(emojiId: string): any {
+    const held: any = this.cache.get(emojiId);
+    if (held !== undefined) { return held.fetchAuthor(); }
+    const data: any = this.client.rest.get(
+      Routes.guildEmoji(this.guildId, emojiId));
+    if (data === null || !present(data, "user")) { return null; }
+    const emoji = new GuildEmoji(this.client, this.guildId, data);
+    this.cache.set(emoji.id, emoji);
+    return emoji.author;
+  }
+}
+
 export class Sticker {
   id: string;
   name: string;
@@ -2663,6 +2972,7 @@ export class Guild {
   members: Collection = new Collection();
   channels: Collection = new Collection();
   soundboardSounds: GuildSoundboardSoundManager;
+  emojis: GuildEmojiManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2716,6 +3026,15 @@ export class Guild {
     // cache *and* the routes, so a bot creates, edits and deletes a sound from
     // the guild it belongs to instead of from a sound it already holds.
     this.soundboardSounds = new GuildSoundboardSoundManager(client, this.id);
+    // The guild's emojis are a manager, as the reference answers them: a cache
+    // the gateway fills plus the four routes that change it.
+    this.emojis = new GuildEmojiManager(client, this.id);
+    if (hasKey(data, "emojis")) {
+      for (const raw of data.emojis) {
+        const emoji = new GuildEmoji(client, this.id, raw);
+        this.emojis.cache.set(emoji.id, emoji);
+      }
+    }
     if (hasKey(data, "roles")) {
       for (const r of data.roles) { this.roles.set(r.id, new Role(client, this.id, r)); }
     }
@@ -3104,16 +3423,10 @@ export class Guild {
   // shows in the server settings. discord.js answers the API's array as it
   // comes, since each integration's shape depends on its type.
 
-  // The guild's own emojis: discord.js answers a collection keyed by id, and the
-  // Emoji structure already knows how to render one's url and identifier.
+  // The guild's own emojis, answered from the manager so a fetched emoji is the
+  // object the cache holds rather than a second copy of it.
   fetchEmojis(): Collection {
-    const data: any = this.client.rest.get(Routes.guildEmojis(this.id));
-    const out: Collection = new Collection();
-    for (const emoji of data ?? []) {
-      const struct = new Emoji(emoji);
-      out.set(struct.id, struct);
-    }
-    return out;
+    return this.emojis.fetch();
   }
 
 
