@@ -24,7 +24,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, StickerPack, VoiceRegion,
+  SKU, Entitlement, Emoji, StickerPack, VoiceRegion, SoundboardSound,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1162,6 +1162,20 @@ export class Client extends Emitter {
   // deprecated alias of the same call, so a bot written against it still runs.
   fetchPremiumStickerPacks(): any {
     return this.fetchStickerPacks();
+  }
+
+  // ---- soundboard ---------------------------------------------------------
+
+  // The sounds every member has, keyed by sound id. They belong to no guild, so
+  // this route is the only way to reach them.
+  fetchDefaultSoundboardSounds(): Collection {
+    const data: any = this.rest.get(Routes.soundboardDefaultSounds());
+    const out: Collection = new Collection();
+    const list: any[] = data === null || data === undefined ? [] : data;
+    for (const sound of list) {
+      out.set(sound.sound_id, new SoundboardSound(sound));
+    }
+    return out;
   }
 
   // ---- monetization -------------------------------------------------------

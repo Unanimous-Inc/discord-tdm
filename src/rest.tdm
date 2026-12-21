@@ -150,6 +150,10 @@ export const Routes = {
   gateway: (): string => "/gateway",
   voiceRegions: (): string => "/voice/regions",
   gatewayBot: (): string => "/gateway/bot",
+
+  // The default soundboard sounds belong to no guild, so they have their own
+  // route rather than hanging off one.
+  soundboardDefaultSounds: (): string => "/soundboard-default-sounds",
 };
 
 // The one place a request leaves the library. A test replaces this with an
