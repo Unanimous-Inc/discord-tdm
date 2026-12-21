@@ -17,7 +17,7 @@ import {
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
-  Poll,
+  Poll, MessageMentions,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -467,6 +467,135 @@ export async fn run(): void {
   // Bulk delete is one request over many messages, and Discord refuses the whole
   // call when any message in it is older than two weeks. `bulkDeletable` is the
   // filter that keeps a bot's sweep from failing on its own history.
+  // What a message pointed at. The four lists are collections of the objects
+  // rather than the ids Discord sent, so what matters is what each one answers
+  // when the id resolves, when it does not, and whether the object it answers is
+  // the same one the cache holds.
+  await area("message-mentions", () => {
+    const wire: any = wired();
+    const GUILD: string = "900000000000000001";
+    const guild: any = new Guild(wire.client, {
+      id: GUILD, name: "Mentions", icon: null, owner_id: "1", member_count: 2,
+      roles: [
+        { id: GUILD, name: "@everyone", color: 0, position: 0, permissions: "0",
+          managed: false, mentionable: false, hoist: false },
+        { id: "930000000000000010", name: "mods", color: 0, position: 1,
+          permissions: "0", managed: false, mentionable: true, hoist: false },
+      ],
+      members: [
+        { user: userData({ id: "920000000000000011", username: "bo" }), roles: [],
+          joined_at: "2024-01-01T00:00:00.000000+00:00" },
+        { user: userData({ id: "920000000000000012", username: "cy" }), roles: [],
+          joined_at: "2024-01-01T00:00:00.000000+00:00" },
+      ],
+      channels: [channelData("910000000000000002")],
+    });
+    wire.client.guilds.set(GUILD, guild);
+
+    const msg: any = new Message(wire.client, messageData("920000000000000300", {
+      guild_id: GUILD,
+      content: "hi <@920000000000000011> and <@&930000000000000010>",
+      mention_everyone: true,
+      mentions: [
+        userData({ id: "920000000000000011", username: "bo" }),
+        userData({ id: "920000000000000012", username: "cy" }),
+        userData({ id: "920000000000000013", username: "dee" }),
+      ],
+      mention_roles: ["930000000000000010", "930000000000000099"],
+      mention_channels: [
+        { id: "910000000000000002", guild_id: GUILD, name: "general", type: 0 },
+        { id: "910000000000000077", guild_id: "900000000000000777",
+          name: "elsewhere", type: 0 },
+      ],
+    }));
+
+    check(msg.mentions is MessageMentions,
+      "a message carries its mentions as one structure, not a raw payload");
+    eq(msg.mentions.everyone, true, "which reads the broadcast flag");
+    eq(msg.mentions.users.size, 3, "and holds every user the payload named");
+    eq(msg.mentions.users.get("920000000000000011") === wire.client.users.get(
+      "920000000000000011"), true,
+      "as the same user object the client cache holds");
+
+    // A role id the guild does not hold is dropped, not kept as a hole: the
+    // reference filters its own resolution, and a stub here would make `size`
+    // count a role nothing could be read from.
+    eq(msg.mentions.roles.size, 1, "a role id the guild does not hold is left out");
+    eq(msg.mentions.roles.get("930000000000000010") === guild.roles.get(
+      "930000000000000010"), true, "and a role it does hold is the cache's own");
+    eq(msg.mentions.has("930000000000000099"), false,
+      "so asking whether that dropped id was mentioned answers false");
+
+    // A channel mentioned in this guild resolves; one from another guild is not
+    // this guild's channel, so it answers in `crosspostedChannels` instead.
+    eq(msg.mentions.channels.get("910000000000000002") === guild.channels.get(
+      "910000000000000002"), true, "a mentioned channel is the guild's own object");
+    eq(msg.mentions.channels.has("910000000000000077"), false,
+      "and a channel from another guild is not in this guild's list");
+    eq(msg.mentions.crosspostedChannels.get("910000000000000077").guildId,
+      "900000000000000777", "it answers in the crossposted list with its guild");
+
+    // The members are the guild cache's objects, which is the identity a bot
+    // relies on when it acts on a mentioned member.
+    eq(msg.mentions.members.size, 2, "two of the three mentioned users are members");
+    eq(msg.mentions.members.get("920000000000000011") === guild.members.get(
+      "920000000000000011"), true,
+      "and a mentioned member is the object the guild cache holds");
+    eq(msg.mentions.members.has("920000000000000013"), false,
+      "a mentioned user who is not a member is left out, not stubbed");
+
+    // `has` is the reference's own question, with its three options.
+    eq(msg.mentions.has("@everyone"), true, "has('@everyone') reads the flag");
+    eq(msg.mentions.has("@everyone", { ignoreEveryone: true }), false,
+      "unless the caller ignores the broadcast");
+    eq(msg.mentions.has("920000000000000011"), true, "has(id) reads the users");
+    eq(msg.mentions.has("920000000000000011", { ignoreDirect: true }), false,
+      "unless direct mentions are ignored");
+    eq(msg.mentions.has("930000000000000010"), true, "and reads the roles");
+    eq(msg.mentions.has("930000000000000010", { ignoreRoles: true }), false,
+      "unless roles are ignored");
+    eq(msg.mentions.has("910000000000000002"), true, "and the channels");
+
+    // A DM has no guild, so it has no members: null rather than an empty
+    // collection, which is the difference between "none" and "none here".
+    const dm: any = new Message(wire.client, messageData("920000000000000301", {
+      guild_id: undefined, channel_id: "910000000000000099",
+      mentions: [userData({ id: "920000000000000011", username: "bo" })],
+    }));
+    eq(dm.mentions.members, null, "a DM's mentions answer null for members");
+    eq(dm.mentions.users.size, 1, "while its users still resolve");
+
+    // Who a reply answers comes from the referenced message's author, and a
+    // reference without the message it points at answers null rather than a
+    // guess: Discord sends no user beside `message_reference`.
+    const reply: any = new Message(wire.client, messageData(
+      "920000000000000302", {
+        guild_id: GUILD,
+        referenced_message: { id: "920000000000000200",
+          author: userData({ id: "920000000000000012", username: "cy" }) },
+      }));
+    eq(reply.mentions.repliedUser.id, "920000000000000012",
+      "a reply answers the author it replies to");
+    eq(reply.mentions.repliedUser === guild.members.get(
+      "920000000000000012").user, true,
+      "as the user object the cache holds, not a copy of it");
+    const bare: any = new Message(wire.client, messageData(
+      "920000000000000303", { guild_id: GUILD,
+        message_reference: { message_id: "920000000000000200" } }));
+    eq(bare.mentions.repliedUser, null,
+      "and a reference with no message beside it answers null");
+
+    // What the structure answers as data and as text.
+    const json: any = msg.mentions.toJSON();
+    eq(json.users.length, 3, "toJSON carries the users");
+    eq(json.roles.length, 1, "the roles it resolved");
+    eq(json.channels.length, 1, "the channels");
+    eq(json.everyone, true, "the broadcast");
+    eq(json.repliedUser, null, "and null for a message that answers nobody");
+    eq(msg.mentions.toString().startsWith("@everyone <@920000000000000011>"),
+      true, "toString writes the broadcast first, then each mention");
+  });
+
   await area("message-bulk-deletable", () => {
     const wire: any = wired();
     const client = wire.client;

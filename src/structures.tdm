@@ -2025,6 +2025,7 @@ export class Message {
   // structure already knew how to read one; nothing ever built it from a
   // message, so `message.poll` did not exist.
   poll: any = null;
+  mentions: MessageMentions;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2060,6 +2061,7 @@ export class Message {
     if (hasKey(data, "poll") && data.poll !== null) {
       this.poll = new Poll(client, data.poll, this.id, this.channelId);
     }
+    this.mentions = new MessageMentions(client, this.guildId, data);
   }
 
   // The same rule as every other `_patch`: only the fields the payload carries.
@@ -2119,6 +2121,14 @@ export class Message {
       const stickers: Sticker[] = [];
       for (const st of data.sticker_items) { stickers.push(new Sticker(st)); }
       this.stickers = stickers;
+    }
+    // A patch that carries any of the mention fields rebuilds them together: they
+    // are one payload slice, and an edit that names a new user must not leave the
+    // roles resolved from the previous body.
+    if (hasKey(data, "mentions") || hasKey(data, "mention_roles") ||
+        hasKey(data, "mention_channels") || hasKey(data, "mention_everyone") ||
+        hasKey(data, "referenced_message")) {
+      this.mentions = new MessageMentions(this.client, this.guildId, data);
     }
   }
 
@@ -2466,6 +2476,141 @@ export class Message {
   inGuild(): boolean { return this.guildId !== ""; }
   toString(): string { return this.content; }
   toJSON(): any { return this.raw; }
+}
+
+// What a message pointed at, as collections of the objects themselves rather
+// than the ids Discord sent: the four lists a bot actually reads, plus who a
+// reply answers. The users arrive whole and resolve through the one place a
+// User is built; the roles and channels arrive as ids and are answered from the
+// caches. An id whose role or channel this client has never seen is **left out**
+// rather than kept as a hole or invented as a stub, which is what the
+// reference's own `filter(Boolean)` does - a fabricated object there would make
+// `mentions.roles.size` count something no role could be read from.
+export class MessageMentions {
+  client: any;
+  guildId: string;
+  everyone: boolean;
+  users: Collection = new Collection();
+  roles: Collection = new Collection();
+  channels: Collection = new Collection();
+  // The mentioned channels that belong to another guild, with the little payload
+  // Discord sends for them: a channel mention resolves to this guild's channel
+  // or to one of these, never to a hole in `channels`.
+  crosspostedChannels: Collection = new Collection();
+  // The author a reply answers. Discord sends no user beside `message_reference`,
+  // so a payload carrying the reference without the message it points at answers
+  // null rather than guessing at an author from elsewhere in the payload.
+  repliedUser: any = null;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.guildId = guildId;
+    this.everyone = optional(data, "mention_everyone", false) === true;
+    if (client !== null && hasKey(data, "mentions")) {
+      for (const u of data.mentions) {
+        const user: any = client._resolveUser(u);
+        if (user !== null) { this.users.set(user.id, user); }
+      }
+    }
+    const guild: any = this.guild;
+    if (hasKey(data, "mention_roles") && guild !== null) {
+      for (const id of data.mention_roles) {
+        const role: any = guild.roles.get(id);
+        if (role !== undefined) { this.roles.set(id, role); }
+      }
+    }
+    // `mention_channels` carries a small payload per channel, but the object a
+    // caller reads is the guild's own channel, so the id is what is used: the
+    // same rule as roles, and a channel mentioned from another guild is not this
+    // guild's and is left out.
+    if (hasKey(data, "mention_channels")) {
+      for (const raw of data.mention_channels) {
+        const channel: any = guild === null
+          ? undefined : guild.channels.get(raw.id);
+        if (channel !== undefined) {
+          this.channels.set(raw.id, channel);
+        } else {
+          // A channel from another guild is not this guild's, and the payload is
+          // the only place its type and name exist.
+          this.crosspostedChannels.set(raw.id, {
+            id: raw.id, guildId: optional(raw, "guild_id", ""),
+            type: optional(raw, "type", 0), name: optional(raw, "name", ""),
+          });
+        }
+      }
+    }
+    if (hasKey(data, "referenced_message") && data.referenced_message !== null) {
+      if (client !== null && hasKey(data.referenced_message, "author")) {
+        this.repliedUser = client._resolveUser(data.referenced_message.author);
+      }
+    }
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // The mentioned members as the guild cache's own objects, so
+  // `mentions.members.get(id) === guild.members.get(id)` rather than a second
+  // copy of the same member. A mentioned user who is not a cached member is left
+  // out; a DM has no guild and answers null, as the reference does.
+  get members(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    const out: Collection = new Collection();
+    for (const id of this.users.keys()) {
+      const member: any = guild.members.get(id);
+      if (member !== undefined) { out.set(id, member); }
+    }
+    return out;
+  }
+
+  // Whether this message mentions something, named the reference's way: an id, a
+  // structure, or one of the two broadcast names. Each of the three lists can be
+  // left out of the question, which is what the options are for.
+  has(data: any, options: any = null): boolean {
+    const ignoreDirect: boolean = optional(options, "ignoreDirect", false) === true;
+    const ignoreRoles: boolean = optional(options, "ignoreRoles", false) === true;
+    const ignoreEveryone: boolean = optional(options, "ignoreEveryone", false) === true;
+    if (data === "@everyone" || data === "@here") { return ignoreEveryone !== true && this.everyone; }
+    if (data === null || data === undefined) { return false; }
+    // A string is the id itself; anything else is a structure carrying one. The
+    // reference's resolver accepts both, and so does this - and the type check
+    // comes first, because a string has no properties to index by a name.
+    let id: string = "";
+    if (kind data === "string") {
+      id = data;
+    } else {
+      id = optional(data, "id", "");
+    }
+    if (id === "") { return false; }
+    if (ignoreDirect !== true && this.users.has(id)) { return true; }
+    if (ignoreRoles !== true && this.roles.has(id)) { return true; }
+    return this.channels.has(id);
+  }
+
+  toJSON(): any {
+    return {
+      users: this.users.values(),
+      roles: this.roles.values(),
+      channels: this.channels.values(),
+      crosspostedChannels: this.crosspostedChannels.values(),
+      everyone: this.everyone,
+      repliedUser: this.repliedUser === null ? null : this.repliedUser.toJSON(),
+    };
+  }
+
+  // The message's mentions as they would be written: the broadcast first, then
+  // each mention in the form that points at it.
+  toString(): string {
+    const out: string[] = [];
+    if (this.everyone) { out.push("@everyone"); }
+    for (const id of this.users.keys()) { out.push("<@" + id + ">"); }
+    for (const id of this.roles.keys()) { out.push("<@&" + id + ">"); }
+    for (const id of this.channels.keys()) { out.push("<#" + id + ">"); }
+    return out.join(" ");
+  }
 }
 
 // ---- Guild ----------------------------------------------------------------
