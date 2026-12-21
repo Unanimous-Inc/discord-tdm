@@ -3887,6 +3887,15 @@ export class Poll {
     if (this.results === null) { return []; }
     return this.results.answer_counts ?? [];
   }
+
+  // Whether the counts beside these answers are the closed set or a running
+  // one. Discord omits `results` until a poll has counts to give, and a poll
+  // whose counts are not visible has not been finalised, so that answers false
+  // rather than throwing the way reading `is_finalized` off nothing would.
+  get resultsFinalized(): boolean {
+    if (this.results === null) { return false; }
+    return this.results.is_finalized ?? false;
+  }
 }
 
 export class GuildScheduledEvent {
