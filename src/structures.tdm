@@ -3174,6 +3174,7 @@ export class Guild {
   stickers: GuildStickerManager;
   presences: PresenceManager;
   bans: GuildBanManager;
+  invites: GuildInviteManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3249,6 +3250,7 @@ export class Guild {
     }
     this.presences = new PresenceManager(client, this.id);
     this.bans = new GuildBanManager(client, this.id);
+    this.invites = new GuildInviteManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -5988,6 +5990,91 @@ export class GuildBanManager {
       out.set(ban.user.id, ban);
     }
     return out;
+  }
+}
+
+// A guild's invites, keyed by code. Creating one is a POST on the channel the
+// invite is for - the guild is implied by that channel - so the manager takes a
+// channel rather than a guild id here.
+export class GuildInviteManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // The caller's own names, renamed to the fields Discord reads, and nothing
+  // else: an option that was not passed is not sent as a zero.
+  // The channel's id, which is what a bot holds and what the route needs. The
+  // reference also takes a channel object here; this takes the id it would have
+  // read off one, so the argument is a string and cannot be mistaken for a cache.
+  create(channelId: string, options: any = null, reason: string = ""): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    if (channelId === "") { return null; }
+    const body: any = {};
+    if (options !== null) {
+      if (options.maxAge !== undefined) { body.max_age = options.maxAge; }
+      if (options.maxUses !== undefined) { body.max_uses = options.maxUses; }
+      if (options.temporary !== undefined) { body.temporary = options.temporary; }
+      if (options.unique !== undefined) { body.unique = options.unique; }
+      if (options.targetType !== undefined) { body.target_type = options.targetType; }
+      if (options.targetUser !== undefined) { body.target_user = options.targetUser; }
+      if (options.targetApplication !== undefined) {
+        body.target_application = options.targetApplication;
+      }
+    }
+    const data: any = this.client.rest.post(Routes.channelInvites(channelId),
+      { body: body, reason: reason });
+    const invite: any = new Invite(this.client, data);
+    if (invite.code !== undefined && invite.code !== "") {
+      this.cache.set(invite.code, invite);
+    }
+    return invite;
+  }
+
+  // One invite by code, or the guild's whole invite list when no code is named.
+  // The `with_counts` option is Discord's own query field, passed through as the
+  // caller wrote it.
+  fetch(code: any = null, options: any = null): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const known: string = code === null || code === undefined ? "" : String(code);
+    if (known !== "") {
+      const query: string = options !== null && options.withCounts === true
+        ? "with_counts=true" : "";
+      const data: any = this.client.rest.get(Routes.invite(known),
+        query === "" ? null : { query: query });
+      const invite: any = new Invite(this.client, data);
+      this.cache.set(invite.code, invite);
+      return invite;
+    }
+    const data: any = this.client.rest.get(Routes.guildInvites(this.guildId));
+    const out: Collection = new Collection();
+    for (const entry of data) {
+      const invite: any = new Invite(this.client, entry);
+      this.cache.set(invite.code, invite);
+      out.set(invite.code, invite);
+    }
+    return out;
+  }
+
+  // Deleting is the invite's own route, and the cache must not keep a code that
+  // is no longer usable.
+  delete(code: any, reason: string = ""): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const known: string = code === null || code === undefined ? "" : String(code);
+    if (known === "") { return null; }
+    const data: any = this.client.rest.delete(Routes.invite(known),
+      { reason: reason });
+    this.cache.delete(known);
+    return data;
   }
 }
 
