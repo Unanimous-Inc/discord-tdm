@@ -1,0 +1,682 @@
+// Channels and threads, presence, paging and direct messages, driven through
+// the fake transport so every assertion is about what would have left the
+// process.
+//
+// One of the files 110-structures was split into, so a lane adding an area
+// edits one file instead of every open branch. Each area builds its own
+// transport and shares nothing but the fixtures below.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/112-channels.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  Webhook,
+  GuildScheduledEvent,
+  Attachment,
+  Invite,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("channel", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+    eq(channel.isTextBased(), true, "a type 0 channel is text");
+    eq(channel.toString(), "<#910000000000000001>", "a text channel stringifies as a mention");
+
+    answered(fake, messageData("920000000000000003"));
+    const sent: any = channel.send({ content: "hello", tts: true });
+    eq(fake.last.url, "https://discord.com/api/v10/channels/910000000000000001/messages",
+      "send goes to the channel's messages");
+    eq(fake.body(), { content: "hello", tts: true }, "send carries the payload");
+    eq(sent.id, "920000000000000003", "send returns a Message");
+    eq(channel.messages.get("920000000000000003").content, "hello",
+      "a sent message is cached on the channel");
+
+    answered(fake, [messageData("920000000000000004"), messageData("920000000000000005")]);
+    const page: any = channel.fetchMessages({ limit: 2 });
+    eq(page.size, 2, "fetchMessages returns a collection");
+    check(fake.last.url.endsWith("?limit=2"), "the limit travels in the query");
+    eq(channel.messages.size, 3, "fetched messages join the cache");
+
+    // The paging options Discord takes, and discord.js passes through. Only
+    // `limit` used to travel, so a caller paging backwards got the newest page
+    // again, forever.
+    answered(fake, [messageData("920000000000000006")]);
+    channel.fetchMessages({ limit: 10, before: "920000000000000004" });
+    check(fake.last.url.indexOf("before=920000000000000004") > 0,
+      "before travels in the query: " + fake.last.url);
+    answered(fake, [messageData("920000000000000007")]);
+    channel.fetchMessages({ after: "920000000000000004", around: "920000000000000005" });
+    check(fake.last.url.indexOf("after=920000000000000004") > 0, "after travels");
+    check(fake.last.url.indexOf("around=920000000000000005") > 0, "and around");
+
+    // A channel moved into a category takes the category's permissions unless
+    // the caller opts out, which is discord.js's default; false left it
+    // readable by everyone the category excluded.
+    answered(fake, channelData("910000000000000001", { parent_id: "910000000000000003" }));
+    channel.setParent("910000000000000003");
+    eq(fake.body(), { parent_id: "910000000000000003", lock_permissions: true },
+      "setParent locks permissions by default");
+    answered(fake, channelData("910000000000000001", { parent_id: "910000000000000003" }));
+    channel.setParent("910000000000000003", false);
+    eq(fake.body(), { parent_id: "910000000000000003", lock_permissions: false },
+      "and a caller may still pass false");
+
+    answered(fake, {});
+    channel.bulkDelete(["920000000000000004", "920000000000000005"]);
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/bulk-delete",
+      "bulkDelete goes to the bulk-delete route");
+    eq(fake.body(), { messages: ["920000000000000004", "920000000000000005"] },
+      "bulkDelete sends the ids");
+
+    answered(fake, {});
+    channel.bulkDelete("920000000000000004");
+    eq(fake.last.method, "DELETE", "one message is a plain delete");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000004",
+      "one message goes to the message route");
+
+    // The bulk endpoint takes two to a hundred ids. Both ends are refused
+    // here with a message that says what to do, rather than becoming a 400 the
+    // caller has to guess at, and neither sends a request.
+    fake.reset();
+    eq(channel.bulkDelete([]).length, 0,
+      "deleting nothing is an empty result, the way the reference answers it");
+    eq(fake.count, 0, "and it sends no request");
+    let tooMany: boolean = false;
+    const many: string[] = [];
+    for (let i = 0; i < 101; i++) { many.push("9200000000000000" + String(i)); }
+    try {
+      channel.bulkDelete(many);
+    } catch (e) {
+      tooMany = true;
+    }
+    eq(tooMany, true, "a hundred and one ids are refused, not truncated");
+    eq(fake.count, 0, "and neither attempt reaches Discord");
+
+    // The reference signature has two forms this one did not: a count means
+    // "the newest N", and filterOld actually drops the ids Discord refuses
+    // (anything over two weeks old). Both return the ids they deleted.
+    // `answered()` resets the fake, so the page and the bulk-delete answer are
+    // queued by hand: two requests, in order.
+    fake.reset();
+    fake.answer(200, JSON.stringify(
+      [messageData("920000000000000011"), messageData("920000000000000012")]));
+    fake.answer(200, "{}");
+    const byCount: any = channel.bulkDelete(2);
+    eq(fake.at(0).method, "GET", "a count fetches the newest messages first");
+    check(fake.at(0).url.endsWith("?limit=2"), "asking for that many");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/bulk-delete",
+      "then bulk-deletes them");
+    eq(byCount.length, 2, "bulkDelete returns the ids it deleted");
+    eq(byCount[0], "920000000000000011", "the first one");
+    eq(byCount[1], "920000000000000012", "and the second");
+
+    const fresh: string = SnowflakeUtil.generate(Date.now());
+    fake.reset();
+    channel.bulkDelete(["920000000000000004", fresh], true);
+    eq(fake.count, 1, "filterOld drops the id older than two weeks");
+    eq(fake.last.method, "DELETE", "leaving one message, which is a plain delete");
+    check(fake.last.url.endsWith("/messages/" + fresh), "and it is the fresh one");
+
+    fake.reset();
+    eq(channel.bulkDelete(["920000000000000004"], true).length, 0,
+      "nothing inside two weeks is an empty result");
+    eq(fake.count, 0, "with no request sent");
+
+    answered(fake, {});
+    channel.typing();
+    check(fake.last.url.endsWith("/typing"), "typing goes to the typing route");
+
+    // A create that answers an Invite needs an answer shaped like Discord's:
+    // with `channel` and `created_at`, the structure reads the invite's own
+    // creation time rather than a snowflake it does not have.
+    answered(fake, {
+      code: "abc", channel: { id: "910000000000000001" },
+      created_at: "2026-12-20T00:00:00.000000+00:00", uses: 0,
+    });
+    channel.createInvite({ maxAge: 60 });
+    eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
+  });
+
+  // The four channel classes a bot names by type: a voice channel is a mention
+  // like every other channel, a forum carries its tags, a category collects its
+  // children, and a stage carries the topic it was given.
+  await area("channel-classes", () => {
+    const client: any = wired().client;
+
+    const forum: any = client._addChannel(channelData("910000000000000010", {
+      type: 15, name: "help", default_sort_order: 1, default_forum_layout: 2,
+      available_tags: [
+        { id: "1", name: "open", moderated: false, emoji_id: null, emoji_name: "🔓" },
+        { id: "2", name: "solved", moderated: true },
+      ],
+      default_reaction_emoji: { emoji_id: null, emoji_name: "👍" },
+    }));
+    check(forum instanceof ForumChannel, "a type 15 channel is a forum");
+    eq(forum.availableTags.length, 2, "a forum carries its tags");
+    eq(forum.availableTags[1].name, "solved", "with their names");
+    eq(forum.availableTags[1].moderated, true, "and their flags");
+    eq(forum.defaultSortOrder, 1, "default_sort_order");
+    eq(forum.defaultForumLayout, 2, "default_forum_layout");
+    eq(forum.defaultReactionEmoji.emoji_name, "👍", "default_reaction_emoji");
+    eq(forum.threads.size, 0, "a forum starts with no threads cached");
+    eq(forum.isTextBased(), true, "a forum is text based");
+
+    const category: any = client._addChannel(channelData("910000000000000011", {
+      type: 4, name: "Staff",
+    }));
+    check(category instanceof CategoryChannel, "a type 4 channel is a category");
+    eq(category.children.size, 0, "a category starts with no children");
+    eq(category.isTextBased(), false, "a category is not text based");
+
+    const voice: any = client._addChannel(channelData("910000000000000012", {
+      type: 2, name: "General VC", bitrate: 64000, user_limit: 5, rtc_region: "europe",
+    }));
+    check(voice instanceof VoiceChannel, "a type 2 channel is a voice channel");
+    eq(voice.bitrate, 64000, "bitrate");
+    eq(voice.userLimit, 5, "user_limit");
+    eq(voice.rtcRegion, "europe", "rtc_region");
+    eq(voice.isVoiceBased(), true, "a voice channel is voice based");
+    eq(voice.toString(), "<#910000000000000012>",
+      "a voice channel stringifies as a mention, as discord.js does");
+
+    const stage: any = client._addChannel(channelData("910000000000000013", {
+      type: 13, name: "Town hall", topic: "Ask anything",
+    }));
+    check(stage instanceof StageChannel, "a type 13 channel is a stage");
+    check(stage instanceof VoiceChannel, "and voice based too");
+    eq(stage.topic, "Ask anything", "a stage carries the topic from its payload");
+  });
+
+  // Threads end to end: the metadata Discord sends, the calls that change it,
+  // and the two routes that are easy to confuse (create vs the active list).
+  // Discord sends null for an absent value, and null into a field typed as a
+  // string, number or boolean is a runtime type error that ends the process.
+  // Every payload here is one the API really sends.
+  await area("null-fields", () => {
+    const wire: any = wired();
+    const client = wire.client;
+
+    // A user with no display name, no avatar and no banner: the common case.
+    const bare: any = { id: "1174109840999087001", username: "someone",
+      discriminator: "0", global_name: null, avatar: null, banner: null };
+    const first: any = client._resolveUser(bare);
+    eq(first.globalName, "", "a null display name reads as empty");
+    eq(first.avatar, null, "a null avatar stays null");
+    eq(first.displayName, "someone", "and the name falls back to the username");
+    const again: any = first.fetch === undefined ? null : first;
+    client._resolveUser(bare);
+    eq(first.globalName, "", "re-resolving the same null payload is not a crash");
+
+    // A member with no nickname, no boost and no timeout.
+    const member: any = new GuildMember(client, "900000000000000001", {
+      user: bare, roles: [], joined_at: "2024-01-01T00:00:00Z",
+      nick: null, premium_since: null, communication_disabled_until: null,
+      avatar: null,
+    });
+    eq(member.nickname, "", "a null nickname reads as empty");
+    eq(member.displayName, "someone", "and falls back to the display name");
+    eq(member.premiumSince, null, "no boost is null");
+    eq(member.communicationDisabledUntil, null, "no timeout is null");
+
+    // A channel nothing has been posted in: every one of these is null until
+    // the first message, and a PATCH answers with them.
+    const channel: any = client._addChannel(channelData("910000000000000041", {
+      topic: null, last_message_id: null, parent_id: null,
+    }));
+    eq(channel.topic, "", "a null topic reads as empty");
+    eq(channel.lastMessageId, "", "a null last_message_id reads as empty");
+    eq(channel.parentId, "", "a null parent reads as empty");
+    answered(wire.fake, channelData("910000000000000041", {
+      topic: null, last_message_id: null, parent_id: null,
+    }));
+    channel.setPosition(1);
+    eq(channel.topic, "", "a PATCH answered with nulls leaves the fields empty");
+    eq(channel.lastMessageId, "", "including last_message_id");
+    eq(channel.parentId, "", "including the parent");
+
+    // A role answered with nulls must keep what it had, not take the null.
+    const role: any = new Role(client, "900000000000000001", {
+      id: "930000000000000041", name: "mod", color: 255, hoist: true,
+      position: 3, permissions: "2048", managed: false, mentionable: true,
+    });
+    answered(wire.fake, { id: "930000000000000041", name: null, color: null,
+      hoist: null, position: null, permissions: null, managed: null,
+      mentionable: null });
+    role.setName("mod");
+    eq(role.name, "mod", "a null name in a role answer keeps the old one");
+    eq(role.color, 255, "and a null colour");
+    eq(role.hoist, true, "and a null hoist");
+    eq(role.permissions.bitfield, 2048, "and null permissions");
+
+    // A guild answered with a null name keeps its name.
+    const guild: any = new Guild(client, {
+      id: "900000000000000042", name: "The Guild", roles: [],
+    });
+    answered(wire.fake, { id: "900000000000000042", name: null });
+    guild.setName("The Guild");
+    eq(guild.name, "The Guild", "a null guild name keeps the old one");
+
+    // The real path: two messages from a person with no display name, so the
+    // second one patches the cached user with the same null payload.
+    let seen = 0;
+    client.whenMessage((m: any) => { seen++; });
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000042", { author: bare }));
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000043", { author: bare }));
+    eq(seen, 2, "two messages from the same person are both delivered");
+    eq(client.users.get(bare.id).globalName, "", "and the cached user keeps an empty name");
+
+    // A message with no edit, no reply and a null author global name.
+    const message: any = new Message(client, messageData("920000000000000041", {
+      edited_timestamp: null, message_reference: null, author: bare,
+    }));
+    eq(message.editedTimestamp, 0, "no edit is timestamp 0");
+    eq(message.reference, null, "no reference stays null");
+    eq(message.author.globalName, "", "and the author's display name is empty");
+  });
+
+  await area("threads", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+
+    const thread: any = client._addChannel(channelData("910000000000000031", {
+      type: 11, name: "bug report", parent_id: "910000000000000001",
+      owner_id: "1174109840999087000", message_count: 12, member_count: 3,
+      thread_metadata: { archived: false, locked: false,
+        auto_archive_duration: 1440, create_timestamp: "2024-01-01T00:00:00Z" },
+    }));
+    check(thread instanceof ThreadChannel, "a type 11 channel is a thread");
+    eq(thread.isThread(), true, "and knows it is one");
+    eq(thread.toString(), "<#910000000000000031>", "a thread stringifies as a mention");
+    eq(thread.parentId, "910000000000000001", "the parent");
+    eq(thread.ownerId, "1174109840999087000", "the owner");
+    eq(thread.messageCount, 12, "message_count");
+    eq(thread.memberCount, 3, "member_count");
+    eq(thread.archived, false, "archived");
+    eq(thread.locked, false, "locked");
+    eq(thread.autoArchiveDuration, 1440, "auto_archive_duration");
+    eq(thread.threadMetadata.create_timestamp, "2024-01-01T00:00:00Z",
+      "the metadata is kept raw as well");
+
+    // A thread update carries a metadata object that need not repeat every
+    // field; a missing one used to be an undefined into a typed field, which
+    // the runtime answers by ending the process.
+    const partial: any = client._addChannel(channelData("910000000000000032", {
+      type: 12, name: "old thread", thread_metadata: { archived: true },
+    }));
+    eq(partial.archived, true, "a partial metadata still reads what it has");
+    eq(partial.locked, false, "and defaults the rest");
+    eq(partial.autoArchiveDuration, 0, "including the archive duration");
+
+    answered(fake, channelData("910000000000000033", { type: 11, name: "from create" }));
+    const created: any = client._addChannel(channelData("910000000000000001")).createThread({
+      name: "from create", auto_archive_duration: 60, type: 11,
+    });
+    eq(fake.last.method, "POST", "createThread is a POST");
+    eq(fake.last.url, "https://discord.com/api/v10/channels/910000000000000001/threads",
+      "to the channel's thread route");
+    eq(fake.body(), { name: "from create", auto_archive_duration: 60, type: 11 },
+      "with the options as the body");
+    check(created instanceof ThreadChannel, "and the answer is a ThreadChannel");
+    eq(client.channels.get("910000000000000033") === created, true,
+      "which is cached");
+
+    answered(fake, channelData("910000000000000031", { type: 11, name: "bug report" }));
+    thread.setArchived(true);
+    eq(fake.last.method, "PATCH", "setArchived is a PATCH");
+    eq(fake.body(), { archived: true }, "with the flag");
+    eq(thread.archived, true, "and updates the cached thread");
+
+    answered(fake, channelData("910000000000000031", { type: 11, name: "bug report" }));
+    thread.setLocked(true);
+    eq(fake.body(), { locked: true }, "setLocked sends its flag");
+    eq(thread.locked, true, "and updates the cached thread");
+
+    fake.reset();
+    fake.answer(200, "{}");
+    thread.join();
+    eq(fake.last.method, "PUT", "join is a PUT");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000031/thread-members/@me",
+      "of the current user");
+    fake.reset();
+    thread.leave();
+    eq(fake.last.method, "DELETE", "leave is a DELETE");
+    fake.reset();
+    fake.answer(200, "[]");
+    thread.fetchMembers();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000031/thread-members",
+      "fetchMembers lists the members");
+
+    // The active list is a guild route: Discord serves no per-channel one, so
+    // both the create route and a channel-scoped active route answer a 404.
+    const forum: any = client._addChannel(channelData("910000000000000034", {
+      type: 15, name: "help",
+    }));
+    fake.reset();
+    fake.answer(200, JSON.stringify({ threads: [], members: [] }));
+    forum.fetchActiveThreads();
+    eq(fake.last.method, "GET", "fetchActiveThreads is a GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/threads/active",
+      "of the guild's active route, not a channel-scoped one");
+  });
+
+  await area("presence-stage", () => {
+    const client: any = wired().client;
+    const presence: any = new Presence({
+      user: userData(), guild_id: "900000000000000001", status: "idle",
+      client_status: { desktop: "idle" },
+      activities: [
+        { name: "rocket league", type: 0, details: "Ranked", state: "Solo", url: "" },
+      ],
+    });
+    eq(presence.userId, userData().id, "the user id");
+    eq(presence.guildId, "900000000000000001", "the guild id");
+    eq(presence.status, "idle", "the status");
+    eq(presence.activities.length, 1, "one activity");
+    eq(presence.activities[0].name, "rocket league", "with its name");
+    eq(presence.activities[0].details, "Ranked", "and details");
+    eq(presence.activities[0].state, "Solo", "and state");
+    eq(String(presence.activities[0]), "rocket league", "an activity stringifies as its name");
+    check(presence.activities[0] instanceof Activity, "the activity is a structure");
+    eq(presence.clientStatus.desktop, "idle", "the per-platform status");
+
+    const bare: any = new Presence({ user: userData(), status: "online" });
+    eq(bare.activities, [], "no activities is an empty list, not undefined");
+    eq(bare.guildId, "", "no guild is an empty id");
+
+    const stage: any = new StageInstance(client, {
+      id: "1", guild_id: "9", channel_id: "8", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: true, created_by: "4",
+    });
+    eq(stage.topic, "Ask anything", "the stage instance topic");
+    eq(stage.privacyLevel, 2, "privacy_level");
+    eq(stage.discoverableDisabled, true,
+      "send_start_notification maps to discoverableDisabled");
+    eq(stage.creatorId, "4", "created_by is the creator");
+    eq(stage.channelId, "8", "the channel");
+  });
+
+  // A builder handed to `send` is translated, not sent as an object: the embed
+  // travels under `embeds`, a row under `components`.
+  await area("send-builder", () => {
+    const wire: any = wired();
+    const channel: any = wire.client._addChannel(channelData("910000000000000021"));
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(messageData("920000000000000021")));
+    channel.send(embed().title("Status").about("All good"));
+    eq(wire.fake.last.method, "POST", "send is a POST");
+    eq(wire.fake.body(), { embeds: [{ title: "Status", description: "All good" }] },
+      "an embed travels under embeds");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(messageData("920000000000000022")));
+    channel.send(row(button("b", "B")));
+    eq(wire.fake.body().components.length, 1, "a row travels under components");
+    eq(wire.fake.body().embeds, undefined, "and carries no embeds key");
+  });
+
+  await area("paging", async () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    // Three pages: two, two, then one - fewer than asked, which is the end of
+    // the history and has to stop the walk.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000010"),
+      messageData("920000000000000009")]));
+    fake.answer(200, JSON.stringify([messageData("920000000000000008"),
+      messageData("920000000000000007")]));
+    fake.answer(200, JSON.stringify([messageData("920000000000000006")]));
+    const all: any = await channel.fetchAllMessages({ limit: 10, pageSize: 2 });
+    eq(all.size, 5, "the pager collects every page");
+    eq(fake.count, 3, "one request per page, and it stops at the short page");
+    eq(fake.at(0).url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages?limit=2",
+      "the first page has no cursor");
+    eq(fake.at(1).url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages" +
+      "?limit=2&before=920000000000000009",
+      "the second page starts older than the last message of the first");
+    eq(all.first().id, "920000000000000010", "the newest message is first");
+
+    // A limit smaller than a page is one request for exactly that many.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000011")]));
+    const two: any = await channel.fetchAllMessages({ limit: 1 });
+    eq(two.size, 1, "the limit is the limit");
+    eq(fake.count, 1, "and one request is enough");
+
+    // pageSize is capped at Discord's 100 per request.
+    fake.reset();
+    fake.always(200, "[]");
+    await channel.fetchAllMessages({ limit: 500, pageSize: 500 });
+    check(fake.at(0).url.indexOf("limit=100") > 0,
+      "a page is never asked for more than 100 messages");
+
+    // An empty channel answers an empty collection rather than looping.
+    fake.reset();
+    fake.answer(200, "[]");
+    const none: any = await channel.fetchAllMessages({ limit: 10 });
+    eq(none.size, 0, "an empty channel gives an empty collection");
+    eq(fake.count, 1, "after one request");
+
+    // A limit of zero is refused rather than answering an empty collection.
+    let refused: boolean = false;
+    try {
+      await channel.fetchAllMessages({ limit: 0 });
+    } catch (e) {
+      refused = true;
+    }
+    eq(refused, true, "a limit of zero is refused, not silently empty");
+
+    // before starts the walk older than a given message.
+    fake.reset();
+    fake.answer(200, JSON.stringify([messageData("920000000000000005")]));
+    await channel.fetchAllMessages({ limit: 1, before: "920000000000000006" });
+    check(fake.at(0).url.indexOf("before=920000000000000006") > 0,
+      "a cursor given by the caller is the first cursor used");
+  });
+
+  // discord.js keeps one User per id while the cache holds it, so a message's
+  // author and its member's user are the same object. Identity, not equality:
+  // handler code compares them with `===`, and a second copy would silently
+  // fail every such comparison.
+  await area("user-identity", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    const seen: any[] = [];
+    client.whenMessage((m: any) => { seen.push(m); });
+
+    const member = { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" };
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000001", { member: member }));
+    const first: any = seen[0];
+    eq(first.author === first.member.user, true,
+      "a message's author is its member's user, one object");
+    eq(first.author === client.users.get(userData().id), true,
+      "and the author is the cache entry");
+    eq(first.member.user === client.users.get(userData().id), true,
+      "the member's user is that entry too");
+
+    client._dispatch("MESSAGE_CREATE", messageData("920000000000000002", { member: member }));
+    eq(seen[1].author === first.author, true,
+      "a later message from the same person reuses the object");
+    eq(seen[1].author.equals(first.author), true, "and equality agrees, as it must");
+
+    client._dispatch("GUILD_MEMBER_ADD", {
+      guild_id: "900000000000000001", user: userData(), roles: [],
+      joined_at: "2024-01-01T00:00:00Z",
+    });
+    const added: any = client.guilds.get("900000000000000001");
+    check(added === undefined, "no guild is cached here, so nothing was stored for it");
+    eq(seen.length, 2, "a member event for an uncached guild still emits, not crashes");
+
+    // A payload without a username must not blank the cached one.
+    eq(client._resolveUser({ id: userData().id }) === first.author, true,
+      "a partial payload returns the cached object");
+    eq(first.author.username, "arti", "and leaves its fields alone");
+
+    const renamed: any = client._resolveUser(userData({ username: "renamed" }));
+    eq(renamed === first.author, true, "a full payload returns the same object");
+    eq(first.author.username, "renamed", "and patches it in place");
+
+    // An interaction carries both a user and a member holding the same user.
+    const interaction: any = client._addInteraction({
+      id: "930000000000000001", application_id: "2", token: "t", type: 2,
+      guild_id: "900000000000000001",
+      data: { id: "1", name: "status", type: 1, options: [] },
+      user: userData(), member: { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" },
+    });
+    eq(interaction.user === interaction.member.user, true,
+      "an interaction's user is its member's user");
+    eq(interaction.user === first.author, true,
+      "and it is the object the message author already was");
+  });
+
+  await area("dm", () => {
+    const wire: any = wired();
+    const dm: any = wire.client._addChannel({
+      id: "910000000000000002", type: 1, recipients: [userData()],
+    });
+    check(dm instanceof DMChannel, "a type 1 channel is a DM");
+    eq(dm.isDMBased(), true, "a DM knows it is one");
+    eq(dm.recipient.username, "arti", "the recipient is a User");
+    eq(dm.toString(), "<@1174109840999087000>",
+      "a DM stringifies as the recipient's mention, not a channel mention");
+
+    // A message in a DM has no guild to name in its link, and discord.js
+    // answers the @me form rather than nothing: "" was a link a bot could not
+    // hand to a person.
+    const said = new Message(wire.client,
+      messageData("920000000000000009", { channel_id: "910000000000000002", guild_id: "" }));
+    eq(said.url, "https://discord.com/channels/@me/910000000000000002/920000000000000009",
+      "a DM message links through @me");
+    eq(new Message(wire.client, messageData("920000000000000010")).url,
+      "https://discord.com/channels/900000000000000001/910000000000000001/920000000000000010",
+      "and a guild message still links through its guild");
+  });
+  await area("thread-member-manager", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    const GUILD = "900000000000000111";
+    const THREAD = "950000000000000111";
+    const MEMBER = "100000000000000111";
+    const thread: any = new ThreadChannel(client, {
+      id: THREAD, type: 11, name: "mod-log", guild_id: GUILD, parent_id: "940000000000000111",
+      owner_id: "100000000000000001", message_count: 0, member_count: 0,
+      thread_metadata: { archived: false, locked: false, auto_archive_duration: 1440 },
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], last_message_id: null,
+    });
+
+    eq(thread.members instanceof ThreadMemberManager, true,
+      "a thread carries a members manager");
+
+    wire.fake.answer(204, "");
+    thread.members.add(MEMBER);
+    eq(wire.fake.last.method, "PUT", "adding a member is a PUT");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "on the thread member route, with no body");
+
+    wire.fake.answer(204, "");
+    thread.members.remove(MEMBER);
+    eq(wire.fake.last.method, "DELETE", "removing one is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "on the same route");
+
+    wire.fake.answer(200, JSON.stringify([
+      { id: THREAD, user_id: MEMBER, join_timestamp: "2024-05-01T10:00:00.000Z",
+        flags: 0 },
+      { id: THREAD, user_id: "100000000000000112",
+        join_timestamp: "2024-05-01T10:05:00.000Z", flags: 1 },
+    ]));
+    const all: any = thread.members.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members",
+      "the whole list is the collection route");
+    eq(all.size, 2, "every member, keyed by user id");
+    eq(all.get(MEMBER).joinTimestamp, 1714557600000, "with the join time parsed");
+
+    wire.fake.answer(200, JSON.stringify({ id: THREAD, user_id: MEMBER,
+      join_timestamp: "2024-05-01T10:00:00.000Z", flags: 0 }));
+    const one: any = thread.members.fetch(MEMBER);
+    check(one instanceof ThreadMember, "one member is a ThreadMember");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "asked on the per-user route");
+
+    wire.fake.answer(200, JSON.stringify({ id: THREAD, user_id: "100000000000000001",
+      join_timestamp: "2024-05-01T10:00:00.000Z", flags: 0 }));
+    eq(thread.members.fetchMe().userId, "100000000000000001",
+      "fetchMe answers the bot's own membership");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/@me",
+      "which is the @me route");
+  });
+
+}

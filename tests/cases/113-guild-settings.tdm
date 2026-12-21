@@ -1,0 +1,581 @@
+// The guild's own settings: MFA, invites, templates, permissions, roles,
+// emojis, stickers and the widget, driven through the fake transport so every
+// assertion is about what would have left the process.
+//
+// One of the files 110-structures was split into, so a lane adding an area
+// edits one file instead of every open branch. Each area builds its own
+// transport and shares nothing but the fixtures below.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/113-guild-settings.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  Webhook,
+  GuildScheduledEvent,
+  Attachment,
+  Invite,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("guild-mfa", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000031", name: "MFA", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // A required level goes out as its own POST, with the reason in the header:
+    // discord.js's setMFALevel does not go through edit().
+    answered(fake, {});
+    guild.setMFALevel(1, "tighten moderation");
+    eq(fake.last.method, "POST", "setMFALevel posts");
+    check(fake.last.url.endsWith("/guilds/900000000000000031/mfa"), "to the guild's mfa route");
+    eq(fake.body(), { level: 1 }, "with the level in the body");
+    eq(fake.header(-1, "x-audit-log-reason"), "tighten%20moderation", "and its reason");
+
+    guild.setMFALevel(0);
+    eq(fake.body(), { level: 0 }, "lowering it sends 0");
+  });
+  await area("guild-invites", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000041", name: "Invites", icon: null, owner_id: "1",
+      member_count: 0, roles: [], features: ["NEWS"],
+    });
+
+    // discord.js has no invites switch: it writes INVITES_DISABLED into the
+    // guild's feature list and takes it out again to turn them back on.
+    answered(fake, { id: "900000000000000041", name: "Invites" });
+    guild.disableInvites();
+    eq(fake.body(), { features: ["NEWS", "INVITES_DISABLED"] },
+      "the feature is added to what the guild already had");
+    eq(fake.last.method, "PATCH", "through the guild edit");
+
+    answered(fake, { id: "900000000000000041", name: "Invites" });
+    guild.disableInvites(false);
+    eq(fake.body(), { features: ["NEWS"] }, "and taken out again");
+  });
+  await area("guild-template", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000051", name: "Templated", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's createTemplate posts the name and description and answers
+    // with the template, so a caller can read its code without a second call.
+    answered(fake, {
+      code: "tpl1", name: "Layout", description: "our layout", usage_count: 0,
+      creator_id: "1", created_at: "2024-01-01T00:00:00Z",
+      serialized_source_guild: { name: "Templated" },
+    });
+    const made: any = guild.createTemplate("Layout", "our layout");
+    eq(fake.last.method, "POST", "createTemplate posts");
+    check(fake.last.url.endsWith("/guilds/900000000000000051/templates"),
+      "to the guild's templates route");
+    eq(fake.body(), { name: "Layout", description: "our layout" },
+      "with the name and description");
+    check(made instanceof Template, "the answer is a Template");
+    eq(made.code, "tpl1", "carrying its code");
+  });
+  await area("created-at", () => {
+    const wire: any = wired();
+
+    // discord.js answers a Date for both, built from the snowflake's own
+    // timestamp, so a log line reads a date rather than an epoch number.
+    const user = new User(wire.client, userData());
+    check(user.createdAt instanceof Date, "a user's createdAt is a Date");
+    eq(user.createdAt.getTime(), user.createdTimestamp,
+      "at the snowflake's timestamp");
+
+    const said = new Message(wire.client, messageData("920000000000000021"));
+    check(said.createdAt instanceof Date, "a message's createdAt is a Date");
+    eq(said.createdAt.getTime(), said.createdTimestamp, "at its own timestamp");
+  });
+  await area("message-webhook", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+
+    // A message posted by a webhook knows which one, and discord.js answers the
+    // Webhook itself: the id was on the message and unreadable.
+    const said = new Message(wire.client,
+      messageData("920000000000000031", { webhook_id: "930000000000000001" }));
+    answered(fake, { id: "930000000000000001", name: "Poster", channel_id: "910000000000000001" });
+    const hook: any = said.fetchWebhook();
+    check(fake.last.url.endsWith("/webhooks/930000000000000001"), "the webhook route is read");
+    eq(hook.id, "930000000000000001", "and the answer is the Webhook");
+  });
+  await area("member-dm", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000061", name: "DMs", icon: null, owner_id: "1",
+      member_count: 1, roles: [],
+      members: [{ user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z" }],
+    });
+    const member: any = guild.members.get("1174109840999087000");
+
+    // A member can open the DM the reference opens, from the member rather than
+    // from the user the caller had to dig out first.
+    answered(fake, { id: "910000000000000061", type: 1, recipients: [userData()] });
+    const dm: any = member.createDM();
+    eq(fake.last.method, "POST", "creating a DM posts");
+    eq(fake.body().recipient_id, "1174109840999087000",
+      "with the member as the recipient");
+    eq(dm.id, "910000000000000061", "and the channel comes back");
+  });
+  await area("permissions-resolution", () => {
+    // The shape that makes any of these getters interesting: a bot that is
+    // neither the owner nor an administrator, a target whose highest role sits
+    // below the bot's, a member above it, and a channel whose overwrites differ
+    // from the guild's answer.
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+
+    const roles: any[] = [
+      { id: "900000000000000071", name: "@everyone", color: 0, hoist: false, position: 0,
+        permissions: String(PermissionFlagsBits.ViewChannel), managed: false, mentionable: false },
+      // JavaScript's `|` is a 32-bit operation, and half of these bits live
+      // above it, so the value is written out rather than or-ed: KickMembers,
+      // BanMembers, ModerateMembers, ManageMessages, ReadMessageHistory and
+      // PinMessages.
+      { id: "900000000000000072", name: "mod", color: 0, hoist: false, position: 3,
+        permissions: "2252899325386758", managed: false, mentionable: false },
+      { id: "900000000000000073", name: "admin", color: 0, hoist: false, position: 5,
+        permissions: String(PermissionFlagsBits.Administrator), managed: false,
+        mentionable: false },
+      { id: "900000000000000074", name: "low", color: 0, hoist: false, position: 1,
+        permissions: "0", managed: false, mentionable: false },
+    ];
+    const guild = new Guild(client, {
+      id: "900000000000000071", name: "Perms", icon: null, owner_id: "100000000000000009",
+      member_count: 3, roles: roles,
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000072"], joined_at: "2024-01-01T00:00:00Z" },
+        { user: { id: "100000000000000007", username: "target", discriminator: "0" },
+          roles: ["900000000000000074"], joined_at: "2024-01-01T00:00:00Z" },
+        { user: { id: "100000000000000008", username: "admin", discriminator: "0" },
+          roles: ["900000000000000073"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+
+    const me: any = guild.me;
+    eq(me.user.id, "100000000000000001", "the client's own member is me");
+    eq(me.permissions.has(PermissionFlagsBits.KickMembers), true,
+      "the mod role's bits reach the member");
+    eq(me.permissions.has(PermissionFlagsBits.Administrator), false,
+      "and it is not an administrator");
+
+    const target: any = guild.members.get("100000000000000007");
+    eq(target.permissions.has(PermissionFlagsBits.ManageMessages), false,
+      "the target holds no such bit");
+    eq(target.manageable, true, "a member below the bot is manageable");
+    eq(target.kickable, true, "kickable with KickMembers");
+    eq(target.bannable, true, "bannable with BanMembers");
+    eq(target.moderatable, true, "moderatable with ModerateMembers");
+
+    const admin: any = guild.members.get("100000000000000008");
+    eq(admin.manageable, false, "a member above the bot is not manageable");
+
+    // The channel denies @everyone the view and allows the target nothing, so
+    // the guild answer and the channel answer differ - which is the point of
+    // resolving the overwrites rather than reading the role bits.
+    const channel = new TextChannel(client, {
+      id: "910000000000000071", type: 0, name: "mod-log", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: "0",
+          deny: String(PermissionFlagsBits.ViewChannel) },
+        { id: "100000000000000007", type: 1,
+          allow: String(PermissionFlagsBits.ViewChannel), deny: "0" },
+      ],
+      parent_id: null, last_message_id: null,
+    });
+    client.channels.set(channel.id, channel);
+    guild.channels.set(channel.id, channel);
+
+    eq(channel.permissionsFor(me).has(PermissionFlagsBits.ManageMessages), true,
+      "the bot keeps ManageMessages through the overwrites");
+    eq(channel.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "but @everyone's deny takes the view away");
+    eq(channel.permissionsFor(target).has(PermissionFlagsBits.ViewChannel), true,
+      "and the target's own overwrite puts it back");
+
+    // The message getters read the same resolution: the bot may delete what
+    // someone else wrote because it holds ManageMessages here, may edit only
+    // its own, and this is not an announcement channel to crosspost from.
+    const theirs = new Message(client,
+      messageData("920000000000000071", { guild_id: guild.id, channel_id: channel.id }));
+    eq(theirs.deletable, true, "someone else's message is deletable with ManageMessages");
+    eq(theirs.editable, false, "but not editable");
+    eq(theirs.pinnable, true, "and pinnable with PinMessages and history");
+    eq(theirs.crosspostable, false, "a text channel has nothing to crosspost");
+
+    // The bot's own message in a channel it cannot see is not editable either:
+    // the reference refuses above the author check, and so does this.
+    const ours = new Message(client, messageData("920000000000000072",
+      { guild_id: guild.id, channel_id: channel.id,
+        author: { id: "100000000000000001", username: "bot", discriminator: "0" } }));
+    eq(ours.editable, false, "its own message in a channel it cannot read is not editable");
+
+    // In a DM there is no channel to be denied by, so its own message is.
+    const dmSaid = new Message(client, messageData("920000000000000073",
+      { guild_id: "", channel_id: "910000000000000099",
+        author: { id: "100000000000000001", username: "bot", discriminator: "0" } }));
+    eq(dmSaid.editable, true, "its own message in a DM is editable");
+  });
+  await area("thread-permissions", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+    const guild = new Guild(client, {
+      id: "900000000000000201", name: "Threads", icon: null, owner_id: "100000000000000009",
+      member_count: 1, roles: [
+        { id: "900000000000000201", name: "@everyone", color: 0, hoist: false, position: 0,
+          permissions: String(PermissionFlagsBits.ViewChannel), managed: false,
+          mentionable: false },
+        { id: "900000000000000202", name: "mod", color: 0, hoist: false, position: 3,
+          permissions: "0", managed: false, mentionable: false },
+      ],
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000202"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+    const me: any = guild.me;
+
+    // The channel under a category denies @everyone the view; the thread hanging
+    // off it carries no overwrites at all. discord.js asks the parent, so both
+    // answer the same thing, and the thread's answer is not the guild's role bits.
+    const parent = new TextChannel(client, {
+      id: "910000000000000201", type: 0, name: "staff", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: "0",
+          deny: String(PermissionFlagsBits.ViewChannel) },
+      ],
+      parent_id: null, last_message_id: null,
+    });
+    client.channels.set(parent.id, parent);
+    guild.channels.set(parent.id, parent);
+
+    const thread = new ThreadChannel(client, {
+      id: "920000000000000201", type: 11, name: "topic", guild_id: guild.id,
+      parent_id: parent.id, position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    client.channels.set(thread.id, thread);
+
+    eq(me.permissions.has(PermissionFlagsBits.ViewChannel), true,
+      "the guild's answer grants the view");
+    eq(parent.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "the channel's overwrite takes it away");
+    eq(thread.permissionsFor(me).has(PermissionFlagsBits.ViewChannel), false,
+      "and the thread answers what the channel answers");
+
+    // A thread whose parent is not cached has nobody to ask, so it grants nothing
+    // rather than the guild's bits.
+    const orphan = new ThreadChannel(client, {
+      id: "920000000000000202", type: 11, name: "orphan", guild_id: guild.id,
+      parent_id: "910000000000000299", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    eq(orphan.permissionsFor(me).bitfield, 0,
+      "a thread with no cached parent grants nothing");
+  });
+  await area("guild-joined", () => {
+    const wire: any = wired();
+    const guild = new Guild(wire.client, {
+      id: "900000000000000081", name: "Joined", icon: null, owner_id: "1",
+      member_count: 0, roles: [], joined_at: "2024-01-01T12:00:00.000000+00:00",
+    });
+
+    // discord.js answers joinedAt as a Date built from joinedTimestamp, which is
+    // what a bot reads to know how long it has been in a guild.
+    eq(guild.joinedAt.getTime(), guild.joinedTimestamp,
+      "joinedAt is joinedTimestamp as a Date");
+    eq(guild.joinedAt.toISOString(), "2024-01-01T12:00:00.000Z",
+      "and it is the joined_at instant");
+  });
+  await area("guild-equals", () => {
+    const wire: any = wired();
+    const payload: any = {
+      id: "900000000000000091", name: "Same", icon: "abc123", owner_id: "1",
+      member_count: 3, roles: [], features: ["NEWS", "ANIMATED_ICON"],
+      verification_level: 2, splash: null, discovery_splash: null, available: true,
+    };
+    const same: any = {
+      id: "900000000000000091", name: "Same", icon: "abc123", owner_id: "1",
+      member_count: 3, roles: [], features: ["NEWS", "ANIMATED_ICON"],
+      verification_level: 2, splash: null, discovery_splash: null, available: true,
+    };
+    const a = new Guild(wire.client, payload);
+
+    // discord.js compares the fields, and the feature list by value: two payloads
+    // for the same guild are parsed into different arrays that mean the same.
+    eq(a.equals(new Guild(wire.client, same)), true,
+      "two payloads for one guild are equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000092", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["NEWS", "ANIMATED_ICON"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false, "another id is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Other",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["NEWS", "ANIMATED_ICON"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false, "another name is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [], features: ["NEWS"],
+      verification_level: 2, splash: null, discovery_splash: null,
+      available: true })), false, "a shorter feature list is not equal");
+    eq(a.equals(new Guild(wire.client, { id: "900000000000000091", name: "Same",
+      icon: "abc123", owner_id: "1", member_count: 3, roles: [],
+      features: ["ANIMATED_ICON", "NEWS"], verification_level: 2, splash: null,
+      discovery_splash: null, available: true })), false,
+      "the same features in another order are not equal");
+    eq(a.equals(null), false, "null is not a guild");
+  });
+  await area("role-editable", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+    const guild = new Guild(client, {
+      id: "900000000000000101", name: "Roles", icon: null, owner_id: "100000000000000009",
+      member_count: 1, roles: [
+        { id: "900000000000000101", name: "@everyone", color: 0, hoist: false, position: 0,
+          permissions: String(PermissionFlagsBits.ViewChannel), managed: false,
+          mentionable: false },
+        { id: "900000000000000102", name: "mod", color: 0, hoist: false, position: 3,
+          permissions: String(PermissionFlagsBits.ManageRoles), managed: false,
+          mentionable: false },
+        { id: "900000000000000103", name: "low", color: 0, hoist: false, position: 1,
+          permissions: "0", managed: false, mentionable: false },
+        { id: "900000000000000104", name: "high", color: 0, hoist: false, position: 5,
+          permissions: "0", managed: false, mentionable: false },
+        { id: "900000000000000105", name: "integration", color: 0, hoist: false, position: 2,
+          permissions: "0", managed: true, mentionable: false },
+      ],
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000102"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+
+    // discord.js's three conditions: not managed, ManageRoles held, and the bot's
+    // own highest role above the one it wants to change.
+    eq(guild.roles.get("900000000000000103").editable, true,
+      "a role below the bot's highest is editable");
+    eq(guild.roles.get("900000000000000104").editable, false,
+      "a role above the bot's highest is not");
+    eq(guild.roles.get("900000000000000105").editable, false,
+      "a role Discord manages is not editable");
+
+    // A role whose guild is not cached has nobody to ask, so it is not editable.
+    const orphan = new Role(client, "900000000000000199", {
+      id: "900000000000000106", name: "orphan", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    });
+    eq(orphan.editable, false, "a role with no guild to ask is not editable");
+  });
+  await area("guild-incident-actions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000111", name: "Incidents", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js PUTs the two switches to the guild's incident-actions route and
+    // sends their instants as ISO strings; the same route reads them back.
+    answered(fake, { invites_disabled_until: "2024-03-01T00:00:00.000Z",
+      dms_disabled_until: "2024-03-02T00:00:00.000Z" });
+    const stored: any = guild.setIncidentActions({
+      invitesDisabledUntil: 1709251200000,
+      dmsDisabledUntil: "2024-03-02T00:00:00Z",
+    });
+    eq(fake.last.method, "PUT", "setIncidentActions puts");
+    check(fake.last.url.endsWith("/guilds/900000000000000111/incident-actions"),
+      "to the guild's incident-actions route");
+    eq(fake.body(), { invites_disabled_until: "2024-03-01T00:00:00.000Z",
+      dms_disabled_until: "2024-03-02T00:00:00.000Z" },
+      "with both instants as ISO strings");
+    eq(stored.dms_disabled_until, "2024-03-02T00:00:00.000Z",
+      "and the answer is what the API stored");
+
+    // Clearing one is a null, not an omission, and a switch left out of the call
+    // is not in the body at all.
+    answered(fake, { invites_disabled_until: null, dms_disabled_until: null });
+    guild.setIncidentActions({ invitesDisabledUntil: null });
+    eq(fake.body(), { invites_disabled_until: null }, "null clears the switch");
+  });
+  await area("role-colors", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const role = new Role(wire.client, "900000000000000121", {
+      id: "900000000000000122", name: "gradient", color: 0, hoist: false,
+      position: 1, permissions: "0", managed: false, mentionable: false,
+    });
+
+    // discord.js's setColors edits with a `colors` object whose stops are the
+    // API's snake_case names, because a role can carry a gradient rather than one
+    // colour.
+    answered(fake, { id: "900000000000000122", name: "gradient", color: 16711680,
+      hoist: false, position: 1, permissions: "0", managed: false,
+      mentionable: false });
+    role.setColors({ primaryColor: "#ff0000", secondaryColor: "#00ff00" });
+    eq(fake.last.method, "PATCH", "setColors patches the role");
+    check(fake.last.url.endsWith("/guilds/900000000000000121/roles/900000000000000122"),
+      "on the role's route");
+    eq(fake.body(), { colors: { primary_color: 16711680, secondary_color: 65280 } },
+      "with the stops as numbers in the API's names");
+
+    // A null stop is how the reference clears a gradient, and it goes out as
+    // null rather than being dropped.
+    answered(fake, { id: "900000000000000122", name: "gradient", color: 16711680,
+      hoist: false, position: 1, permissions: "0", managed: false,
+      mentionable: false });
+    role.setColors({ primaryColor: "#ff0000", secondaryColor: null });
+    eq(fake.body(), { colors: { primary_color: 16711680, secondary_color: null } },
+      "a null stop clears the gradient");
+  });
+  await area("guild-emojis", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000131", name: "Emojis", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's fetchEmojis answers a collection keyed by id, and each entry is
+    // the Emoji structure the rest of the tree already builds.
+    answered(fake, [
+      { id: "900000000000000141", name: "party", animated: false, roles: [] },
+      { id: "900000000000000142", name: "wave", animated: true, roles: [] },
+    ]);
+    const emojis: any = guild.fetchEmojis();
+    eq(fake.last.method, "GET", "fetchEmojis is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000131/emojis"),
+      "on the guild's emojis route");
+    eq(emojis.size, 2, "both emojis come back");
+    eq(emojis.get("900000000000000141").name, "party", "keyed by id");
+    check(emojis.get("900000000000000142").url.endsWith(".gif"),
+      "and an animated one renders as a gif");
+  });
+  await area("guild-stickers", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000151", name: "Stickers", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js's fetchStickers answers a collection keyed by id; a guild's own
+    // sticker says type 2 and carries the guild id it belongs to.
+    answered(fake, [
+      { id: "900000000000000161", name: "hype", description: "hype", tags: "hype",
+        type: 2, format_type: 1, available: true, guild_id: "900000000000000151" },
+    ]);
+    const stickers: any = guild.fetchStickers();
+    eq(fake.last.method, "GET", "fetchStickers is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000151/stickers"),
+      "on the guild's stickers route");
+    eq(stickers.size, 1, "the sticker comes back");
+    eq(stickers.get("900000000000000161").guildId, "900000000000000151",
+      "keyed by id and carrying its guild");
+  });
+  await area("guild-widget", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000171", name: "Widget", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    // discord.js patches the guild's widget settings with `enabled` and the
+    // channel as `channel_id`, and answers the guild.
+    answered(fake, { id: "900000000000000171", name: "Widget" });
+    const after: any = guild.setWidgetSettings({ enabled: true,
+      channelId: "900000000000000172" }, "public stats");
+    eq(fake.last.method, "PATCH", "setWidgetSettings patches");
+    check(fake.last.url.endsWith("/guilds/900000000000000171/widget"),
+      "on the guild's widget route");
+    eq(fake.body(), { enabled: true, channel_id: "900000000000000172" },
+      "with the switch and the channel");
+    eq(fake.header(-1, "x-audit-log-reason"), "public%20stats", "and its reason");
+    eq(after.id, "900000000000000171", "the answer is the guild");
+
+    // A null channel is how the reference turns the widget's channel off, and it
+    // goes out as null rather than being dropped.
+    answered(fake, { id: "900000000000000171", name: "Widget" });
+    guild.setWidgetSettings({ enabled: false, channelId: null });
+    eq(fake.body(), { enabled: false, channel_id: null }, "null clears the channel");
+  });
+}
