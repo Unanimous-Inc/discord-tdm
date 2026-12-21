@@ -2099,6 +2099,8 @@ export class GuildEmojiManager {
 }
 
 export class Sticker {
+  client: any;
+  raw: any;
   id: string;
   name: string;
   description: string;
@@ -2107,27 +2109,199 @@ export class Sticker {
   format: number;
   available: boolean;
   guildId: string;
-  constructor(data: any) {
+  packId: string;
+  // Who uploaded it. A guild's sticker payload carries the user; a message's
+  // sticker does not, and a sticker whose client is unknown has no cache to ask.
+  user: any = null;
+
+  // The client and the guild are optional because a sticker inside a message
+  // payload is built from the payload alone. Everything they enable - the routes,
+  // the guild out of the cache, the user - answers null without them rather than
+  // pretending the sticker belongs to no guild.
+  constructor(data: any, client: any = null, guildId: string = "") {
+    this.client = client;
+    this.raw = data;
     this.id = data.id;
     this.name = data.name;
     this.description = data.description === undefined ? "" : data.description;
     this.tags = data.tags === undefined ? "" : data.tags;
     this.guildId = data.guild_id === undefined || data.guild_id === null
-      ? "" : data.guild_id;
+      ? guildId : data.guild_id;
     // A sticker inside a message carries no `type`: it is a standard sticker
     // unless it names a guild, and a guild's own sticker says type 2.
     this.type = data.type === undefined
       ? (this.guildId === "" ? 1 : 2) : data.type;
-    this.format = data.format_type;
+    // A payload that names no format is read as 0 rather than stopping the
+    // process on a missing number: the field is a number, and a sticker built
+    // from an id alone - which is what an edit through the manager holds until
+    // the answer comes back - carries none.
+    this.format = optional(data, "format_type", 0);
     this.available = data.available === undefined ? true : data.available;
+    this.packId = optional(data, "pack_id", "");
+    if (client !== null && present(data, "user")) {
+      this.user = client._resolveUser(data.user);
+    }
   }
   get url(): string { return CDN + "/stickers/" + this.id + ".png"; }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
+  // Editing a guild's sticker is one PATCH; a standard sticker belongs to Discord
+  // and has no route to change it, so the ledger-less answer is null and no
+  // request is made.
+  edit(options: any, reason: string = ""): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.description !== undefined) { body.description = options.description; }
+    if (options.tags !== undefined) { body.tags = options.tags; }
+    const data: any = this.client.rest.patch(
+      Routes.guildSticker(this.guildId, this.id),
+      { body: body, reason: reason });
+    this._patch(data);
+    return this;
+  }
+
+  delete(reason: string = ""): void {
+    if (this.client === null || this.guildId === "") { return; }
+    this.client.rest.delete(Routes.guildSticker(this.guildId, this.id),
+      { reason: reason });
+    const guild: any = this.guild;
+    if (guild !== null) { guild.stickers.cache.delete(this.id); }
+  }
+
+  // A sticker by id from its own route, which is the client-wide one for a
+  // sticker that may belong to no guild this bot is in.
+  fetch(): any {
+    if (this.client === null) { return null; }
+    const data: any = this.client.rest.get(Routes.sticker(this.id));
+    return new Sticker(data, this.client, optional(data, "guild_id", ""));
+  }
+
+  // Who uploaded it, from the guild's own sticker route: the payloads that carry
+  // a guild's sticker list leave the user out, so this is a second request.
+  fetchUser(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const data: any = this.client.rest.get(
+      Routes.guildSticker(this.guildId, this.id));
+    if (data === null || !present(data, "user")) { return null; }
+    this.user = this.client._resolveUser(data.user);
+    return this.user;
+  }
+
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    return other.id === this.id && other.name === this.name &&
+      other.description === this.description && other.tags === this.tags;
+  }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "description")) { this.description = data.description; }
+    if (present(data, "tags")) { this.tags = data.tags; }
+  }
+
   toString(): string { return this.name; }
 }
 
 // A pack is what a bot lists when it offers the stickers Discord ships with:
 // the standard packs are not a guild's, so they carry no `guild_id` and the
 // only way to reach them is by id through the client.
+// A guild's stickers: the cache the gateway fills and the four routes that change
+// it. The reference answers a `GuildStickerManager` here, which is why a bot
+// creates a sticker from the guild rather than from a sticker it already holds.
+export class GuildStickerManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // Creating a sticker is a POST whose file is a data URI, the same rule an emoji
+  // follows, and the caller's names are renamed here rather than in the caller.
+  create(options: any): Sticker {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.description !== undefined) { body.description = options.description; }
+    if (options.tags !== undefined) { body.tags = options.tags; }
+    if (options.file !== undefined) { body.file = options.file; }
+    const data: any = this.client.rest.post(
+      Routes.guildStickers(this.guildId),
+      { body: body, reason: options.reason ?? "" });
+    const sticker = new Sticker(data, this.client, this.guildId);
+    this.cache.set(sticker.id, sticker);
+    return sticker;
+  }
+
+  // One sticker by id from the cache, or from its route when the caller forces it
+  // or the cache has never held it; every sticker of the guild for no id.
+  fetch(stickerId: string = "", options: any = null): any {
+    if (stickerId !== "") {
+      const held: any = this.cache.get(stickerId);
+      if (held !== undefined && optional(options, "force", false) !== true) {
+        return held;
+      }
+      const data: any = this.client.rest.get(
+        Routes.guildSticker(this.guildId, stickerId));
+      const sticker = new Sticker(data, this.client, this.guildId);
+      this.cache.set(sticker.id, sticker);
+      return sticker;
+    }
+    const data: any = this.client.rest.get(Routes.guildStickers(this.guildId));
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      const sticker = new Sticker(raw, this.client, this.guildId);
+      out.set(sticker.id, sticker);
+      this.cache.set(sticker.id, sticker);
+    }
+    return out;
+  }
+
+  edit(stickerId: string, options: any): any {
+    const held: any = this.cache.get(stickerId);
+    if (held !== undefined) { return held.edit(options, options.reason ?? ""); }
+    const sticker = new Sticker({ id: stickerId }, this.client, this.guildId);
+    this.cache.set(stickerId, sticker);
+    return sticker.edit(options, options.reason ?? "");
+  }
+
+  // Deleting answers nothing and leaves the cache, the same rule the object's own
+  // `delete` follows.
+  delete(stickerId: string, reason: string = ""): void {
+    this.client.rest.delete(Routes.guildSticker(this.guildId, stickerId),
+      { reason: reason });
+    this.cache.delete(stickerId);
+  }
+
+  // Who uploaded a sticker, asked of that sticker's own route.
+  fetchUser(stickerId: string): any {
+    const held: any = this.cache.get(stickerId);
+    if (held !== undefined) { return held.fetchUser(); }
+    const data: any = this.client.rest.get(
+      Routes.guildSticker(this.guildId, stickerId));
+    if (data === null || !present(data, "user")) { return null; }
+    const sticker = new Sticker(data, this.client, this.guildId);
+    this.cache.set(sticker.id, sticker);
+    return sticker.user;
+  }
+}
+
 export class StickerPack {
   id: string;
   name: string;
@@ -2365,7 +2539,10 @@ export class Message {
       for (const r of data.reactions) { this.reactions.push(new MessageReaction(this, r)); }
     }
     if (hasKey(data, "sticker_items")) {
-      for (const st of data.sticker_items) { this.stickers.push(new Sticker(st)); }
+      for (const st of data.sticker_items) {
+        this.stickers.push(new Sticker(st, this.client,
+          optional(st, "guild_id", "")));
+      }
     }
     if (hasKey(data, "poll") && data.poll !== null) {
       this.poll = new Poll(client, data.poll, this.id, this.channelId);
@@ -2428,7 +2605,9 @@ export class Message {
     }
     if (hasKey(data, "sticker_items")) {
       const stickers: Sticker[] = [];
-      for (const st of data.sticker_items) { stickers.push(new Sticker(st)); }
+      for (const st of data.sticker_items) {
+        stickers.push(new Sticker(st, this.client, optional(st, "guild_id", "")));
+      }
       this.stickers = stickers;
     }
     // A patch that carries any of the mention fields rebuilds them together: they
@@ -2973,6 +3152,7 @@ export class Guild {
   channels: Collection = new Collection();
   soundboardSounds: GuildSoundboardSoundManager;
   emojis: GuildEmojiManager;
+  stickers: GuildStickerManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3026,13 +3206,20 @@ export class Guild {
     // cache *and* the routes, so a bot creates, edits and deletes a sound from
     // the guild it belongs to instead of from a sound it already holds.
     this.soundboardSounds = new GuildSoundboardSoundManager(client, this.id);
-    // The guild's emojis are a manager, as the reference answers them: a cache
-    // the gateway fills plus the four routes that change it.
+    // The guild's emojis and stickers are managers, as the reference answers
+    // them: a cache the gateway fills plus the routes that change it.
     this.emojis = new GuildEmojiManager(client, this.id);
     if (hasKey(data, "emojis")) {
       for (const raw of data.emojis) {
         const emoji = new GuildEmoji(client, this.id, raw);
         this.emojis.cache.set(emoji.id, emoji);
+      }
+    }
+    this.stickers = new GuildStickerManager(client, this.id);
+    if (hasKey(data, "stickers")) {
+      for (const raw of data.stickers) {
+        const sticker = new Sticker(raw, client, this.id);
+        this.stickers.cache.set(sticker.id, sticker);
       }
     }
     if (hasKey(data, "roles")) {
@@ -3431,16 +3618,10 @@ export class Guild {
 
 
 
-  // The guild's stickers, keyed by id, as discord.js answers them. The Sticker
-  // structure already handles a guild sticker's type and format.
+  // The guild's stickers, answered from the manager so a fetched sticker is the
+  // object the cache holds rather than a second copy of it.
   fetchStickers(): Collection {
-    const data: any = this.client.rest.get(Routes.guildStickers(this.id));
-    const out: Collection = new Collection();
-    for (const sticker of data ?? []) {
-      const struct = new Sticker(sticker);
-      out.set(struct.id, struct);
-    }
-    return out;
+    return this.stickers.fetch();
   }
 
 
