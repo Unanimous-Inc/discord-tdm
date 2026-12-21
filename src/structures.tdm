@@ -3309,6 +3309,25 @@ export class Invite {
   delete(reason: string = ""): any {
     return this.client.rest.delete(Routes.invite(this.code), { reason: reason });
   }
+
+  // Discord applies an invite's target users in a background job, and this is
+  // how a bot learns whether that work is finished: the counts it has processed,
+  // and the error that stopped it when one did. The reference answers camelCase
+  // keys over Discord's snake_case ones, with the two timestamps as Dates.
+  fetchTargetUsersJobStatus(): any {
+    const job: any = this.client.rest.get(
+      Routes.inviteTargetUsersJobStatus(this.code));
+    return {
+      status: optional(job, "status", ""),
+      totalUsers: optional(job, "total_users", 0),
+      processedUsers: optional(job, "processed_users", 0),
+      createdAt: job.created_at === undefined || job.created_at === null
+        ? null : new Date(parseTimestamp(job.created_at)),
+      completedAt: job.completed_at === undefined || job.completed_at === null
+        ? null : new Date(parseTimestamp(job.completed_at)),
+      errorMessage: optional(job, "error_message", null),
+    };
+  }
 }
 
 export class Webhook {
