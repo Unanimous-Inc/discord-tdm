@@ -1231,6 +1231,14 @@ export class TextChannel extends Channel {
   async fetchAllMessages(options: any = null): any {
     const limit: number = options === null ? 500 : optional(options, "limit", 500);
     const before: string = options === null ? "" : optional(options, "before", "");
+    // `after` walks the other way: it is the catch-up a bot needs after a
+    // restart, and Discord answers it oldest-first from the cursor, so the
+    // collection comes back in the order the messages were sent rather than
+    // newest first. Both directions page on the last id they were given.
+    const after: string = options === null ? "" : optional(options, "after", "");
+    if (before !== "" && after !== "") {
+      throw "fetchAllMessages: before and after are different walks, not one";
+    }
     let pageSize: number = options === null ? 100 : optional(options, "pageSize", 100);
     if (pageSize > 100) { pageSize = 100; }
     if (pageSize < 1) { pageSize = 1; }
@@ -1238,12 +1246,15 @@ export class TextChannel extends Channel {
       throw "fetchAllMessages: limit must be a positive number of messages";
     }
     const out = new Collection();
-    let cursor: string = before;
+    const forward: boolean = after !== "";
+    let cursor: string = forward ? after : before;
     while (out.size < limit) {
       let want: number = limit - out.size;
       if (want > pageSize) { want = pageSize; }
       let query: string = "limit=" + String(want);
-      if (cursor !== "") { query = query + "&before=" + cursor; }
+      if (cursor !== "") {
+        query = query + (forward ? "&after=" : "&before=") + cursor;
+      }
       const data: any = this.client.rest.get(Routes.channelMessages(this.id),
         { query: query });
       if (data === null || data === undefined || data.length === 0) { break; }

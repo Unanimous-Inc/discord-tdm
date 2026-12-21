@@ -1,0 +1,125 @@
+// Catching up from a cursor: `fetchAllMessages({ after })`.
+//
+// `fetchAllMessages` walks history backwards -- newest first, paging on
+// `before` -- which is right for reading a channel and useless for catching up:
+// a bot that went down for an hour knows the last id it saw and needs what came
+// after it, oldest first, so its own answers arrive in the order the people sent
+// theirs.
+//
+//   const missed = await channel.fetchAllMessages({ after: lastSeenId, limit: 200 });
+//
+// Discord answers `after` oldest-first from the cursor, so this walk returns the
+// collection in the order the messages were sent -- the opposite of the
+// backwards walk, which the case asserts rather than leaves to be discovered.
+//
+// Both directions page on the last id of the page they were given, so a message
+// deleted mid-page costs nothing: the next request asks for what follows the id
+// the tree actually saw, not for an offset.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "builds", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn message(id: string, content: string): string {
+  return JSON.stringify({
+    id: id, channel_id: CHANNEL, guild_id: GUILD, content: content,
+    author: { id: "700000000000000001", username: "tandem", discriminator: "0000" },
+    timestamp: "2026-12-20T00:00:00.000000+00:00", edited_timestamp: null,
+    tts: false, mention_everyone: false, pinned: false, type: 0, flags: 0,
+    embeds: [], attachments: [], components: [],
+  });
+}
+
+fn firstKey(collection: any): string {
+  for (const key of collection.keys()) { return String(key); }
+  return "";
+}
+
+export async fn run(): void {
+  await area("fetchAllMessages: after walks forward from the cursor", async () => {
+    const wire: any = wired();
+    wire.fake.answer(200, "[" + message("1001", "one") + "," + message("1002", "two") + "]");
+    wire.fake.answer(200, "[" + message("1003", "three") + "]");
+
+    const missed: any = await wire.channel.fetchAllMessages({
+      after: "1000", limit: 10, pageSize: 2,
+    });
+
+    eq(wire.fake.count, 2, "two pages were asked for");
+    const firstUrl: string = wire.fake.at(0).url;
+    check(firstUrl.indexOf("after=1000") >= 0, "the first asks for what follows the cursor");
+    check(firstUrl.indexOf("limit=2") >= 0, "with the page size it was given");
+    const secondUrl: string = wire.fake.at(1).url;
+    check(secondUrl.indexOf("after=1002") >= 0,
+      "the second pages on the last id it actually saw");
+    check(secondUrl.indexOf("before=") < 0, "and never mixes the two directions");
+
+    eq(missed.size, 3, "three messages were collected");
+    eq(firstKey(missed), "1001",
+      "oldest first, which is the opposite order to the backwards walk");
+  });
+
+  await area("fetchAllMessages: the forward walk stops at the end", async () => {
+    const wire: any = wired();
+    // A full page cannot be known to be the last one, so the walk asks once
+    // more and the empty answer is what ends it. That is the cost of a cursor
+    // instead of an offset, and it is what the case pins.
+    wire.fake.answer(200, "[" + message("1001", "one") + "," + message("1002", "two") + "]");
+    wire.fake.answer(200, "[]");
+
+    const missed: any = await wire.channel.fetchAllMessages({
+      after: "1000", limit: 50, pageSize: 2,
+    });
+
+    eq(wire.fake.count, 2, "a full page is followed by one more request");
+    eq(missed.size, 2, "and an empty answer ends the walk with what it had");
+    check(wire.fake.at(1).url.indexOf("after=1002") >= 0,
+      "the check for more starts from the last id it saw");
+  });
+
+  await area("fetchAllMessages: both cursors at once is a refusal", async () => {
+    const wire: any = wired();
+
+    let refused: any = null;
+    try {
+      await wire.channel.fetchAllMessages({ before: "2000", after: "1000" });
+    } catch (e) {
+      refused = e;
+    }
+
+    check(String(refused).indexOf("different walks") >= 0,
+      "before and after are named as different walks, not one");
+    eq(wire.fake.count, 0, "and no request was made to find that out");
+  });
+
+  await area("fetchAllMessages: the backwards walk is unchanged", async () => {
+    const wire: any = wired();
+    wire.fake.answer(200, "[" + message("2002", "newer") + "," + message("2001", "older") + "]");
+
+    const recent: any = await wire.channel.fetchAllMessages({ limit: 5, pageSize: 2 });
+
+    check(wire.fake.at(0).url.indexOf("before=") < 0,
+      "the first page of a backwards walk has no cursor");
+    check(wire.fake.at(0).url.indexOf("after=") < 0, "and no forward one either");
+    eq(firstKey(recent), "2002", "newest first, as it always was");
+  });
+}
