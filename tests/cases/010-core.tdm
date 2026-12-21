@@ -288,7 +288,7 @@ export async fn run(): void {
     eq(Formatters.time(1700000000123), "<t:1700000000:f>", "time defaults to f");
     eq(Formatters.time(1700000000123, "R"), "<t:1700000000:R>", "time style");
     eq(Formatters.bold("x"), "**x**", "bold");
-    eq(Formatters.italic("x"), "*x*", "italic");
+    eq(Formatters.italic("x"), "_x_", "italic, in the reference's marker");
     eq(Formatters.underline("x"), "__x__", "underline");
     eq(Formatters.strikethrough("x"), "~~x~~", "strikethrough");
     eq(Formatters.spoiler("x"), "||x||", "spoiler");

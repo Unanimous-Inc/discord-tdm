@@ -30,7 +30,7 @@ export async fn run(): void {
     eq(Formatters.time(1704112496789), "<t:1704112496:f>", "time defaults to f");
     eq(Formatters.time(1704112496789, "R"), "<t:1704112496:R>", "time takes a style");
     eq(Formatters.bold("x"), "**x**", "bold");
-    eq(Formatters.italic("x"), "*x*", "italic");
+    eq(Formatters.italic("x"), "_x_", "italic");
     eq(Formatters.underline("x"), "__x__", "underline");
     eq(Formatters.strikethrough("x"), "~~x~~", "strikethrough");
     eq(Formatters.spoiler("x"), "||x||", "spoiler");
