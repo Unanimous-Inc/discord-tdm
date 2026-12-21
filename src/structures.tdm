@@ -3122,7 +3122,9 @@ export class Guild {
   }
 
 
-  fetchPreview(): any { return this.client.rest.get(Routes.guildPreview(this.id)); }
+  fetchPreview(): GuildPreview {
+    return new GuildPreview(this.client.rest.get(Routes.guildPreview(this.id)));
+  }
   // `widget.json` is the public widget: null when the guild has it switched
   // off, which is a real answer rather than a failure.
   fetchWidget(): any {
@@ -4648,6 +4650,64 @@ export class SoundboardSound {
   // The sound file itself. Discord serves it from a path with no extension,
   // unlike every image url on the cdn.
   get url(): string { return CDN + "/soundboard-sounds/" + this.soundId; }
+
+  toString(): string { return this.name; }
+}
+
+// What a guild looks like before anyone joins it: the public preview a bot
+// shows in a server list. discord.js answers it as a structure of its own, and
+// `Guild#fetchPreview()` answers that structure rather than the raw payload.
+export class GuildPreview {
+  id: string;
+  name: string;
+  // An absent icon or splash is null in the payload, not "", so these are typed
+  // the way Guild's own are.
+  icon: any;
+  splash: any;
+  discoverySplash: any;
+  features: string[];
+  description: string;
+  approximateMemberCount: number;
+  approximatePresenceCount: number;
+  emojis: Collection;
+  stickers: Collection;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = optional(data, "name", "");
+    this.icon = optional(data, "icon", null);
+    this.splash = optional(data, "splash", null);
+    this.discoverySplash = optional(data, "discovery_splash", null);
+    this.features = data.features === undefined ? [] : data.features;
+    this.description = optional(data, "description", "");
+    this.approximateMemberCount = optional(data, "approximate_member_count", 0);
+    this.approximatePresenceCount = optional(data, "approximate_presence_count", 0);
+    this.emojis = new Collection();
+    for (const emoji of data.emojis ?? []) {
+      const struct = new Emoji(emoji);
+      this.emojis.set(struct.id, struct);
+    }
+    this.stickers = new Collection();
+    for (const sticker of data.stickers ?? []) {
+      const struct = new Sticker(sticker);
+      this.stickers.set(struct.id, struct);
+    }
+  }
+
+  iconURL(size: number = 128): string | null {
+    if (this.icon === null || this.icon === undefined) { return null; }
+    return cdnIcon("icons", this.id, this.icon, size);
+  }
+  splashURL(size: number = 128): string | null {
+    if (this.splash === null || this.splash === undefined) { return null; }
+    return cdnIcon("splashes", this.id, this.splash, size);
+  }
+  discoverySplashURL(size: number = 128): string | null {
+    if (this.discoverySplash === null || this.discoverySplash === undefined) {
+      return null;
+    }
+    return cdnIcon("discovery-splashes", this.id, this.discoverySplash, size);
+  }
 
   toString(): string { return this.name; }
 }
