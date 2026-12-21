@@ -3318,6 +3318,40 @@ export class Webhook {
   toString(): string { return this.url; }
 }
 
+// The picture on an activity card — the album art of a song, the logo of a game.
+// discord.js answers them from the activity's assets, and they are the only part
+// of a presence that carries an image at all.
+export class ActivityAssets {
+  largeImage: string = "";
+  largeText: string = "";
+  smallImage: string = "";
+  smallText: string = "";
+  applicationId: string = "";
+
+  constructor(data: any, applicationId: string = "") {
+    this.applicationId = applicationId;
+    if (data === null || data === undefined) { return; }
+    this.largeImage = optional(data, "large_image", "");
+    this.largeText = optional(data, "large_text", "");
+    this.smallImage = optional(data, "small_image", "");
+    this.smallText = optional(data, "small_text", "");
+  }
+
+  // A Spotify activity names its artwork `spotify:{id}`, which is served from
+  // the music service rather than Discord's asset host; everything else is an
+  // application asset under the application's own id.
+  _url(image: string): string | null {
+    if (image === "") { return null; }
+    if (image.startsWith("spotify:")) {
+      return "https://i.scdn.co/image/" + image.slice(8);
+    }
+    return CDN + "/app-assets/" + this.applicationId + "/" + image + ".png";
+  }
+
+  largeImageURL(): string | null { return this._url(this.largeImage); }
+  smallImageURL(): string | null { return this._url(this.smallImage); }
+}
+
 export class Activity {
   name: string;
   type: number;
@@ -3327,6 +3361,8 @@ export class Activity {
   timestamps: any;
   emoji: any;
   buttons: string[];
+  applicationId: string = "";
+  assets: ActivityAssets;
   constructor(data: any) {
     this.name = data.name;
     this.type = data.type;
@@ -3336,6 +3372,8 @@ export class Activity {
     this.timestamps = data.timestamps;
     this.emoji = data.emoji;
     this.buttons = data.buttons === undefined ? [] : data.buttons;
+    this.applicationId = optional(data, "application_id", "");
+    this.assets = new ActivityAssets(optional(data, "assets", null), this.applicationId);
   }
   toString(): string { return this.name; }
 }
@@ -3355,6 +3393,24 @@ export class Presence {
     if (data.activities !== undefined) {
       for (const a of data.activities) { this.activities.push(new Activity(a)); }
     }
+  }
+
+  // The first activity that carries a picture, as discord.js answers it: a
+  // member list shows one image and takes the first activity that has one.
+  get largeImageURL(): string | null {
+    for (const activity of this.activities) {
+      const url: string | null = activity.assets.largeImageURL();
+      if (url !== null) { return url; }
+    }
+    return null;
+  }
+
+  get smallImageURL(): string | null {
+    for (const activity of this.activities) {
+      const url: string | null = activity.assets.smallImageURL();
+      if (url !== null) { return url; }
+    }
+    return null;
   }
 }
 
