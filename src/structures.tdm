@@ -3071,14 +3071,21 @@ export class Guild {
 
   createRole(options: any = null): Role {
     const body: any = { name: "new role" };
+    // The reference's `roles.create({ name, reason })` carries the reason inside
+    // the options object, and it goes on the audit-log header rather than in the
+    // body: a role a moderation bot creates on a raid is exactly the entry a
+    // human goes to the log to check.
+    let reason: string = "";
     if (options !== null) {
       if (options.name !== undefined) { body.name = options.name; }
       if (options.color !== undefined) { body.color = resolveColor(options.color); }
       if (options.permissions !== undefined) { body.permissions = String(PermissionsBitField.resolve(options.permissions)); }
       if (options.hoist !== undefined) { body.hoist = options.hoist; }
       if (options.mentionable !== undefined) { body.mentionable = options.mentionable; }
+      if (options.reason !== undefined) { reason = options.reason; }
     }
-    const data = this.client.rest.post(Routes.guildRoles(this.id), { body: body });
+    const data = this.client.rest.post(Routes.guildRoles(this.id),
+      { body: body, reason: reason });
     const role = new Role(this.client, this.id, data);
     this.roles.set(role.id, role);
     return role;
