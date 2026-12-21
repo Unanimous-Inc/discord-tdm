@@ -105,6 +105,20 @@ export async fn run(): void {
     eq(invite.url, "https://discord.gg/abc123", "an invite's url is its code");
     eq(invite.expiresAt, null, "a permanent invite has no expiry");
 
+    // A bounded invite answers the expiry as a Date, the shape the reference
+    // answers and the same shape `createdAt` already had here: this answered the
+    // raw millisecond number, so `expiresAt < new Date()` compared a number with
+    // a Date and was always true.
+    const bounded = new Invite(wire, {
+      code: "def456", channel: { id: "910000000000000001" }, guild: { id: "4" },
+      created_at: "2024-01-01T00:00:00.000000+00:00", max_age: 86400,
+    });
+    check(bounded.expiresAt is Date, "a bounded invite's expiry is a Date");
+    eq(bounded.expiresAt.getTime(), bounded.expiresTimestamp,
+      "at the instant its timestamp names");
+    eq(bounded.expiresAt.getTime() - bounded.createdAt.getTime(), 86400000,
+      "one max_age after it was created");
+
     // discord.js: Webhook#url is the endpoint a bot posts to without a token
     // in the header. A webhook that renders as its name in a log is a webhook
     // whose url the bot has to rebuild by hand.
