@@ -363,6 +363,51 @@ export async fn run(): void {
     eq(guild.joinedAt.toISOString(), "2024-01-01T12:00:00.000Z",
       "and it is the joined_at instant");
   });
+  // The limits and settlement fields a GUILD_CREATE payload carries beside the
+  // name. Each is a plain wire field, and each answers a zero or a false when
+  // Discord omits it, because a partial payload carries none of them.
+  await area("guild-limits", () => {
+    const wire: any = wired();
+    const full: any = new Guild(wire.client, {
+      id: "900000000000000082", name: "Limits", icon: null, owner_id: "1",
+      member_count: 12, roles: [],
+      max_members: 500, max_presences: 100,
+      max_video_channel_users: 25, max_stage_video_channel_users: 50,
+      default_message_notifications: 1, premium_progress_bar_enabled: true,
+      application_id: "300000000000000001",
+    });
+
+    eq(full.maximumMembers, 500, "the guild's member limit is max_members");
+    eq(full.maximumPresences, 100, "and its presence limit");
+    eq(full.maxVideoChannelUsers, 25, "how many may share a video channel");
+    eq(full.maxStageVideoChannelUsers, 50, "and a stage channel");
+    eq(full.defaultMessageNotifications, 1,
+      "the default notification level, as the number Discord sends");
+    eq(full.premiumProgressBarEnabled, true, "whether the boost bar shows");
+    eq(full.applicationId, "300000000000000001", "and the application that owns it");
+
+    // The same payload with the keys absent: the values are the ones a bot
+    // compares against, not undefined.
+    const partial: any = new Guild(wire.client, {
+      id: "900000000000000083", name: "Partial", icon: null, owner_id: "1",
+      member_count: 1, roles: [],
+    });
+    eq(partial.maximumMembers, 0, "an absent member limit is 0");
+    eq(partial.maximumPresences, 0, "an absent presence limit is 0");
+    eq(partial.maxVideoChannelUsers, 0, "an absent video limit is 0");
+    eq(partial.maxStageVideoChannelUsers, 0, "an absent stage limit is 0");
+    eq(partial.defaultMessageNotifications, 0, "an absent level is 0");
+    eq(partial.premiumProgressBarEnabled, false, "an absent bar flag is false");
+    eq(partial.applicationId, "", "an absent application id is empty");
+
+    // A flag Discord sends as false stays false rather than being read as absent.
+    const off: any = new Guild(wire.client, {
+      id: "900000000000000084", name: "Off", icon: null, owner_id: "1",
+      member_count: 1, roles: [], premium_progress_bar_enabled: false,
+    });
+    eq(off.premiumProgressBarEnabled, false, "a bar flag sent false is false");
+  });
+
   await area("guild-equals", () => {
     const wire: any = wired();
     const payload: any = {
