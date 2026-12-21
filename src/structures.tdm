@@ -1731,6 +1731,46 @@ export class Sticker {
   toString(): string { return this.name; }
 }
 
+// A pack is what a bot lists when it offers the stickers Discord ships with:
+// the standard packs are not a guild's, so they carry no `guild_id` and the
+// only way to reach them is by id through the client.
+export class StickerPack {
+  id: string;
+  name: string;
+  skuId: string;
+  coverStickerId: string;
+  description: string;
+  bannerId: string;
+  stickers: Collection;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = data.name;
+    this.skuId = optional(data, "sku_id", "");
+    this.coverStickerId = optional(data, "cover_sticker_id", "");
+    this.description = optional(data, "description", "");
+    this.bannerId = optional(data, "banner_asset_id", "");
+    this.stickers = new Collection();
+    const list: any[] = data.stickers === undefined ? [] : data.stickers;
+    for (const sticker of list) { this.stickers.set(sticker.id, new Sticker(sticker)); }
+  }
+
+  // The sticker the pack is drawn with, which is the one Discord's own client
+  // shows on the pack's tile.
+  get coverSticker(): Sticker | null {
+    if (this.coverStickerId === "") { return null; }
+    const found: any = this.stickers.get(this.coverStickerId);
+    return found === undefined ? null : found;
+  }
+
+  get bannerURL(): string | null {
+    if (this.bannerId === "") { return null; }
+    return CDN + "/app-assets/710982414301790216/store/" + this.bannerId + ".png";
+  }
+
+  toString(): string { return this.name; }
+}
+
 // ---- clean content ---------------------------------------------------------
 //
 // discord.js's `cleanContent` resolves every bit of markup a reader would not

@@ -137,6 +137,7 @@ export const Routes = {
 
   sticker: (id: string): string => "/stickers/" + id,
   stickerPack: (id: string): string => "/sticker-packs/" + id,
+  stickerPacks: (): string => "/sticker-packs",
 
   // Create is POST /stage-instances with the channel in the body, and the other
   // three verbs address the instance by its channel id - so one builder serves

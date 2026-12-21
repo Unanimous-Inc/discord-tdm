@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember, PrimaryGuild,
+  ThreadMember, PrimaryGuild, StickerPack,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -4010,6 +4010,77 @@ export async fn run(): void {
     eq(badgeless.primaryGuild.tag, "TDM", "the tag survives");
     eq(badgeless.primaryGuild.badge, "", "with no badge hash");
     eq(badgeless.guildTagBadgeURL(), null, "so the url answers null");
+  });
+
+
+  // Discord's standard sticker packs. A bot offering a sticker picker has no
+  // guild to ask, and neither the pack structure nor the list route existed, so
+  // there was no way to draw one at all.
+  await area("sticker-packs", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      sticker_packs: [
+        { id: "710982414301790216", name: "Food", sku_id: "710982414301790217",
+          cover_sticker_id: "749054660769218631", description: "A pack of food",
+          banner_asset_id: "710982414301790220",
+          stickers: [
+            { id: "749054660769218631", name: "wave", description: "", tags: "wave",
+              format_type: 1, available: true },
+            { id: "749054660769218632", name: "pizza", description: "hot",
+              tags: "pizza", format_type: 1, available: true },
+          ] },
+        { id: "710982414301790230", name: "Plain", sku_id: "710982414301790231",
+          description: "no cover or banner",
+          stickers: [
+            { id: "749054660769218641", name: "dot", description: "",
+              tags: "dot", format_type: 2 },
+          ] },
+      ],
+    }));
+
+    const packs: any = wire.client.fetchStickerPacks();
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/sticker-packs",
+      "on the packs route, which carries no guild");
+    eq(packs.size, 2, "both packs, keyed by id");
+    const food: any = packs.get("710982414301790216");
+    check(food instanceof StickerPack, "a pack is a structure");
+    eq(food.name, "Food", "with its name");
+    eq(food.skuId, "710982414301790217", "the sku it is sold under");
+    eq(food.description, "A pack of food", "its description");
+    eq(food.stickers.size, 2, "a pack holds its stickers");
+    check(food.stickers.get("749054660769218632") instanceof Sticker,
+      "each one a sticker");
+    eq(food.stickers.get("749054660769218632").url,
+      "https://cdn.discordapp.com/stickers/749054660769218632.png",
+      "with the sticker's own url");
+    eq(food.coverSticker.name, "wave", "the cover is the sticker it names");
+    eq(food.bannerURL,
+      "https://cdn.discordapp.com/app-assets/710982414301790216/store/710982414301790220.png",
+      "and the banner hangs in the store's asset folder");
+
+    // A pack that names neither a cover nor a banner still parses, and answers
+    // null rather than a path with an empty id in it.
+    const plain: any = packs.get("710982414301790230");
+    eq(plain.coverSticker, null, "a pack with no cover answers null");
+    eq(plain.bannerURL, null, "as it does for a banner");
+
+    // One pack by id, for a caller that already knows which one it wants.
+    wire.fake.answer(200, JSON.stringify({ id: "710982414301790230", name: "Plain",
+      sku_id: "710982414301790231", description: "no cover or banner", stickers: [] }));
+    const one: any = wire.client.fetchStickerPacks({ packId: "710982414301790230" });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/sticker-packs/710982414301790230",
+      "a named pack is a single-pack route");
+    check(one instanceof StickerPack, "and comes back a structure");
+    eq(one.name, "Plain", "the pack it named");
+
+    // The name the method shipped under for years still answers the list.
+    wire.fake.answer(200, JSON.stringify({ sticker_packs: [] }));
+    const legacy: any = wire.client.fetchPremiumStickerPacks();
+    eq(wire.fake.last.url, "https://discord.com/api/v10/sticker-packs",
+      "the old name answers the same route");
+    eq(legacy.size, 0, "and the same collection");
   });
 
 }
