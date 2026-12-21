@@ -7,6 +7,8 @@ import {
   Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
   channelLink, messageLink, hideLinkEmbed, formatEmoji,
+  bold, underline, underscore, strikethrough, spoiler, quote, blockQuote,
+  inlineCode, codeBlock, time, userMention, channelMention, roleMention,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
   bitSum, hasKey, optional, present, encodeSegment,
 } from "../../src/core.tdm";
@@ -335,6 +337,35 @@ export async fn run(): void {
     // The imported name and the namespace spelling are one implementation.
     eq(channelLink("42", "7"), Formatters.channelLink("42", "7"),
       "the import answers the namespace's string");
+  });
+
+  // discord.js re-exports the formatter functions at the top level, so a bot
+  // ported from the reference imports them by name and never touches the
+  // namespace object. A missing top-level name is `bold is not a function` at
+  // the first message it formats.
+  await area("formatter-names", () => {
+    eq(bold("x"), "**x**", "bold is importable by name");
+    eq(underline("x"), "__x__", "underline");
+    eq(underscore("x"), "__x__", "underscore");
+    eq(strikethrough("x"), "~~x~~", "strikethrough");
+    eq(spoiler("x"), "||x||", "spoiler");
+    eq(quote("x"), "> x", "quote");
+    eq(blockQuote("x"), ">>> x", "blockQuote");
+    eq(inlineCode("x"), "`x`", "inlineCode");
+    eq(codeBlock("tdm", "let a"), "```tdm\nlet a\n```", "codeBlock takes a language");
+    eq(codeBlock("let a"), "```\nlet a\n```",
+      "and, as the reference allows, only the content");
+    eq(time(1700000000123), "<t:1700000000:f>", "time defaults to f");
+    eq(time(1700000000123, "R"), "<t:1700000000:R>", "time style");
+    eq(userMention("42"), "<@42>", "userMention");
+    eq(channelMention("42"), "<#42>", "channelMention");
+    eq(roleMention("42"), "<@&42>", "roleMention");
+
+    // Two spellings of one formatter are the same string, so neither can be
+    // fixed without the other.
+    eq(bold("x"), Formatters.bold("x"), "the top-level name answers the namespace's string");
+    eq(codeBlock("tdm", "a"), Formatters.codeBlock("tdm", "a"),
+      "and so does codeBlock");
   });
 
   await area("colors-and-time", () => {

@@ -30,6 +30,8 @@ export {
   hyperlink,
   channelLink, messageLink, hideLinkEmbed, formatEmoji,
   bitSum,
+  bold, underline, underscore, strikethrough, spoiler, quote, blockQuote,
+  inlineCode, codeBlock, time, userMention, channelMention, roleMention,
 } from "./core.tdm";
 
 export { PermissionsBitField, PermissionOverwrites, computePermissions }

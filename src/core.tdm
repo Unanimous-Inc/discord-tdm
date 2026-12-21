@@ -904,8 +904,10 @@ export const Formatters = {
   strikethrough: (text: string): string => "~~" + text + "~~",
   spoiler: (text: string): string => "||" + text + "||",
   inlineCode: (text: string): string => "`" + text + "`",
-  codeBlock: (language: string, code: string): string =>
-    "```" + language + "\n" + code + "\n```",
+  codeBlock: (language: string, code: any = null): string => {
+    if (code === null) { return "```\n" + language + "\n```"; }
+    return "```" + language + "\n" + code + "\n```";
+  },
   quote: (text: string): string => "> " + text,
   blockQuote: (text: string): string => ">>> " + text,
   heading: (text: string, level: number = 1): string =>
@@ -964,6 +966,27 @@ export fn hideLinkEmbed(url: string): string { return Formatters.hideLinkEmbed(u
 export fn formatEmoji(emoji: any, animated: boolean = false): string {
   return Formatters.formatEmoji(emoji, animated);
 }
+// discord.js re-exports every one of these at the top level, so a bot writes
+// `import { bold } from "discord.js"` and never touches the namespace object.
+// Each name answers through the namespace's own function, so the two spellings
+// of a formatter cannot drift apart, and the strings are the reference's.
+export fn bold(text: string): string { return Formatters.bold(text); }
+export fn underline(text: string): string { return Formatters.underline(text); }
+export fn underscore(text: string): string { return Formatters.underline(text); }
+export fn strikethrough(text: string): string { return Formatters.strikethrough(text); }
+export fn spoiler(text: string): string { return Formatters.spoiler(text); }
+export fn quote(text: string): string { return Formatters.quote(text); }
+export fn blockQuote(text: string): string { return Formatters.blockQuote(text); }
+export fn inlineCode(text: string): string { return Formatters.inlineCode(text); }
+export fn codeBlock(language: string, code: any = null): string {
+  return Formatters.codeBlock(language, code);
+}
+export fn time(timestamp: number, style: string = "f"): string {
+  return Formatters.time(timestamp, style);
+}
+export fn userMention(id: string): string { return Formatters.userMention(id); }
+export fn channelMention(id: string): string { return Formatters.channelMention(id); }
+export fn roleMention(id: string): string { return Formatters.roleMention(id); }
 
 export fn escapeMarkdown(text: string): string {
   let out = text;
