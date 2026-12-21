@@ -1,0 +1,42 @@
+name: docs
+
+# The numbers in README.md and docs/coverage.md are claims about src/ and tests/,
+# and they go stale the moment a class, a member, a case file or an area lands.
+# Three times on 21 Dec one of them moved without anyone noticing: 1352 members
+# against a tree of 1353, 380 areas against 381, and six figures that shifted by
+# exactly one merge's footprint.
+#
+# This job is separate from `CI` on purpose. `CI` ignores `**.md` and `docs/**`,
+# so a pull request that edits only the README starts no run at all — which is
+# exactly the change that can land a wrong number. This one runs on every push to
+# main and every pull request, takes seconds, and needs nothing but bash: no
+# Tandem checkout, no compiler, no suite.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  numbers:
+    name: docs numbers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
+
+      # `--check` compares every derivable number in README.md and
+      # docs/coverage.md against the tree and names each disagreement, so the
+      # failure is a red check on the merge that caused it rather than a message
+      # from a lane an hour later.
+      - name: The documented numbers match the tree
+        run: ./tools/parity-count.sh --check
