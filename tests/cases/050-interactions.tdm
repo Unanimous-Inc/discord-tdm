@@ -15,6 +15,8 @@ import {
 } from "../../src/interactions.tdm";
 import { ApplicationCommandType } from "../../src/constants.tdm";
 import { Guild } from "../../src/structures.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
 
 const client: any = new Client(0);
 
@@ -336,4 +338,103 @@ export async fn run(): void {
     eq(inGuild.inGuild(), true, "a guild interaction");
     eq(inGuild.inRawGuild(), true, "a guild that is not cached is a raw guild");
   });
+
+  // A slash command has three seconds to answer, so the deferred path is how a
+  // bot that has to think still answers: type 5 creates the placeholder, the
+  // followup endpoint fills it in place or appends to it, and a second answer
+  // to the same token is Discord's own refusal rather than a second message.
+  await area("deferred-responses", () => {
+    const own: any = new Client(0);
+    own.token = "BOT-TOKEN";
+    own.rest.setToken("BOT-TOKEN");
+    const fake = new FakeRest();
+    own.rest.withTransport(fake);
+    const callback = "https://discord.com/api/v10/interactions/1174109840999087623/interaction-token/callback";
+
+    const slow: any = command("slow", []);
+    slow.client = own;
+    slow.applicationId = "222222222222222222";
+
+    fake.answer(204, "");
+    slow.deferReply();
+    eq(fake.last.method, "POST", "a deferred reply is the callback");
+    eq(fake.last.url, callback, "at the interaction's callback route");
+    eq(fake.last.headers.Authorization, undefined,
+      "and a callback carries the token in the path, not a bot authorization");
+    eq(fake.body().type, 5, "type 5 is the deferred channel message");
+    eq(fake.body().data.flags, 0, "not quiet unless the caller asked");
+    eq(slow.deferred, true, "and the interaction knows it is thinking");
+
+    // The placeholder is the original message, so filling it in is a PATCH of
+    // @original and not a second message.
+    fake.answer(200, JSON.stringify({ id: "600000000000000001", channel_id: "3",
+      content: "done", author: { id: "1", username: "bot" } }));
+    slow.editReply({ content: "done" });
+    eq(fake.last.method, "PATCH", "the placeholder is filled with a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token/messages/@original",
+      "of the original message");
+    eq(fake.body().content, "done", "with what the handler wrote");
+
+    // Two followups are two messages: POSTing the webhook again appends.
+    fake.answer(200, JSON.stringify({ id: "600000000000000002", channel_id: "3",
+      content: "first", author: { id: "1", username: "bot" } }));
+    slow.followUp("first");
+    eq(fake.last.method, "POST", "a followup is a POST");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token?wait=true",
+      "to the followup endpoint, waiting for the message");
+    eq(fake.last.headers.Authorization, undefined, "with no bot authorization");
+    fake.answer(200, JSON.stringify({ id: "600000000000000003", channel_id: "3",
+      content: "second", author: { id: "1", username: "bot" } }));
+    slow.followUp("second");
+    eq(fake.last.method, "POST", "a second followup is another POST");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/webhooks/222222222222222222/interaction-token?wait=true",
+      "to the same endpoint, which appends rather than replaces");
+
+    // The token answers once. Discord refuses the second one with 40060 and
+    // that is the code a bot's catch reads.
+    const twice: any = command("twice", []);
+    twice.client = own;
+    twice.applicationId = "222222222222222222";
+    fake.answer(204, "");
+    twice.reply("hi");
+    const sent: number = fake.requests.length;
+    let refused: any = null;
+    try { twice.reply("again"); } catch (e) { refused = e; }
+    check(refused instanceof DiscordAPIError, "a second answer raises Discord's own error");
+    eq(refused.code, 40060, "the code Discord documents");
+    eq(refused.message, "Interaction has already been acknowledged.",
+      "the sentence Discord gives");
+    eq(refused.status, 400, "and the status");
+    eq(fake.requests.length, sent, "with no second request sent");
+
+    // A component that defers its update is type 6, and it answers once too.
+    const rawComponent: any = base(3);
+    rawComponent.data = { custom_id: "agree", component_type: 2 };
+    const pressed: any = resolveInteraction(own, rawComponent);
+    fake.answer(204, "");
+    pressed.deferUpdate();
+    eq(fake.body().type, 6, "type 6 is the deferred update");
+    eq(fake.body().data, undefined, "and it carries no body of its own");
+    let refusedUpdate: any = null;
+    try { pressed.deferUpdate(); } catch (e) { refusedUpdate = e; }
+    eq(refusedUpdate.code, 40060, "a second deferUpdate is refused the same way");
+
+    // An expired token is the other refusal a slow bot meets: Discord answers
+    // 10062 and the interaction must not believe it answered.
+    const stale: any = command("stale", []);
+    stale.client = own;
+    stale.applicationId = "222222222222222222";
+    fake.answer(404, JSON.stringify({ code: 10062, message: "Unknown interaction" }));
+    let expired: any = null;
+    try { stale.reply("late"); } catch (e) { expired = e; }
+    check(expired instanceof DiscordAPIError, "an expired token raises DiscordAPIError");
+    eq(expired.code, 10062, "with the code Discord documents for it");
+    eq(expired.message, "Unknown interaction", "and its sentence");
+    eq(expired.status, 404, "and the status it arrived with");
+    eq(stale.replied, false, "the interaction is not marked answered by a refusal");
+  });
 }
+
