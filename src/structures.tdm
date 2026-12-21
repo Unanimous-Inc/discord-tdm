@@ -2012,6 +2012,10 @@ export class Message {
   interaction: any;
   webhookId: string;
   applicationId: string;
+  // The poll a message was sent with, or null when it carries none. The Poll
+  // structure already knew how to read one; nothing ever built it from a
+  // message, so `message.poll` did not exist.
+  poll: any = null;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2043,6 +2047,9 @@ export class Message {
     }
     if (hasKey(data, "sticker_items")) {
       for (const st of data.sticker_items) { this.stickers.push(new Sticker(st)); }
+    }
+    if (hasKey(data, "poll") && data.poll !== null) {
+      this.poll = new Poll(data.poll);
     }
   }
 
@@ -3860,7 +3867,11 @@ export class Poll {
   constructor(data: any) {
     this.question = data.question?.text ?? "";
     this.answers = data.answers ?? [];
-    this.expiryTimestamp = data.expiry ?? 0;
+    // Discord sends the expiry as an ISO timestamp, not a number: storing it
+    // raw is what made the constructor throw `expects number but got string`
+    // the first time a real poll reached it.
+    this.expiryTimestamp = data.expiry === undefined || data.expiry === null
+      ? 0 : parseTimestamp(data.expiry);
     this.allowMultiselect = data.allow_multiselect ?? false;
     this.layoutType = data.layout_type ?? 0;
     this.results = data.results ?? null;
