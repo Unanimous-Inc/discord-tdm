@@ -87,3 +87,29 @@ caller who wrote code against that field finds the reason here instead of in a c
   gateway events in one unit, and this entry is rewritten in the same pull request. Do not add a
   deprecated alias for the old field: a `Collection`-shaped alias is the same two-caches lie spelled
   differently.
+
+## Mention collections are resolved from the payload, not scanned out of the text
+
+- **The reference:** `MessageMentions` declares four content patterns (`UsersPattern`, `RolesPattern`,
+  `ChannelsPattern`, `EveryonePattern`) and a `parsedUsers` member, and answers `channels` by scanning
+  the message's content with the channel pattern.
+- **This tree:** the four collections are built from the payload's own lists — `mentions` (whole user
+  objects), `mention_roles` (ids) and `mention_channels` (a small channel payload each) — and the content
+  is never re-scanned for ids. `parsedUsers` is therefore absent rather than empty, because a collection
+  that always answers nothing is a name that lies about what the tree does.
+- **Why:** Discord populates `mention_channels` for every guild message that mentions a channel, so the
+  payload's list is the same set the content scan would find, and it carries each channel's own type and
+  name — the scan has to resolve those from a cache that may not hold a channel from another guild. The
+  four pattern constants are not needed for a resolver that reads the payload, and this tree's one other
+  content reader (`Message#cleanContent`) already owns parsing for display.
+- **Where the difference shows:** a message whose content names `<#id>` but whose payload carries no
+  `mention_channels` entry answers that channel in the reference and not here, and the reference would
+  also answer `parsedUsers` for a `<@id>` in the text that `mentions` does not list. Neither shape is
+  reachable from a gateway payload: Discord sends the lists for the mentions it renders.
+- **What the cases pin:** `tests/cases/111-messages.tdm`, area `message-mentions` — a role or channel id
+  the caches do not hold is **dropped** from its collection rather than kept as a hole or stubbed, a
+  mentioned member is the object the guild cache holds, a DM answers `null` for `members`, and a
+  reference without its message answers `null` for `repliedUser`.
+- **If you change it:** add the content scan and `parsedUsers` in one unit, keep the payload's list as
+  the first source so the cross-guild channel payload is not lost, and rewrite this entry.
+
