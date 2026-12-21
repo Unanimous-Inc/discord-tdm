@@ -9,7 +9,7 @@ import { Client } from "../../src/client.tdm";
 import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
-  Presence, Activity, StageInstance, Emoji, ApplicationCommand,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember,
   Webhook,
@@ -3909,5 +3909,61 @@ export async fn run(): void {
       "https://cdn.discordapp.com/avatar-decoration-presets/a_userasset.png",
       "and display falls back to the user's");
   });
+
+  // The picture on an activity card: discord.js answers it from the activity's
+  // assets, and a member list shows whichever activity carries one. Neither the
+  // assets nor the presence's two urls existed, so a bot drawing "listening to"
+  // drew nothing.
+  await area("presence-images", () => {
+    const wire: any = wired();
+    const presence: any = new Presence({
+      user: { id: "1800000000000000051" }, guild_id: "900000000000000051",
+      status: "online",
+      activities: [
+        { name: "Writing", type: 0 },
+        { name: "Spotify", type: 2, application_id: "1900000000000000051",
+          assets: { large_image: "albumart", large_text: "An album",
+            small_image: "badge", small_text: "Verified" } },
+      ],
+    });
+
+    eq(presence.activities[0].assets.largeImageURL(), null,
+      "an activity with no assets answers null");
+    eq(presence.activities[1].assets.largeImage, "albumart", "the asset is kept");
+    eq(presence.activities[1].assets.largeImageURL(),
+      "https://cdn.discordapp.com/app-assets/1900000000000000051/albumart.png",
+      "an application asset is served under the application's id");
+    eq(presence.largeImageURL,
+      "https://cdn.discordapp.com/app-assets/1900000000000000051/albumart.png",
+      "and the presence answers the first activity that has one");
+    eq(presence.smallImageURL,
+      "https://cdn.discordapp.com/app-assets/1900000000000000051/badge.png",
+      "as it does for the small image");
+
+    // Spotify names its artwork with the music service's own id.
+    const music: any = new Activity({ name: "Spotify", type: 2,
+      assets: { large_image: "spotify:abcdef" } });
+    eq(music.assets.largeImageURL(), "https://i.scdn.co/image/abcdef",
+      "spotify artwork is served from the music service");
+
+    const quiet: any = new Presence({ user: { id: "1800000000000000052" },
+      status: "offline", activities: [] });
+    eq(quiet.largeImageURL, null, "a presence with no activity answers null");
+
+    // An activity that carries no assets at all still parses to an assets
+    // object, and a presence holding one answers null rather than a path with
+    // an empty id in it.
+    const bare: any = new Presence({ user: { id: "1800000000000000053" },
+      guild_id: "900000000000000053", status: "online",
+      activities: [{ name: "Writing", type: 0 }] });
+    check(bare.activities[0].assets instanceof ActivityAssets,
+      "an activity without assets still carries one");
+    eq(bare.activities[0].assets.largeImageURL(), null,
+      "so asking it for a picture answers null instead of throwing");
+    eq(bare.largeImageURL, null,
+      "a presence whose only activity has no assets answers null");
+    eq(bare.smallImageURL, null, "for the small image too");
+  });
 }
+
 
