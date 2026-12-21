@@ -617,6 +617,13 @@ export const OAuth2Scopes = {
 };
 
 // ---- formatting -----------------------------------------------------------
+// The reference's heading levels, which `heading(content, level)` takes.
+export const HeadingLevel = {
+  One: 1,
+  Two: 2,
+  Three: 3,
+};
+
 export const TimestampStyles = {
   ShortTime: "t",
   LongTime: "T",

@@ -996,6 +996,86 @@ export fn escapeMarkdown(text: string): string {
   return out;
 }
 
+// The reference escapes one marker at a time as well as through
+// escapeMarkdown, because a caller that wants a literal tilde hurts a sentence
+// without escaping every asterisk in it. Tandem has no regular expressions, so
+// the line-shaped ones walk the line instead.
+export fn escapeEscape(text: string): string { return text.replaceAll("\\", "\\\\"); }
+
+export fn escapeStrikethrough(text: string): string {
+  return text.replaceAll("~~", "\\~\\~");
+}
+
+export fn escapeSpoiler(text: string): string {
+  return text.replaceAll("||", "\\|\\|");
+}
+
+// `^( *)([*-])( +)` in the reference: a bullet marker at the start of a line,
+// after any indent and followed by a space, is the only one Discord reads as a
+// list, so it is the only one escaped.
+export fn escapeBulletedList(text: string): string {
+  const lines: string[] = text.split("\n");
+  const out: string[] = [];
+  for (const line of lines) {
+    let i = 0;
+    while (i < line.length && line.charAt(i) === " ") { i++; }
+    const marker: string = i < line.length ? line.charAt(i) : "";
+    if ((marker === "*" || marker === "-") && i + 1 < line.length &&
+        line.charAt(i + 1) === " ") {
+      out.push(line.substring(0, i) + "\\" + line.substring(i));
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+// `^( *\d+)\.` in the reference: a number, then the dot that makes it a list.
+export fn escapeNumberedList(text: string): string {
+  const lines: string[] = text.split("\n");
+  const out: string[] = [];
+  for (const line of lines) {
+    let i = 0;
+    while (i < line.length && line.charAt(i) === " ") { i++; }
+    let j = i;
+    while (j < line.length && line.charCodeAt(j) >= 48 && line.charCodeAt(j) <= 57) {
+      j++;
+    }
+    if (j > i && j < line.length && line.charAt(j) === ".") {
+      out.push(line.substring(0, j) + "\\" + line.substring(j));
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+// `^( {0,2})([*-] )?( *)(#{1,3} )` in the reference: the hashes of a heading,
+// and only once the line is shaped like one.
+export fn escapeHeading(text: string): string {
+  const lines: string[] = text.split("\n");
+  const out: string[] = [];
+  for (const line of lines) {
+    let i = 0;
+    while (i < line.length && i < 2 && line.charAt(i) === " ") { i++; }
+    if (i + 1 < line.length &&
+        (line.charAt(i) === "*" || line.charAt(i) === "-") &&
+        line.charAt(i + 1) === " ") { i = i + 2; }
+    while (i < line.length && line.charAt(i) === " ") { i++; }
+    let hashes = 0;
+    while (i + hashes < line.length && hashes < 3 &&
+           line.charAt(i + hashes) === "#") { hashes++; }
+    if (hashes > 0 && i + hashes < line.length && line.charAt(i + hashes) === " ") {
+      let escaped: string = "";
+      for (let k = i; k < i + hashes; k++) { escaped = escaped + "\\" + line.charAt(k); }
+      out.push(line.substring(0, i) + escaped + line.substring(i + hashes));
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 export fn escapeCodeBlock(text: string): string {
   return text.replaceAll("```", "\\`\\`\\`");
 }
