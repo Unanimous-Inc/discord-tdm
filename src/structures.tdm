@@ -4725,9 +4725,11 @@ export class SoundboardSound {
   // id. A payload that carries the id alone resolves through the cache, which is
   // the same route every other `userId` on a structure takes.
   user: any = null;
+  raw: any;
 
   constructor(client: any, data: any) {
     this.client = client;
+    this.raw = data;
     this.soundId = data.sound_id;
     this.name = optional(data, "name", "");
     // The volume is a fraction Discord sends as a float, 0 to 1; an absent one
@@ -4755,6 +4757,41 @@ export class SoundboardSound {
   get guild(): any {
     if (this.guildId === "" || this.client === null) { return null; }
     return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // Editing a sound is one PATCH. discord.js names the caller's fields after the
+  // API's own, so `emojiId` goes out as `emoji_id` and an absent option is left
+  // out rather than sent as null, which would clear a field nobody touched.
+  edit(options: any, reason: string = ""): SoundboardSound {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.volume !== undefined) { body.volume = options.volume; }
+    if (options.emojiId !== undefined) { body.emoji_id = options.emojiId; }
+    if (options.emojiName !== undefined) { body.emoji_name = options.emojiName; }
+    const data: any = this.client.rest.patch(
+      Routes.guildSoundboardSound(this.guildId, this.soundId),
+      { body: body, reason: reason });
+    // The answer is the same sound, patched: a handler holding it across an edit
+    // reads the new name rather than a second object.
+    this._patch(data);
+    return this;
+  }
+
+  // Deleting a sound answers nothing, so this answers nothing: the reference's
+  // own signature has no value to hand back.
+  delete(reason: string = ""): void {
+    this.client.rest.delete(
+      Routes.guildSoundboardSound(this.guildId, this.soundId),
+      { reason: reason });
+  }
+
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "volume")) { this.volume = data.volume; }
+    if (present(data, "available")) { this.available = data.available === true; }
+    if (present(data, "emoji_id")) { this.emojiId = data.emoji_id ?? ""; }
+    if (present(data, "emoji_name")) { this.emojiName = data.emoji_name ?? ""; }
   }
 
   // The emoji shown on the sound's button: a custom one by id, or the unicode

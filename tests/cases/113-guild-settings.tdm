@@ -408,6 +408,59 @@ export async fn run(): void {
     eq(off.premiumProgressBarEnabled, false, "a bar flag sent false is false");
   });
 
+  // Editing and deleting one of a guild's sounds. The two are the object's last
+  // missing names and they are writes, so what is asserted is the request: the
+  // method, the route and the body Discord receives, not the object this tree
+  // builds back from its own answer.
+  await area("sound-edit-delete", () => {
+    const wire: any = wired();
+    const sound: any = new SoundboardSound(wire.client, {
+      sound_id: "940000000000000031", guild_id: "900000000000000031",
+      name: "boing", volume: 1, emoji_id: null, emoji_name: "🔔",
+    });
+
+    wire.fake.answer(200, JSON.stringify({
+      sound_id: "940000000000000031", guild_id: "900000000000000031",
+      name: "clang", volume: 0.5, available: true,
+      emoji_id: null, emoji_name: "🔔",
+    }));
+    const edited: any = sound.edit({ name: "clang", volume: 0.5 });
+
+    eq(wire.fake.last.method, "PATCH", "editing a sound asks with PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000031/soundboard-sounds/" +
+        "940000000000000031", "on the guild's sound route, named by both ids");
+    const body: any = wire.fake.body();
+    eq(body.name, "clang", "the name goes out as the caller wrote it");
+    eq(body.volume, 0.5, "and the volume");
+    eq(hasKey(body, "emoji_id"), false,
+      "an option the caller did not name is left out, not sent as null");
+    eq(edited === sound, true, "the answer is the same sound, patched");
+    eq(sound.name, "clang", "so a handler holding it reads the new name");
+    eq(sound.volume, 0.5, "and the new volume");
+
+    // A reason rides the audit-log header, not the body: Discord stores it on
+    // the entry rather than on the sound.
+    // A reason rides the audit-log header, not the body: Discord stores it on the
+    // entry rather than on the sound. The reason here has no character that needs
+    // encoding, so the assertion is about the header existing with that value
+    // rather than about the encoder's choice for a space.
+    wire.fake.answer(200, JSON.stringify({ sound_id: "940000000000000031", name: "pong" }));
+    sound.edit({ name: "pong" }, "renamed");
+    eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "renamed",
+      "a reason rides the audit-log header");
+    eq(hasKey(wire.fake.body(wire.fake.count - 1), "reason"), false,
+      "and does not ride in the body");
+
+    sound.delete("obsolete");
+    eq(wire.fake.last.method, "DELETE", "deleting a sound asks with DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000031/soundboard-sounds/" +
+        "940000000000000031", "on the same route the edit used");
+    eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "obsolete",
+      "with the reason on the header");
+  });
+
   await area("guild-equals", () => {
     const wire: any = wired();
     const payload: any = {
