@@ -1901,22 +1901,44 @@ export class Message {
   // Editing a message is the same payload as sending one, files included: an
   // edit that drops the files answers 200 and uploads nothing, which is how a
   // caller ends up with an edited caption and the old attachment.
+  // The answer patches this message rather than building a second one: the
+  // channel's cache holds one message per id, so a caller that edits a status
+  // message and then reads `channel.messages.get(id)` was reading the body from
+  // before the edit. discord.js answers the same message it was called on.
   edit(options: any): Message {
     const payload = messagePayload(options);
     const files = messageFiles(options);
+    let data: any;
     if (files === undefined) {
-      const data = this.client.rest.patch(
+      data = this.client.rest.patch(
         Routes.channelMessage(this.channelId, this.id), { body: payload });
-      return new Message(this.client, data);
+    } else {
+      data = this.client.rest.patch(
+        Routes.channelMessage(this.channelId, this.id),
+        { body: payload, files: files });
     }
-    const data = this.client.rest.patch(
-      Routes.channelMessage(this.channelId, this.id),
-      { body: payload, files: files });
-    return new Message(this.client, data);
+    this._patch(data);
+    this._cacheSelf();
+    return this;
   }
 
+  // The same rule for a delete: a message that is gone from Discord should not
+  // still answer from the cache, which is what a "did that delete work?" check
+  // reads. discord.js removes it and answers the message it was called on.
   delete(): any {
-    return this.client.rest.delete(Routes.channelMessage(this.channelId, this.id));
+    this.client.rest.delete(Routes.channelMessage(this.channelId, this.id));
+    const where: any = this.channel;
+    if (where !== undefined && where !== null && where.messages !== undefined) {
+      where.messages.delete(this.id);
+    }
+    return this;
+  }
+
+  _cacheSelf(): void {
+    const where: any = this.channel;
+    if (where !== undefined && where !== null && where.messages !== undefined) {
+      where.messages.set(this.id, this);
+    }
   }
 
   // Answers the message, as discord.js does: a pin is a change to this message
