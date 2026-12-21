@@ -2148,8 +2148,11 @@ export class Message {
     return this.client.fetchWebhook(this.webhookId);
   }
 
-  get editedAt(): number | null {
-    return this.editedTimestamp === 0 ? null : this.editedTimestamp;
+  // The Date form of the edit, for the same reason `createdAt` above is one: the
+  // reference answers a Date here, and a message that was never edited answers
+  // null rather than the epoch.
+  get editedAt(): any {
+    return this.editedTimestamp === 0 ? null : new Date(this.editedTimestamp);
   }
   // discord.js's message link is the guild form in a guild and the @me form in
   // a DM, where a message has no guild to name.
