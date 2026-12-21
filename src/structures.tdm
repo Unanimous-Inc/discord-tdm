@@ -1575,10 +1575,20 @@ export class ForumChannel extends TextChannel {
     this.defaultForumLayout = optional(data, "default_forum_layout", 0);
   }
 
-  // Discord has no `GET /channels/{id}/threads`: the active list is its own
-  // route, and asking the create route for it is a 404 every time.
-  fetchActiveThreads(): any {
-    return this.client.rest.get(Routes.channelThreadsActive(this.id));
+  // Discord has no `GET /channels/{id}/threads` and no per-channel active list
+  // either: the active threads of a guild are one guild route, and this channel
+  // keeps only the ones whose parent it is. Asking a channel route for them was
+  // a 404 on every call.
+  fetchActiveThreads(): Collection {
+    const out: Collection = new Collection();
+    if (this.guildId === "") { return out; }
+    const data: any = this.client.rest.get(Routes.guildActiveThreads(this.guildId));
+    const list: any[] = data === null || data === undefined ? [] : data.threads;
+    for (const raw of list) {
+      if (raw.parent_id !== this.id) { continue; }
+      out.set(raw.id, new ThreadChannel(this.client, raw));
+    }
+    return out;
   }
 }
 

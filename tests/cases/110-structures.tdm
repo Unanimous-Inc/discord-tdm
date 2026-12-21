@@ -1409,8 +1409,8 @@ export async fn run(): void {
       "https://discord.com/api/v10/channels/910000000000000031/thread-members",
       "fetchMembers lists the members");
 
-    // The active list has its own route; the create route answers a GET with
-    // a 404, which is how this went unnoticed.
+    // The active list is a guild route: Discord serves no per-channel one, so
+    // both the create route and a channel-scoped active route answer a 404.
     const forum: any = client._addChannel(channelData("910000000000000034", {
       type: 15, name: "help",
     }));
@@ -1419,8 +1419,8 @@ export async fn run(): void {
     forum.fetchActiveThreads();
     eq(fake.last.method, "GET", "fetchActiveThreads is a GET");
     eq(fake.last.url,
-      "https://discord.com/api/v10/channels/910000000000000034/threads/active",
-      "of the active route, not the create route");
+      "https://discord.com/api/v10/guilds/900000000000000001/threads/active",
+      "of the guild's active route, not a channel-scoped one");
   });
 
   await area("presence-stage", () => {
@@ -4200,6 +4200,61 @@ export async fn run(): void {
     const plain: any = wire.client.fetchDefaultSoundboardSounds()
       .get("1100000000000000003");
     eq(plain.emoji, null, "a sound with no emoji answers null");
+  });
+
+
+  // A channel's active threads. Discord has no per-channel route for them: the
+  // list is one guild route, and the channel keeps the ones whose parent it is.
+  // This asked `/channels/{id}/threads/active`, which Discord does not serve, so
+  // every call was a 404.
+  await area("active-threads", () => {
+    const wire: any = wired();
+    const FORUM = "940000000000000001";
+    const GUILD = "900000000000000091";
+    wire.fake.answer(200, JSON.stringify({
+      threads: [
+        { id: "950000000000000001", guild_id: GUILD, parent_id: FORUM, type: 11,
+          name: "first thread", owner_id: "100000000000000001", message_count: 3,
+          member_count: 2, thread_metadata: { archived: false, locked: false,
+            auto_archive_duration: 1440 } },
+        { id: "950000000000000002", guild_id: GUILD, parent_id: FORUM, type: 11,
+          name: "second thread", owner_id: "100000000000000001", message_count: 1,
+          member_count: 1, thread_metadata: { archived: false, locked: false,
+            auto_archive_duration: 1440 } },
+        { id: "950000000000000003", guild_id: GUILD, parent_id: "940000000000000009",
+          type: 11, name: "another channel's thread",
+          owner_id: "100000000000000001", message_count: 9, member_count: 4,
+          thread_metadata: { archived: false, locked: false,
+            auto_archive_duration: 1440 } },
+      ],
+    }));
+
+    const forum = new ForumChannel(wire.client, {
+      id: FORUM, type: 15, name: "help", guild_id: GUILD, position: 0,
+      topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    const active: any = forum.fetchActiveThreads();
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/threads/active",
+      "on the guild's active-threads route, which is the only one there is");
+    eq(active.size, 2, "only this channel's threads, keyed by id");
+    const first: any = active.get("950000000000000001");
+    check(first instanceof ThreadChannel, "a thread is a structure");
+    eq(first.name, "first thread", "with its name");
+    eq(first.parentId, FORUM, "its parent is the channel that asked");
+    eq(first.messageCount, 3, "and the counts Discord sent");
+    eq(active.get("950000000000000003"), undefined,
+      "a thread in another channel is not in this one's answer");
+
+    // A channel that belongs to no guild has nothing to ask.
+    const loose = new ForumChannel(wire.client, {
+      id: "940000000000000002", type: 15, name: "loose", guild_id: "",
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    eq(loose.fetchActiveThreads().size, 0, "and answers an empty collection");
   });
 
 }

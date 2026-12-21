@@ -106,8 +106,8 @@ export async fn run(): void {
     eq(Routes.channelPin("1", "2"), "/channels/1/pins/2", "one pin");
     eq(Routes.channelTyping("1"), "/channels/1/typing", "typing");
     eq(Routes.channelThreads("1"), "/channels/1/threads", "the thread create route");
-    eq(Routes.channelThreadsActive("1"), "/channels/1/threads/active",
-      "the active thread list, which is its own route");
+    eq(Routes.guildActiveThreads("1"), "/guilds/1/threads/active",
+      "the active thread list, which a guild route answers");
     eq(Routes.channelThreadMembers("1"), "/channels/1/thread-members",
       "thread members");
     eq(Routes.channelThreadMember("1", "@me"), "/channels/1/thread-members/@me",
