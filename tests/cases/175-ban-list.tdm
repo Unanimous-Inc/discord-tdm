@@ -114,7 +114,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "404 raises DiscordAPIError");
     eq(refused.code, 10026, "the reference's error code");
     eq(refused.message, "Unknown Ban", "the reference's sentence");
     eq(refused.status, 404, "the status");

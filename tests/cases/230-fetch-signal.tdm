@@ -89,7 +89,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof RequestAbortedError,
+    check(refused is RequestAbortedError,
       "an already-aborted signal cancels before anything is sent");
     eq(count(wire.fake), 1, "so the request count did not move");
   });
@@ -117,7 +117,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof RequestAbortedError,
+    check(refused is RequestAbortedError,
       "and a cancelled fetchUser never opens a connection");
     eq(count(wire.fake), 2, "so exactly the two earlier requests exist");
   });

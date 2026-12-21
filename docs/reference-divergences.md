@@ -27,7 +27,7 @@ divergence is not in this file, it is a defect.
 ## An absent field on a user reads as empty
 
 - **The reference:** a user resolved from an id alone carries `username: undefined`, and `User#partial`
-  is the predicate that tells a caller so (`typeof this.username !== 'string'`).
+  is the predicate that tells a caller so (`kind this.username !== 'string'`).
 - **This tree:** every field of a user is typed, and an absent one reads as its empty form — `""` for
   `username`, `""` for `globalName`, `null` for `avatar`. `User#partial` answers the same question by
   asking whether that username is empty.

@@ -51,7 +51,7 @@ export async fn run(): void {
         message: "This field is required" }] } },
     }), 400);
 
-    check(refused instanceof DiscordAPIError, "400 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "400 raises DiscordAPIError");
     eq(refused.code, 50035, "the reference's numeric code");
     eq(refused.message, "Invalid Form Body", "the reference's message");
     eq(refused.status, 400, "the status");
@@ -79,7 +79,7 @@ export async fn run(): void {
     const refused: any = thrown(JSON.stringify({ code: 50013,
       message: "Missing Permissions" }), 403);
 
-    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "403 raises DiscordAPIError");
     eq(refused.code, 50013, "the code");
     eq(refused.message, "Missing Permissions", "the message");
     eq(refused.field, "",
@@ -119,7 +119,7 @@ export async fn run(): void {
       limited = e;
     }
 
-    check(limited instanceof RateLimitError, "429 raises RateLimitError");
+    check(limited is RateLimitError, "429 raises RateLimitError");
     // Discord's own number, unrounded: 1.25 seconds is not 1250 and not 2.
     eq(limited.retryAfterSeconds, 1.25,
       "the retry_after seconds as sent: " + String(limited.retryAfterSeconds));
@@ -141,7 +141,7 @@ export async fn run(): void {
       limited = e;
     }
 
-    check(limited instanceof RateLimitError, "429 raises RateLimitError");
+    check(limited is RateLimitError, "429 raises RateLimitError");
     eq(limited.retryAfterSeconds, 0.5,
       "half a second stays half a second: " + String(limited.retryAfterSeconds));
     eq(limited.retryAfter, 500, "and 500 milliseconds");
@@ -161,7 +161,7 @@ export async fn run(): void {
 
     // Not JSON means there is no code and no field to claim: an HTTPError keeps
     // the body as text so a handler can log what the proxy actually said.
-    check(refused instanceof HTTPError, "a non-JSON failure is an HTTPError");
+    check(refused is HTTPError, "a non-JSON failure is an HTTPError");
     eq(refused.status, 502, "the status");
     eq(String(refused.body), "<html>bad gateway</html>", "and the body");
   });

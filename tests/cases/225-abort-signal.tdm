@@ -49,7 +49,7 @@ export async fn run(): void {
       refused = e;
     }
 
-    check(refused instanceof RequestAbortedError, "the call rejects as an abort");
+    check(refused is RequestAbortedError, "the call rejects as an abort");
     eq(refused.name, "AbortError", "with the name a caller switches on");
     check(String(refused).indexOf("/guilds/" + GUILD) >= 0,
       "and a sentence that names the route it never sent");
@@ -74,7 +74,7 @@ export async fn run(): void {
 
     eq(wire.fake.count, 1, "one request went out");
     check(answered === null, "the answer is thrown away rather than parsed");
-    check(refused instanceof RequestAbortedError,
+    check(refused is RequestAbortedError,
       "and the caller gets the cancellation it asked for");
     eq(refused.name, "AbortError", "named as an abort");
     eq(wire.fake.at(0).signal, sig, "the transport was handed the same signal");
@@ -94,9 +94,9 @@ export async fn run(): void {
       refused = e;
     }
 
-    check(refused instanceof RequestAbortedError,
+    check(refused is RequestAbortedError,
       "the abort wins over the rate limit");
-    check(!(refused instanceof RateLimitError),
+    check(!(refused is RateLimitError),
       "so a cancelled call cannot become a wait and a second send");
     eq(wire.fake.count, 1, "still exactly one request");
   });

@@ -18,14 +18,14 @@ export class PermissionsBitField extends BitField {
   // for an unknown name, which travelled into every bit comparison after it
   // and made has() answer false without saying why.
   static resolve(bits: any): number {
-    if (bits instanceof BitField) { return bits.bitfield; }
+    if (bits is BitField) { return bits.bitfield; }
     if (Array.isArray(bits)) {
       let out: number = 0;
       for (const bit of bits) { out = bitOr(out, PermissionsBitField.resolve(bit)); }
       return out;
     }
-    if (typeof bits === "number") { return bits; }
-    if (typeof bits === "string") {
+    if (kind bits === "number") { return bits; }
+    if (kind bits === "string") {
       const named: any = PermissionFlagsBits;
       if (named[bits] !== undefined) { return named[bits]; }
       const number: number = Number(bits);

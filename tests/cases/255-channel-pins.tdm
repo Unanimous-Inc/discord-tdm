@@ -64,10 +64,10 @@ export async fn run(): void {
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/channels/" + CHANNEL + "/pins",
       "one request on the channel's pins route");
-    check(pins instanceof Collection, "the answer is a Collection");
-    if (pins instanceof Collection) {
+    check(pins is Collection, "the answer is a Collection");
+    if (pins is Collection) {
       eq(pins.size, 2, "with both pins");
-      check(pins.get("920000000000000001") instanceof Message,
+      check(pins.get("920000000000000001") is Message,
         "keyed by id, and the values are Messages");
       eq(pins.get("920000000000000001").content, "be excellent to each other",
         "with the text a bot reads its rules from");
@@ -84,8 +84,8 @@ export async fn run(): void {
     const pins: any = wire.channel.pins();
 
     // A red run has to report this rather than die on an array.
-    check(pins instanceof Collection, "the answer is a Collection");
-    if (pins instanceof Collection) {
+    check(pins is Collection, "the answer is a Collection");
+    if (pins is Collection) {
       const one: any = pins.get("920000000000000003");
       check(one !== undefined, "the pin came back");
       check(wire.channel.messages.get("920000000000000003") === one,
@@ -99,8 +99,8 @@ export async fn run(): void {
 
     const pins: any = wire.channel.pins();
 
-    check(pins instanceof Collection, "an empty answer is still a Collection");
-    if (pins instanceof Collection) {
+    check(pins is Collection, "an empty answer is still a Collection");
+    if (pins is Collection) {
       eq(pins.size, 0, "with nothing in it");
     }
     eq(wire.fake.count, 1, "and one request behind it");

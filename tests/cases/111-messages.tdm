@@ -147,7 +147,7 @@ export async fn run(): void {
     const answer: any = replyMessage.fetchReference();
     check(fake.last.url.endsWith("/messages/920000000000000001"),
       "fetchReference asks for the message the reply names");
-    eq(answer instanceof Message, true, "and answers it as a Message");
+    eq(answer is Message, true, "and answers it as a Message");
     let notAReply: string = "";
     try {
       message.fetchReference();
@@ -206,7 +206,7 @@ export async fn run(): void {
       "the options become the query");
     eq(logs.entries.size, 2, "one entry per audit log entry");
     const entry: any = logs.entries.get("1");
-    check(entry instanceof AuditLogEntry, "and they are structures");
+    check(entry is AuditLogEntry, "and they are structures");
     eq(entry.action, 20, "the action type");
     eq(entry.userId, "7", "who did it");
     eq(entry.targetId, "8", "what it was done to");
@@ -231,7 +231,7 @@ export async fn run(): void {
     const rules: any = guild.fetchAutoModerationRules();
     eq(rules.size, 1, "rules are a collection keyed by id");
     const rule: any = rules.get("3");
-    check(rule instanceof AutoModerationRule, "of structures");
+    check(rule is AutoModerationRule, "of structures");
     eq(rule.name, "no slurs", "the name");
     eq(rule.triggerMetadata.keyword_filter[0], "x", "the trigger metadata");
     eq(rule.enabled, true, "whether it is on");
@@ -246,13 +246,13 @@ export async fn run(): void {
       { channel_id: "9", description: "rules", emoji_id: null, emoji_name: "📜" },
     ] });
     const screen: any = guild.fetchWelcomeScreen();
-    check(screen instanceof WelcomeScreen, "the welcome screen is a structure");
+    check(screen is WelcomeScreen, "the welcome screen is a structure");
     eq(screen.description, "Welcome!", "with its description");
     eq(screen.welcomeChannels[0].emoji_name, "📜", "and its channels");
 
     answered(fake, { enabled: true, channel_id: "9" });
     const widget: any = guild.fetchWidget();
-    check(widget instanceof Widget, "the widget is a structure");
+    check(widget is Widget, "the widget is a structure");
     eq(widget.enabled, true, "enabled");
     eq(widget.channelId, "9", "pointing at a channel");
     fake.reset();
@@ -266,7 +266,7 @@ export async fn run(): void {
     ]);
     const templates: any = guild.fetchTemplates();
     eq(templates.length, 1, "templates are a list");
-    check(templates[0] instanceof Template, "of structures");
+    check(templates[0] is Template, "of structures");
     eq(templates[0].url, "https://discord.new/abc", "whose url is the template code");
     eq(templates[0].usageCount, 3, "usage_count");
     check(templates[0].createdAt > 0, "and a creation timestamp");
@@ -282,7 +282,7 @@ export async fn run(): void {
     eq(fake.last.url, "https://discord.com/api/v10/applications/2/commands",
       "fetchCommands reads the registered global commands");
     eq(commands.length, 1, "one per command");
-    check(commands[0] instanceof ApplicationCommand, "as a structure");
+    check(commands[0] is ApplicationCommand, "as a structure");
     eq(commands[0].name, "ping", "with its name");
     eq(commands[0].options, [], "and no options where there are none");
     answered(fake, []);
@@ -451,7 +451,7 @@ export async fn run(): void {
       "https://discord.com/api/v10/channels/" + CHANNEL + "/polls/" + MESSAGE + "/expire",
       "on the message's poll route");
     eq(wire.fake.body(), null, "and takes no body");
-    check(ended instanceof Message, "the answer is the message");
+    check(ended is Message, "the answer is the message");
     eq(ended.id, MESSAGE, "the message that owns the poll");
     eq(channel.messages.get(MESSAGE) === ended, true,
       "which is cached on the channel");

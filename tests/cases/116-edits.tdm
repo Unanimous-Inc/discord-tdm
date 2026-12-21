@@ -480,7 +480,7 @@ export async fn run(): void {
     const custom: any = new Emoji({
       id: "980000000000000001", name: "capy", animated: false,
     });
-    eq(typeof custom.createdTimestamp, "number", "a custom emoji has a snowflake");
+    eq(kind custom.createdTimestamp, "number", "a custom emoji has a snowflake");
     eq(custom.createdAt.toISOString(),
       new Date(SnowflakeUtil.timestamp("980000000000000001")).toISOString(),
       "and answers the date that snowflake names");

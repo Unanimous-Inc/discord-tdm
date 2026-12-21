@@ -91,7 +91,7 @@ export class CommandRegistry {
   entries: any[] = [];
 
   add(builder: any, handler: (interaction: any) => void): CommandRegistry {
-    const json = builder instanceof Builder ? builder.toJSON() : builder;
+    const json = builder is Builder ? builder.toJSON() : builder;
     this.entries.push({ name: json.name, builder: builder, handler: handler });
     return this;
   }
@@ -104,7 +104,7 @@ export class CommandRegistry {
   toJSON(): any[] {
     const out: any[] = [];
     for (const e of this.entries) {
-      out.push(e.builder instanceof Builder ? e.builder.toJSON() : e.builder);
+      out.push(e.builder is Builder ? e.builder.toJSON() : e.builder);
     }
     return out;
   }
@@ -316,7 +316,7 @@ export class Client extends Emitter {
   // mount(commands) or mount(slash(...), slash(...))
   mount(...sources: any[]): Client {
     for (const s of sources) {
-      if (s instanceof Commands) {
+      if (s is Commands) {
         for (const b of s.list) { this.commands.add(b, b.handler); }
       } else {
         this.commands.add(s, s.handler);
@@ -1255,7 +1255,7 @@ export class Client extends Emitter {
     try {
       me = this.rest.get(Routes.user("@me"));
     } catch (e) {
-      if (e instanceof DiscordAPIError) {
+      if (e is DiscordAPIError) {
         throw "client.login: Discord refused the token (" + e.toString() +
           "). Check that DISCORD_TOKEN is the bot token from the Developer Portal.";
       }

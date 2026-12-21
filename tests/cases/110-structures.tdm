@@ -591,7 +591,7 @@ export async fn run(): void {
     member.timeout(60000);
     eq(fake.last.method, "PATCH", "timeout is a PATCH");
     const until: any = fake.body().communication_disabled_until;
-    eq(typeof until, "string", "the disabled-until field is a string");
+    eq(kind until, "string", "the disabled-until field is a string");
     check(until.endsWith("Z"), "and an ISO8601 timestamp, not milliseconds");
     check(Number(until.slice(0, 4)) >= 2024, "somewhere in the future: " + until);
 

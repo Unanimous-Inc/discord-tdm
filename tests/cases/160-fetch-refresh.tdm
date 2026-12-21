@@ -185,7 +185,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "a 404 raises DiscordAPIError");
     eq(refused.code, 10007, "the reference's error code");
     eq(refused.message, "Unknown Member", "the reference's sentence");
     eq(refused.status, 404, "and the status");
@@ -281,7 +281,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "a 404 raises DiscordAPIError");
     eq(refused.code, 10004, "the reference's error code");
     eq(refused.message, "Unknown Guild", "the reference's sentence");
   });
@@ -372,7 +372,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "a 404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "a 404 raises DiscordAPIError");
     eq(refused.code, 10008, "the reference's error code");
     eq(refused.message, "Unknown Message", "the reference's sentence");
   });

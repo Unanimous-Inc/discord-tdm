@@ -84,13 +84,13 @@ export async fn run(): void {
     // 2024-01-01T12:34:56.789Z as a snowflake.
     const id: string = "1190689232000000001";
     const at: number = SnowflakeUtil.timestamp(id);
-    eq(typeof at, "number", "timestamp answers a number");
+    eq(kind at, "number", "timestamp answers a number");
     check(at > 1700000000000 && at < 1800000000000,
       "and a plausible epoch second: " + String(at));
     const parts: any = SnowflakeUtil.decompose(id);
     eq(parts.timestamp, at, "decompose agrees with timestamp");
-    eq(typeof parts.workerId, "number", "decompose reports a worker");
-    eq(typeof parts.increment, "number", "and an increment");
+    eq(kind parts.workerId, "number", "decompose reports a worker");
+    eq(kind parts.increment, "number", "and an increment");
     const generated: string = SnowflakeUtil.generate(1704112496789);
     eq(SnowflakeUtil.timestamp(generated), 1704112496789,
       "a generated id round-trips to the millisecond it was made from");

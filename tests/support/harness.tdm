@@ -13,7 +13,7 @@ export let current: string = "";
 // their builders happened to set the fields in.
 fn canon(value: any): any {
   if (value === null || value === undefined) { return null; }
-  if (typeof value !== "object") { return value; }
+  if (kind value !== "object") { return value; }
   if (Array.isArray(value)) {
     const items: any[] = [];
     for (const item of value) { items.push(canon(item)); }
@@ -24,7 +24,7 @@ fn canon(value: any): any {
   keys.sort();
   for (const key of keys) {
     const inner = value[key];
-    if (typeof inner === "function") { out[key] = "[function]"; }
+    if (kind inner === "function") { out[key] = "[function]"; }
     else { out[key] = canon(inner); }
   }
   return out;
@@ -34,7 +34,7 @@ fn canon(value: any): any {
 export fn show(value: any): string {
   if (value === undefined) { return "undefined"; }
   if (value === null) { return "null"; }
-  const kind = typeof value;
+  const kind = kind value;
   if (kind === "string") { return "\"" + value + "\""; }
   if (kind === "number") { return String(value); }
   if (kind === "boolean") { return value ? "true" : "false"; }

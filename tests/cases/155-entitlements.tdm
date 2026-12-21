@@ -58,7 +58,7 @@ export async fn run(): void {
       "on the application's SKU route");
     eq(skus.size, 2, "both SKUs");
     const pro: any = skus.get(SKU_ID);
-    check(pro instanceof SKU, "a SKU is a structure");
+    check(pro is SKU, "a SKU is a structure");
     eq(pro.type, 4, "the durable one says so");
     eq(pro.slug, "pro", "with its slug");
     eq(skus.get("400000000000000002").type, 5, "and the consumable says so");
@@ -81,7 +81,7 @@ export async fn run(): void {
       "the filter reaches Discord as a query, in the order it was given");
     eq(found.size, 1, "one entitlement");
     const owned: any = found.get(ENTITLEMENT);
-    check(owned instanceof Entitlement, "an entitlement is a structure");
+    check(owned is Entitlement, "an entitlement is a structure");
     eq(owned.ownerType, "guild", "owned by the guild");
     eq(owned.guildId, GUILD_ID, "which is the id it carries");
     eq(owned.skuId, SKU_ID, "for this SKU");

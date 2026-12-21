@@ -62,7 +62,7 @@ export async fn run(): void {
       "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
         "/reactions/%E2%9C%85", "a unicode reaction lists by its own encoded name");
     eq(users.size, 2, "two readers");
-    check(users.get("700000000000000011") instanceof User,
+    check(users.get("700000000000000011") is User,
       "keyed by id, and the values are Users");
     eq(users.get("700000000000000012").username, "bo", "with their name");
   });
@@ -106,7 +106,7 @@ export async fn run(): void {
       refused = e;
     }
 
-    check(refused instanceof RequestAbortedError, "the cancellation is honoured");
+    check(refused is RequestAbortedError, "the cancellation is honoured");
     eq(wire.fake.count, 0, "and nothing left the library");
   });
 

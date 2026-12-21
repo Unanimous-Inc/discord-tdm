@@ -63,7 +63,7 @@ export async fn run(): void {
 
     const found: any = wire.hook.fetchMessage(MESSAGE);
 
-    check(found instanceof Message, "the fetch answers a Message");
+    check(found is Message, "the fetch answers a Message");
     eq(found.content, "build 42 finished", "with its content");
     eq(wire.fake.last.method, "GET", "one GET");
     const headers: any = wire.fake.last.headers;
@@ -80,7 +80,7 @@ export async fn run(): void {
 
     const edited: any = wire.hook.editMessage(MESSAGE, "build 42 finished, 3 minutes");
 
-    check(edited instanceof Message, "the edit answers a Message");
+    check(edited is Message, "the edit answers a Message");
     eq(edited.content, "build 42 finished, 3 minutes", "with what it now says");
     eq(wire.fake.last.method, "PATCH", "one PATCH");
     eq(wire.fake.body(0).content, "build 42 finished, 3 minutes",
@@ -106,7 +106,7 @@ export async fn run(): void {
 
     const found: any = wire.hook.fetchMessage(MESSAGE);
 
-    check(found instanceof Message, "the message is still answered");
+    check(found is Message, "the message is still answered");
     eq(found.content, "elsewhere", "with its content, and no cache to write to");
   });
 
@@ -121,7 +121,7 @@ export async fn run(): void {
       refused = e;
     }
 
-    check(refused instanceof DiscordAPIError, "404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "404 raises DiscordAPIError");
     eq(refused.code, 10008, "with the reference's code for a message that is gone");
   });
 }

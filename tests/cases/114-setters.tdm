@@ -91,7 +91,7 @@ export async fn run(): void {
       "to the message's thread route");
     eq(fake.body(), { name: "topic", auto_archive_duration: 1440 },
       "with the thread's options");
-    check(thread instanceof ThreadChannel, "the answer is a ThreadChannel");
+    check(thread is ThreadChannel, "the answer is a ThreadChannel");
     eq(thread.name, "topic", "carrying its name");
   });
   await area("channel-name", () => {
@@ -352,7 +352,7 @@ export async fn run(): void {
     check(fake.last.url.endsWith(
       "/channels/920000000000000291/thread-members/100000000000000002"),
       "on the thread's member route");
-    check(member instanceof ThreadMember, "the answer is a ThreadMember");
+    check(member is ThreadMember, "the answer is a ThreadMember");
     eq(member.userId, "100000000000000002", "carrying the user id");
     eq(member.flags, 1, "and its flags");
   });
