@@ -39,6 +39,7 @@ import * as moderation from "./cases/140-moderation.tdm";
 import * as events from "./cases/145-events.tdm";
 import * as welcome from "./cases/150-welcome-screen.tdm";
 import * as entitlements from "./cases/155-entitlements.tdm";
+import * as webhookMessages from "./cases/245-webhook-messages.tdm";
 import * as fetchAllAfter from "./cases/240-fetch-all-after.tdm";
 import * as reactionUsers from "./cases/235-reaction-users.tdm";
 import * as fetchSignal from "./cases/230-fetch-signal.tdm";
@@ -96,6 +97,7 @@ const names: string[] = [
   "tests/cases/230-fetch-signal.tdm",
   "tests/cases/235-reaction-users.tdm",
   "tests/cases/240-fetch-all-after.tdm",
+  "tests/cases/245-webhook-messages.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -137,6 +139,7 @@ const runners: (() => any)[] = [
   fetchSignal.run,
   reactionUsers.run,
   fetchAllAfter.run,
+  webhookMessages.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
