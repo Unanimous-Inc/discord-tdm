@@ -19,7 +19,8 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import { Shard } from "../../src/shards.tdm";
 import { Events } from "../../src/constants.tdm";
-import { SoundboardSound, User, GuildEmoji } from "../../src/structures.tdm";
+import { SoundboardSound, User, GuildEmoji, Presence, PresenceManager }
+  from "../../src/structures.tdm";
 
 const GUILD = "900000000000000001";
 const CHANNEL = "800000000000000001";
@@ -406,6 +407,117 @@ export async fn run(): void {
   // guild's cache never learned about the emoji at all. The delete fixture also
   // carried `id` where Discord sends `emoji_id`, which is the same bug wearing a
   // different field name.
+  // A presence update is the frame a member-list bot reads most often. It used
+  // to answer a `Presence` with no client, so `presence.member`, `presence.user`
+  // and `presence.guild` were undefined and nothing was cached: the handler got
+  // a status and had no way back to the member it belonged to.
+  await area("presence-update", async () => {
+    const bot: any = wired();
+    bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [], channels: [],
+      members: [{ user: { id: USER, username: "bo" }, roles: [],
+        joined_at: "2024-01-01T00:00:00.000000+00:00" }],
+      presences: [{ user: { id: USER }, status: "idle",
+        client_status: { desktop: "idle" }, activities: [] }] });
+    const guild: any = bot.guilds.get(GUILD);
+    check(guild.presences is PresenceManager,
+      "a guild's presences are a manager, as the reference answers them");
+    eq(guild.presences.guild === guild, true, "which answers its guild");
+    eq(guild.presences.cache.size, 1, "and holds the presences the payload carried");
+
+    // The presence the guild already holds, still referenced here and by
+    // anything else holding it: the update must not leave a handler reading this
+    // one through `member.presence`.
+    const before: any = guild.presences.cache.get(USER);
+
+    let seen: any = null;
+    // What a handler reads *inside* the event, which is the only moment the
+    // freshness rule matters.
+    let during: any = null;
+    bot.on(Events.PresenceUpdate, (presence: any) => {
+      seen = presence;
+      during = guild.members.get(USER).presence;
+    });
+    bot._dispatch("PRESENCE_UPDATE", { guild_id: GUILD, user: { id: USER },
+      status: "online", client_status: { desktop: "online" },
+      activities: [{ name: "Chess", type: 0 }] });
+
+    check(seen is Presence, "the event answers a Presence");
+    eq(seen.status, "online", "with the status the frame carried");
+    eq(seen.clientStatus.desktop, "online", "and its per-platform status");
+    eq(seen.activities.length, 1, "and its activities");
+    eq(seen.activities[0].name, "Chess", "each one its own object");
+
+    // The three ways back to the thing a handler acts on.
+    eq(seen.guild === guild, true, "the presence answers its guild");
+    eq(seen.member === guild.members.get(USER), true,
+      "its member is the object the guild cache holds");
+    eq(seen.user === bot.users.get(USER), true,
+      "and its user is the object the user cache holds");
+    eq(guild.members.get(USER).presence === seen, true,
+      "and the member reads the same presence back");
+
+    // The cache is not a place a stale read hides: a handler running inside the
+    // event saw the new object, the guild's cache no longer answers the old one,
+    // and the old object is a snapshot that has not been mutated underneath
+    // whoever still holds it.
+    eq(during === seen, true, "a handler inside the event reads the new presence");
+    eq(during !== before, true, "and not the object the guild held before it");
+    eq(during.status, "online", "with the status the frame carried");
+    eq(guild.presences.cache.get(USER) === seen, true,
+      "the cache answers the new presence afterwards");
+    eq(before.status, "idle",
+      "while the old object still reads the state it was built from");
+
+    // Pinned before the next dispatch: the listener records every frame it is
+    // handed, so `seen` is the *latest* presence, not the one this case is about.
+    const delivered: any = seen;
+
+    // A presence for a user this client has never seen as a member answers null
+    // for the member rather than a member invented from a payload with no roles,
+    // no nickname and no join date.
+    bot._dispatch("PRESENCE_UPDATE", { guild_id: GUILD,
+      user: { id: "600000000000000099" }, status: "offline", activities: [] });
+    const stray: any = guild.presences.cache.get("600000000000000099");
+    eq(stray.member, null, "a member the guild does not hold answers null");
+    eq(stray.user, null, "and so does a user the client has never seen");
+    eq(stray.guild === guild, true, "while its guild still resolves");
+
+    // Equality is over the fields the frame exists to change.
+    // Each of these differs from `again` in exactly one field, so the assertion
+    // fails only for the reason it names: a fixture that also dropped a
+    // per-platform status would answer false for the wrong reason.
+    const again: any = new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "online", client_status: { desktop: "online" },
+      activities: [{ name: "Chess", type: 0 }] }, bot);
+    eq(delivered.equals(again), true, "two presences with the same state are equal");
+    eq(again.equals(new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "dnd", client_status: { desktop: "online" },
+      activities: [{ name: "Chess", type: 0 }] }, bot)), false,
+      "and a changed status is not");
+    eq(again.equals(new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "online", client_status: { desktop: "online" },
+      activities: [] }, bot)), false,
+      "nor is a different activity list");
+    eq(again.equals(new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "online", activities: [{ name: "Chess", type: 0 }] }, bot)), false,
+      "nor is a presence that carries no per-platform status at all");
+    eq(again.equals(new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "online", client_status: { desktop: "dnd" },
+      activities: [{ name: "Chess", type: 0 }] }, bot)), false,
+      "nor a presence that differs only in its per-platform status");
+    eq(again.equals(new Presence({ user: { id: USER }, guild_id: GUILD,
+      status: "online", client_status: { desktop: "online" },
+      activities: [{ name: "Poker", type: 0 }] }, bot)), false,
+      "nor one whose activity list names something else");
+
+    // A presence with no client still answers what its payload says, and null
+    // for everything that would need a cache to look in.
+    const bare: any = new Presence({ user: { id: USER }, status: "online" });
+    eq(bare.guild, null, "a client-less presence answers null for its guild");
+    eq(bare.user, null, "and for its user");
+    eq(bare.status, "online", "while its own status still resolves");
+  });
+
   await area("guild-emoji-events", async () => {
     const bot: any = wired();
     bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [], members: [],
