@@ -1055,7 +1055,7 @@ export class Client extends Emitter {
     // and `sound.url` was undefined with it.
     if (event === "guildSoundboardSoundCreate" || event === "guildSoundboardSoundUpdate") {
       const guild: any = this.guilds.get(data.guild_id);
-      const sound = new SoundboardSound(data);
+      const sound = new SoundboardSound(this, data);
       if (guild !== undefined) { guild.soundboardSounds.set(sound.soundId, sound); }
       this._emitSafe(event === "guildSoundboardSoundCreate"
         ? Events.GuildSoundboardSoundCreate : Events.GuildSoundboardSoundUpdate, sound);
@@ -1079,7 +1079,7 @@ export class Client extends Emitter {
       if (guild !== undefined) {
         guild.soundboardSounds.clear();
         for (const snd of data.soundboard_sounds ?? []) {
-          guild.soundboardSounds.set(snd.sound_id, new SoundboardSound(snd));
+          guild.soundboardSounds.set(snd.sound_id, new SoundboardSound(this, snd));
         }
       }
       this._emitSafe(Events.GuildSoundboardSoundsUpdate, data);
@@ -1218,7 +1218,7 @@ export class Client extends Emitter {
     const out: Collection = new Collection();
     const list: any[] = data === null || data === undefined ? [] : data;
     for (const sound of list) {
-      out.set(sound.sound_id, new SoundboardSound(sound));
+      out.set(sound.sound_id, new SoundboardSound(this, sound));
     }
     return out;
   }
