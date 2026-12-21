@@ -17,6 +17,7 @@ import {
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  GuildPreview,
   Webhook,
   GuildScheduledEvent,
   Attachment,
