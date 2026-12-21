@@ -112,21 +112,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 113 |
-| class members | 1550 |
+| exported classes in `src/` | 114 |
+| class members | 1558 |
 | case files under `tests/cases/` | 47 |
-| case areas | 394 |
-| assertions | 3408 |
+| case areas | 395 |
+| assertions | 3436 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 71 |
-| reference members not here | 305 |
+| reference classes present here | 72 |
+| reference members not here | 307 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **71 of those classes exist here, and 305 members the
+and 1843 declared members. **72 of those classes exist here, and 307 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.

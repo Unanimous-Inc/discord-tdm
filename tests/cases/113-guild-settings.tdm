@@ -18,7 +18,7 @@ import {
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   GuildSoundboardSoundManager, GuildEmoji, GuildEmojiManager, GuildEmojiRoleManager,
-  GuildStickerManager, GuildBan, GuildBanManager,
+  GuildStickerManager, GuildBan, GuildBanManager, GuildInviteManager,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -1232,6 +1232,108 @@ export async fn run(): void {
     eq(bare.guild, null, "a client-less ban answers null for its guild");
     eq(bare.fetch(), null, "and null for a fetch it cannot make");
     eq(bare.reason, "no client", "while its own reason still resolves");
+  });
+
+  // A guild's invites: creating one is a POST on the channel it is for, and the
+  // manager is where a bot keeps the codes it made. `guild.invites` did not
+  // exist, so every one of those was a hand-built request.
+  await area("guild-invites", () => {
+    const wire: any = wired();
+    const fake: any = wire.fake;
+    const client: any = wire.client;
+    const GUILD: string = "900000000000000171";
+    const CHANNEL: string = "800000000000000171";
+    const guild: any = new Guild(client, { id: GUILD, name: "Invites",
+      owner_id: "1", member_count: 1, roles: [], members: [],
+      channels: [{ id: CHANNEL, type: 0, name: "general", guild_id: GUILD,
+        position: 0, permission_overwrites: [] }] });
+    client.guilds.set(GUILD, guild);
+    const invites: any = guild.invites;
+    const inviteData: any = (code: string, extra: any = null): any => {
+      const out: any = { code: code, guild: { id: GUILD, name: "Invites" },
+        channel: { id: CHANNEL, name: "general", type: 0 },
+        created_at: "2024-01-01T00:00:00.000000+00:00", uses: 0,
+        max_uses: 0, max_age: 0, temporary: false };
+      if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+      return out;
+    };
+
+    check(invites is GuildInviteManager, "a guild's invites are a manager");
+    eq(invites.guild === guild, true, "which answers its guild");
+    eq(invites.cache.size, 0, "and starts holding nothing");
+
+    // Creating is one POST on the channel's invite route, with the caller's
+    // camelCase options renamed to the fields Discord reads.
+    fake.reset();
+    fake.answer(200, JSON.stringify(inviteData("abc123", { max_uses: 5,
+      max_age: 60 })));
+    const made: any = invites.create(CHANNEL,
+      { maxAge: 60, maxUses: 5, temporary: false, unique: true }, "open doors");
+    eq(fake.last.method, "POST", "creating an invite asks with POST");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/800000000000000171/invites",
+      "on the channel the invite is for");
+    eq(fake.body().max_age, 60, "with the age the caller asked for");
+    eq(fake.body().max_uses, 5, "and the uses");
+    eq(fake.body().temporary, false, "and a false flag sent as false");
+    eq(fake.body().unique, true, "and the uniqueness switch");
+    eq(fake.header(-1, "x-audit-log-reason"), "open%20doors",
+      "with the reason on the audit-log header");
+    eq(made is Invite, true, "and the answer is an Invite");
+    eq(made.code, "abc123", "carrying the code the guild made");
+    eq(invites.cache.get("abc123") === made, true,
+      "which the manager holds by that code");
+
+    // An option the caller did not pass is not sent as a zero: a `max_age: 0`
+    // would mean "never expires" rather than "the caller said nothing".
+    fake.reset();
+    fake.answer(200, JSON.stringify(inviteData("def456")));
+    invites.create(CHANNEL, { maxUses: 1 });
+    eq(hasKey(fake.body(), "max_age"), false,
+      "an option the caller never named is not in the body");
+    eq(fake.body().max_uses, 1, "while the one they did name is");
+
+    // Fetching one invite is a GET on the invite's own route, and
+    // `withCounts` is Discord's `with_counts` query.
+    fake.reset();
+    fake.answer(200, JSON.stringify(inviteData("abc123", { approximate_member_count: 12 })));
+    const one: any = invites.fetch("abc123", { withCounts: true });
+    eq(fake.last.method, "GET", "fetching an invite asks with GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/invites/abc123?with_counts=true",
+      "on the invite's own route, with the counts it was asked for");
+    eq(one.code, "abc123", "and answers the invite that code names");
+
+    // No code is the guild's invite list, one GET and one Invite per entry.
+    fake.reset();
+    fake.answer(200, JSON.stringify([inviteData("aaa111"), inviteData("bbb222")]));
+    const list: any = invites.fetch();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/invites",
+      "the guild's own invite list is its plural route");
+    eq(list.size, 2, "answering one invite per entry");
+    eq(invites.cache.get("bbb222") === list.get("bbb222"), true,
+      "and the manager holds every code it answered");
+
+    // Deleting is the invite's own route, and the cache must not keep a code
+    // that can no longer be used.
+    fake.reset();
+    fake.answer(204, "");
+    invites.delete("bbb222", "expired");
+    eq(fake.last.method, "DELETE", "deleting an invite asks with DELETE");
+    eq(fake.last.url, "https://discord.com/api/v10/invites/bbb222",
+      "on the invite's own route");
+    eq(fake.header(-1, "x-audit-log-reason"), "expired", "with its reason");
+    eq(invites.cache.has("bbb222"), false, "and the deleted code leaves the cache");
+
+    // A manager with no client cannot build an invite, and it says so rather
+    // than sending a request into nothing.
+    const orphan: any = new GuildInviteManager(null, GUILD);
+    eq(orphan.guild, null, "a client-less manager answers null for its guild");
+    const before: number = fake.count;
+    eq(orphan.create(CHANNEL, { maxUses: 1 }), null,
+      "and null for a create it cannot make");
+    eq(fake.count, before, "without a request leaving the process");
   });
 
 }
