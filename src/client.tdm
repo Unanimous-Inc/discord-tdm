@@ -14,7 +14,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji,
+  SKU, Entitlement, Emoji, StickerPack,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1120,6 +1120,28 @@ export class Client extends Emitter {
     // the top as well made every handler below fire twice, once with the raw
     // object and once with the structure built from it.
     this._emitSafe(event, data);
+  }
+
+  // ---- stickers -----------------------------------------------------------
+
+  // Discord's own sticker packs, keyed by pack id, or one pack when the caller
+  // names it. These are not a guild's stickers: a bot that offers them in a
+  // picker has no guild to ask, so the list route is the only way in.
+  fetchStickerPacks(options: any = null): any {
+    if (options !== null && options.packId !== undefined) {
+      return new StickerPack(this.rest.get(Routes.stickerPack(options.packId)));
+    }
+    const data: any = this.rest.get(Routes.stickerPacks());
+    const out: Collection = new Collection();
+    const packs: any[] = data === null || data === undefined ? [] : data.sticker_packs;
+    for (const pack of packs) { out.set(pack.id, new StickerPack(pack)); }
+    return out;
+  }
+
+  // The name this method shipped under for years; the reference keeps it as a
+  // deprecated alias of the same call, so a bot written against it still runs.
+  fetchPremiumStickerPacks(): any {
+    return this.fetchStickerPacks();
   }
 
   // ---- monetization -------------------------------------------------------
