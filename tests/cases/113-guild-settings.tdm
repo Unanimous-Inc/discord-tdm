@@ -17,7 +17,7 @@ import {
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
-  GuildSoundboardSoundManager,
+  GuildSoundboardSoundManager, GuildEmoji, GuildEmojiManager, GuildEmojiRoleManager,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -597,6 +597,182 @@ export async fn run(): void {
     eq(sounds.cache.has("940000000000000045"), false, "and it leaves the cache");
   });
 
+  // A guild's emojis are a manager, as the reference answers them: the cache the
+  // gateway fills plus the four routes that change it, and each emoji is the
+  // guild-shaped object rather than the reaction-shaped one. Everything asserted
+  // here is either an identity the cache guarantees or a request that left.
+  await area("guild-emojis", () => {
+    const wire: any = wired();
+    const GUILD: string = "900000000000000021";
+    const guild: any = new Guild(wire.client, {
+      id: GUILD, name: "Emojis", icon: null, owner_id: "1", member_count: 1,
+      roles: [
+        { id: GUILD, name: "@everyone", color: 0, position: 0, permissions: "0",
+          managed: false, mentionable: false, hoist: false },
+        { id: "930000000000000021", name: "cat", color: 0, position: 1,
+          permissions: "0", managed: false, mentionable: true, hoist: false },
+      ],
+      emojis: [
+        { id: "940000000000000061", name: "wave", animated: false,
+          managed: false, available: true, require_colons: true,
+          roles: ["930000000000000021"],
+          user: userData({ id: "920000000000000061", username: "bo" }) },
+        { id: "940000000000000062", name: "spin", animated: true,
+          managed: true, available: true, require_colons: true, roles: [] },
+      ],
+    });
+    wire.client.guilds.set(GUILD, guild);
+    const emojis: any = guild.emojis;
+
+    check(emojis is GuildEmojiManager,
+      "a guild's emojis are a manager, not a bare collection");
+    eq(emojis.guild === guild, true, "which answers the guild it belongs to");
+    eq(emojis.cache.size, 2, "and holds the emojis the payload carried");
+    const wave: any = emojis.cache.get("940000000000000061");
+    check(wave is GuildEmoji, "each one a guild emoji, not the reaction shape");
+    eq(wave.managed, false, "with its own managed flag");
+    eq(wave.requiresColons, true, "its own colon flag");
+    eq(wave.url, "https://cdn.discordapp.com/emojis/940000000000000061.png",
+      "and its own url");
+    eq(emojis.cache.get("940000000000000062").url,
+      "https://cdn.discordapp.com/emojis/940000000000000062.gif",
+      "an animated one answering the gif");
+    eq(wave.author === wire.client.users.get("920000000000000061"), true,
+      "the uploader is the user object the cache holds");
+    eq(emojis.cache.get("940000000000000062").author, null,
+      "and a payload without a user answers null rather than a guess");
+
+    // A managed emoji belongs to an integration and is not the caller's to
+    // delete, which is what `deletable` answers.
+    eq(wave.deletable, true, "an emoji this client could delete says so");
+    eq(emojis.cache.get("940000000000000062").deletable, false,
+      "a managed one says not");
+
+    // The roles allowed to use it are a manager of their own, and its three
+    // writes are one PATCH each carrying the list it computed.
+    const roles: any = wave.roles;
+    check(roles is GuildEmojiRoleManager,
+      "an emoji's roles are the manager the reference answers");
+    eq(roles.cache.size, 1, "holding the roles the payload named");
+    eq(roles.cache.get("930000000000000021") === guild.roles.get(
+      "930000000000000021"), true, "as the guild's own role objects");
+
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000061",
+      name: "wave", roles: ["930000000000000021", "930000000000000022"] }));
+    roles.add(["930000000000000022"]);
+    eq(wire.fake.last.method, "PATCH", "adding a role asks with PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000021/emojis/" +
+        "940000000000000061", "on the emoji's own route");
+    eq(wire.fake.body().roles.join(","), "930000000000000021,930000000000000022",
+      "carrying the union rather than only the new role");
+    eq(wave.roleIds.join(","), "930000000000000021,930000000000000022",
+      "and the emoji reads the list that came back");
+
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000061",
+      name: "wave", roles: [] }));
+    roles.remove(["930000000000000021", "930000000000000022"]);
+    eq(wire.fake.body().roles.length, 0, "removing takes the listed roles out");
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000061",
+      name: "wave", roles: ["930000000000000022"] }));
+    roles.set(["930000000000000022"]);
+    eq(wire.fake.body().roles.join(","), "930000000000000022",
+      "and setting replaces the list whole");
+
+    // Creating an emoji is one POST whose `image` is the file as a data URI: the
+    // caller's `attachment` goes out under the API's own name for it.
+    wire.fake.answer(201, JSON.stringify({ id: "940000000000000063",
+      name: "party", roles: [], managed: false, available: true,
+      require_colons: true, animated: false }));
+    const made: any = emojis.create({ name: "party",
+      attachment: "data:image/png;base64,AAAA", roles: [] });
+    eq(wire.fake.last.method, "POST", "creating an emoji asks with POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000021/emojis",
+      "on the guild's emoji route");
+    const body: any = wire.fake.body();
+    eq(body.name, "party", "with the name the caller gave");
+    eq(body.image, "data:image/png;base64,AAAA",
+      "and the attachment sent as the API's image");
+    eq(hasKey(body, "attachment"), false,
+      "never under the caller's own name");
+    eq(emojis.cache.get("940000000000000063") === made, true,
+      "and the manager's cache holds it before the caller asks again");
+
+    // One emoji by id is a GET; a cached one costs nothing until `force`.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000064",
+      name: "pong", roles: [] }));
+    const one: any = emojis.fetch("940000000000000064");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000021/emojis/" +
+        "940000000000000064", "fetching one emoji names it on its own route");
+    const count: number = wire.fake.count;
+    eq(emojis.fetch("940000000000000064") === one, true,
+      "a cached emoji answers without a request");
+    eq(wire.fake.count, count, "which is what costs nothing");
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000064",
+      name: "pong", roles: [] }));
+    emojis.fetch("940000000000000064", { force: true });
+    eq(wire.fake.count, count + 1, "unless the caller forces the request");
+
+    // Every emoji of the guild is one GET on the plural route, and it fills the
+    // cache with the objects it answers.
+    wire.fake.answer(200, JSON.stringify([
+      { id: "940000000000000065", name: "tick", roles: [] },
+      { id: "940000000000000066", name: "tock", roles: [] },
+    ]));
+    const all: any = emojis.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000021/emojis",
+      "fetching every emoji asks the guild's route");
+    eq(all.size, 2, "and answers the ones it lists");
+    eq(emojis.cache.get("940000000000000066").name, "tock",
+      "filling the cache with them");
+
+    // An edit through the manager patches the object the cache already holds,
+    // so a handler holding the emoji reads the new name.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000065",
+      name: "tick-tock", roles: [] }));
+    const edited: any = emojis.edit("940000000000000065", { name: "tick-tock" });
+    eq(edited === emojis.cache.get("940000000000000065"), true,
+      "and edits the cached emoji rather than a copy of it");
+    eq(edited.name, "tick-tock", "so the cache reads the new name");
+
+    // Deleting is one DELETE, and it leaves the cache: an emoji that is gone
+    // must not be handed to the next handler.
+    const doomed: any = emojis.cache.get("940000000000000066");
+    doomed.delete("obsolete");
+    eq(wire.fake.last.method, "DELETE", "deleting an emoji asks with DELETE");
+    eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "obsolete",
+      "with the reason on the audit-log header");
+    eq(emojis.cache.has("940000000000000066"), false, "and it leaves the cache");
+
+    // Who uploaded one is a second request on the emoji's own route, which is
+    // where the payload carries the user at all.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000065",
+      name: "tick-tock", roles: [],
+      user: userData({ id: "920000000000000062", username: "cy" }) }));
+    const author: any = emojis.fetchAuthor("940000000000000065");
+    eq(author.id, "920000000000000062", "the author comes from the emoji route");
+    eq(author === wire.client.users.get("920000000000000062"), true,
+      "as the user object the cache holds");
+
+    // Resolving an emoji as a caller writes it, and equality on the fields an
+    // edit can change.
+    eq(emojis.resolveIdentifier("tick-tock") ===
+      emojis.cache.get("940000000000000065"), true,
+      "an emoji resolves by name");
+    eq(emojis.resolveIdentifier("tick-tock:940000000000000065") ===
+      emojis.cache.get("940000000000000065"), true,
+      "and by the name:id form a route takes");
+    eq(emojis.resolveIdentifier("940000000000000099"), null,
+      "an emoji the cache has never held answers null, not a stub");
+    const twin: any = new GuildEmoji(wire.client, GUILD,
+      { id: "940000000000000065", name: "tick-tock", roles: [] });
+    eq(edited.equals(twin), true, "two reads of one emoji are equal");
+    eq(edited.equals(wave), false, "and two emoji are not");
+  });
+
   await area("guild-equals", () => {
     const wire: any = wired();
     const payload: any = {
@@ -748,8 +924,9 @@ export async fn run(): void {
       member_count: 0, roles: [],
     });
 
-    // discord.js's fetchEmojis answers a collection keyed by id, and each entry is
-    // the Emoji structure the rest of the tree already builds.
+    // fetchEmojis answers a collection keyed by id, and each entry is the guild
+    // emoji the manager holds: asking the guild's manager is what a second copy
+    // of the same emoji would otherwise cost.
     answered(fake, [
       { id: "900000000000000141", name: "party", animated: false, roles: [] },
       { id: "900000000000000142", name: "wave", animated: true, roles: [] },

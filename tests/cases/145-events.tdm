@@ -19,7 +19,7 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import { Shard } from "../../src/shards.tdm";
 import { Events } from "../../src/constants.tdm";
-import { SoundboardSound, User } from "../../src/structures.tdm";
+import { SoundboardSound, User, GuildEmoji } from "../../src/structures.tdm";
 
 const GUILD = "900000000000000001";
 const CHANNEL = "800000000000000001";
@@ -111,11 +111,11 @@ fn dispatchTable(): any[] {
     ["presenceUpdate", "PRESENCE_UPDATE",
       { guild_id: GUILD, user: { id: USER }, status: "online", activities: [] }],
     ["emojiCreate", "GUILD_EMOJI_CREATE",
-      { id: "940000000000000001", name: "wave", animated: false }],
+      { guild_id: GUILD, id: "940000000000000001", name: "wave", animated: false }],
     ["emojiUpdate", "GUILD_EMOJI_UPDATE",
-      { id: "940000000000000001", name: "party", animated: false }],
+      { guild_id: GUILD, id: "940000000000000001", name: "party", animated: false }],
     ["emojiDelete", "GUILD_EMOJI_DELETE",
-      { id: "940000000000000001", name: "party", animated: false }],
+      { guild_id: GUILD, emoji_id: "940000000000000001" }],
     ["channelPinsUpdate", "CHANNEL_PINS_UPDATE",
       { channel_id: CHANNEL, last_pin_timestamp: "2024-01-01T00:00:00Z" }],
     ["userUpdate", "USER_UPDATE",
@@ -400,6 +400,37 @@ export async fn run(): void {
   // fired, `box.fired` was 1, and the object it was handed was a snake_case
   // object where `soundId` and `url` are undefined. Nothing crashed, so the
   // table above passed while the payload was wrong.
+  // The emoji frames answer a `GuildEmoji`. They used to answer `new Emoji(...)`,
+  // the reaction-shaped object: the handler fired and `box.fired` was 1, while
+  // `emoji.managed`, `emoji.available` and `emoji.roles` were undefined and the
+  // guild's cache never learned about the emoji at all. The delete fixture also
+  // carried `id` where Discord sends `emoji_id`, which is the same bug wearing a
+  // different field name.
+  await area("guild-emoji-events", async () => {
+    const bot: any = wired();
+    bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [], members: [],
+      channels: [], emojis: [] });
+    const guild: any = bot.guilds.get(GUILD);
+    let seen: any = null;
+    bot.on(Events.GuildEmojiCreate, (emoji: any) => { seen = emoji; });
+
+    bot._dispatch("GUILD_EMOJI_CREATE", { guild_id: GUILD,
+      id: "940000000000000051", name: "wave", animated: false,
+      managed: false, available: true, require_colons: true, roles: [] });
+    check(seen is GuildEmoji, "an emoji frame answers a guild emoji");
+    eq(seen.name, "wave", "carrying the name the frame carried");
+    eq(seen.managed, false, "and its own managed flag, which a raw payload lost");
+    eq(seen.url, "https://cdn.discordapp.com/emojis/940000000000000051.png",
+      "and its own url");
+    eq(guild.emojis.cache.get("940000000000000051") === seen, true,
+      "the guild's manager holds it before the next handler reads it");
+
+    bot._dispatch("GUILD_EMOJI_DELETE", { guild_id: GUILD,
+      emoji_id: "940000000000000051" });
+    eq(guild.emojis.cache.has("940000000000000051"), false,
+      "and a delete frame takes it out again");
+  });
+
   await area("guild-sounds", async () => {
     const bot: any = wired();
     bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [], members: [],
