@@ -1,0 +1,116 @@
+// A caller's cancellation is the whole story.
+//
+// Every call in this library goes through `rest.request`, so a cancellation has
+// to behave the same at each boundary of it:
+//
+//   const controller = new AbortController();
+//   const sent = fetchSomething({ signal: controller.signal });
+//   controller.abort();
+//
+// The reference (fetch, and discord.js's REST) rejects a cancelled call with an
+// error whose `name` is "AbortError" -- not with a TypeError from a reader that
+// was torn down under it -- and a cancelled call is not retried, or one cancelled
+// call quietly becomes a second one.
+//
+// This tree had no signal on any request, so a caller had no way to cancel and
+// nothing to switch on. The three areas below are the three boundaries: before
+// anything opens, while the answer is in flight, and a cancellation that races
+// an answer which would otherwise have started a wait.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { RequestAbortedError, RateLimitError } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake, rest: client.rest };
+}
+
+// A signal, as this layer reads one: anything with an `aborted` boolean.
+fn signal(aborted: boolean = false): any {
+  return { aborted: aborted };
+}
+
+export async fn run(): void {
+  await area("abort: a signal that is already aborted", () => {
+    const wire: any = wired();
+
+    let refused: any = null;
+    try {
+      wire.rest.get("/guilds/" + GUILD, { signal: signal(true) });
+    } catch (e) {
+      refused = e;
+    }
+
+    check(refused instanceof RequestAbortedError, "the call rejects as an abort");
+    eq(refused.name, "AbortError", "with the name a caller switches on");
+    check(String(refused).indexOf("/guilds/" + GUILD) >= 0,
+      "and a sentence that names the route it never sent");
+    // The assertion that catches a signal checked after the fetch: no request
+    // may have left the library at all.
+    eq(wire.fake.count, 0, "and no request was made");
+  });
+
+  await area("abort: cancelled while the answer is in flight", () => {
+    const wire: any = wired();
+    const sig: any = signal(false);
+    wire.fake.onSend = () => { sig.aborted = true; };
+    wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "tandem" }));
+
+    let refused: any = null;
+    let answered: any = null;
+    try {
+      answered = wire.rest.get("/guilds/" + GUILD, { signal: sig });
+    } catch (e) {
+      refused = e;
+    }
+
+    eq(wire.fake.count, 1, "one request went out");
+    check(answered === null, "the answer is thrown away rather than parsed");
+    check(refused instanceof RequestAbortedError,
+      "and the caller gets the cancellation it asked for");
+    eq(refused.name, "AbortError", "named as an abort");
+    eq(wire.fake.at(0).signal, sig, "the transport was handed the same signal");
+  });
+
+  await area("abort: a cancellation is never a rate limit", () => {
+    const wire: any = wired();
+    const sig: any = signal(false);
+    wire.fake.onSend = () => { sig.aborted = true; };
+    // A 429 that would otherwise be read as a wait the caller must serve.
+    wire.fake.answer(429, JSON.stringify({ retry_after: 4.5, global: false }));
+
+    let refused: any = null;
+    try {
+      wire.rest.get("/guilds/" + GUILD, { signal: sig });
+    } catch (e) {
+      refused = e;
+    }
+
+    check(refused instanceof RequestAbortedError,
+      "the abort wins over the rate limit");
+    check(!(refused instanceof RateLimitError),
+      "so a cancelled call cannot become a wait and a second send");
+    eq(wire.fake.count, 1, "still exactly one request");
+  });
+
+  await area("abort: a signal that is never aborted changes nothing", () => {
+    const wire: any = wired();
+    const sig: any = signal(false);
+    wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "tandem" }));
+
+    const data: any = wire.rest.get("/guilds/" + GUILD, { signal: sig });
+
+    eq(data.name, "tandem", "the answer comes back as it always did");
+    eq(wire.fake.count, 1, "one request");
+    eq(wire.fake.at(0).signal, sig, "with the signal handed through");
+    eq(wire.rest.lastStatus, 200, "and the status still recorded");
+  });
+}

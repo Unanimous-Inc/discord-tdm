@@ -788,6 +788,29 @@ export class HTTPError {
   }
 }
 
+// A call the caller cancelled. The reference's own abort surfaces as an error
+// named `AbortError`, so `name` is what a caller switches on -- the class is
+// this tree's, and the name is what a port from fetch already checks.
+export class RequestAbortedError {
+  name: string = "AbortError";
+  method: string = "";
+  path: string = "";
+
+  constructor(method: string, path: string) {
+    this.method = method;
+    this.path = path;
+  }
+
+  get message(): string {
+    return "The request was aborted (" + this.method + " " + this.path + ")";
+  }
+
+  toString(): string {
+    return "AbortError: " + this.method + " " + this.path + " was aborted";
+  }
+}
+
+
 export class RateLimitError {
   // Milliseconds, rounded up, which is what a wait loop schedules on.
   retryAfter: number = 0;
