@@ -2161,6 +2161,16 @@ export class Message {
 
   // Pinning needs ReadMessageHistory and PinMessages in the channel; a DM
   // answers true because the reference does not police a DM's pins.
+  // Discord's bulk delete refuses any message older than two weeks, and
+  // refuses a channel the bot cannot manage; a caller that filters for this
+  // sends one call that succeeds instead of one that fails whole.
+  get bulkDeletable(): boolean {
+    if (this.guildId === "") { return false; }
+    const age: number = Date.now() - this.createdTimestamp;
+    if (age >= 1209600000) { return false; }
+    return this.deletable;
+  }
+
   get pinnable(): boolean {
     if (this.guildId === "") { return true; }
     const channel: any = this.client.channels.get(this.channelId);

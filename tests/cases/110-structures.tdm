@@ -4301,6 +4301,59 @@ export async fn run(): void {
     eq(ended.channelId, CHANNEL, "in the channel that ended it");
   });
 
+  // Bulk delete is one request over many messages, and Discord refuses the whole
+  // call when any message in it is older than two weeks. `bulkDeletable` is the
+  // filter that keeps a bot's sweep from failing on its own history.
+  await area("message-bulk-deletable", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    client.user = new User(client, {
+      id: "100000000000000001", username: "bot", discriminator: "0",
+    });
+    const guild = new Guild(client, {
+      id: "900000000000000081", name: "Sweep", icon: null,
+      owner_id: "100000000000000001", member_count: 1,
+      roles: [
+        { id: "900000000000000081", name: "@everyone", color: 0, hoist: false,
+          position: 0, permissions: String(PermissionFlagsBits.ViewChannel),
+          managed: false, mentionable: false },
+        { id: "900000000000000082", name: "mod", color: 0, hoist: false,
+          position: 3, permissions: String(PermissionFlagsBits.ManageMessages),
+          managed: false, mentionable: false },
+      ],
+      members: [
+        { user: { id: "100000000000000001", username: "bot", discriminator: "0" },
+          roles: ["900000000000000082"], joined_at: "2024-01-01T00:00:00Z" },
+      ],
+    });
+    client.guilds.set(guild.id, guild);
+    const channel = new TextChannel(client, {
+      id: "910000000000000081", type: 0, name: "sweep", guild_id: guild.id,
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    client.channels.set(channel.id, channel);
+    guild.channels.set(channel.id, channel);
+
+    const fresh = new Message(client, messageData(SnowflakeUtil.generate(),
+      { guild_id: guild.id, channel_id: channel.id }));
+    eq(fresh.deletable, true, "the bot may delete it");
+    eq(fresh.bulkDeletable, true, "and it is young enough to sweep");
+
+    // Two weeks is the line Discord draws, and a message past it makes the whole
+    // batch fail rather than skipping itself.
+    const old = new Message(client, messageData(
+      SnowflakeUtil.generate(Date.now() - 15 * 24 * 60 * 60 * 1000),
+      { guild_id: guild.id, channel_id: channel.id }));
+    eq(old.deletable, true, "an old message is still deletable one at a time");
+    eq(old.bulkDeletable, false, "but it cannot be swept");
+
+    // A direct message is not in a guild, so there is nothing to sweep.
+    const dm = new Message(client, messageData(SnowflakeUtil.generate(),
+      { guild_id: null, channel_id: "910000000000000082" }));
+    eq(dm.bulkDeletable, false, "a direct message is never bulk deletable");
+  });
+
 }
 
 
