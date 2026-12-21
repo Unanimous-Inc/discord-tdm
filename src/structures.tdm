@@ -575,6 +575,15 @@ export class GuildMember {
   avatarDecorationData: any = null;
   flags: number;
 
+  // The member's presence, out of the guild's own cache, which is where a
+  // `presenceUpdate` puts it. A member who has never been seen online answers
+  // null rather than an offline presence this tree invented.
+  get presence(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.presences.cache.get(this.user.id) ?? null;
+  }
+
   constructor(client: any, guildId: string, data: any) {
     this.client = client;
     this.raw = data;
@@ -3153,6 +3162,7 @@ export class Guild {
   soundboardSounds: GuildSoundboardSoundManager;
   emojis: GuildEmojiManager;
   stickers: GuildStickerManager;
+  presences: PresenceManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3215,11 +3225,21 @@ export class Guild {
         this.emojis.cache.set(emoji.id, emoji);
       }
     }
+    this.presences = new PresenceManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
         const sticker = new Sticker(raw, client, this.id);
         this.stickers.cache.set(sticker.id, sticker);
+      }
+    }
+    // A guild payload carries the presences it knows, keyed by user id. A guild
+    // with nobody online sends no key at all, so the cache stays empty rather
+    // than holding a null.
+    if (hasKey(data, "presences")) {
+      for (const raw of data.presences) {
+        const presence = new Presence(raw, client);
+        this.presences.cache.set(presence.userId, presence);
       }
     }
     if (hasKey(data, "roles")) {
@@ -4368,21 +4388,101 @@ export class Activity {
   toString(): string { return this.name; }
 }
 
+// Where a guild's presences live: the cache the gateway keeps in step, keyed by
+// user id. The reference answers a `PresenceManager` here, and this is the same
+// shape without the inherited machinery - a presence has no route, so the cache
+// is the whole of it.
+export class PresenceManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+}
+
 export class Presence {
+  client: any;
+  raw: any;
   userId: string;
   guildId: string;
   status: string;
   activities: Activity[];
   clientStatus: any;
-  constructor(data: any) {
+
+  // The client is what makes the rest reachable: without it a presence can say
+  // who it is about but not hand back that user, that member or that guild. It is
+  // optional because a presence built from a payload alone is still a presence.
+  constructor(data: any, client: any = null) {
+    this.client = client;
+    this.raw = data;
     this.userId = data.user.id;
-    this.guildId = data.guild_id === undefined ? "" : data.guild_id;
+    this.guildId = data.guild_id === undefined || data.guild_id === null
+      ? "" : data.guild_id;
     this.status = data.status;
     this.clientStatus = data.client_status;
     this.activities = [];
     if (data.activities !== undefined) {
       for (const a of data.activities) { this.activities.push(new Activity(a)); }
     }
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // The user this presence is about, out of the client's cache: a presence names
+  // a `user.id` and carries no user object of its own.
+  get user(): any {
+    if (this.client === null) { return null; }
+    return this.client.users.get(this.userId) ?? null;
+  }
+
+  // The member this presence is about, out of the guild's cache. A presence for
+  // someone this client has never seen as a member of that guild answers null
+  // rather than a member built from the presence, which carries no roles, no
+  // nickname and no join date.
+  get member(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.members.get(this.userId) ?? null;
+  }
+
+  // Two presences are the same when every field a `presenceUpdate` can change is
+  // the same: who the presence is about, the one status Discord shows, the three
+  // per-platform statuses, and the activities in order. Each is compared rather
+  // than folded together, so a field added to the reference later cannot come
+  // back equal by being ignored here.
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    if (other.userId !== this.userId || other.guildId !== this.guildId) {
+      return false;
+    }
+    if (other.status !== this.status) { return false; }
+    if (this._clientStatus() !== other._clientStatus()) { return false; }
+    if (other.activities.length !== this.activities.length) { return false; }
+    for (let i = 0; i < this.activities.length; i++) {
+      if (this.activities[i].name !== other.activities[i].name) { return false; }
+    }
+    return true;
+  }
+
+  // The per-platform statuses as one comparable string: Discord sends desktop,
+  // mobile and web, any of which may be absent.
+  _clientStatus(): string {
+    const parts: string[] = [];
+    for (const platform of ["desktop", "mobile", "web"]) {
+      parts.push(optional(this.clientStatus, platform, ""));
+    }
+    return parts.join("|");
   }
 
   // The first activity that carries a picture, as discord.js answers it: a
