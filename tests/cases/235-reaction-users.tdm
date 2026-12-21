@@ -1,0 +1,130 @@
+// Who reacted, asked the way the reference asks it.
+//
+// In the reference `reaction.users` is a manager, and the ask is `fetch`:
+//
+//   const users = await reaction.users.fetch({ limit: 100 });
+//   await reaction.users.remove(member);           // this reader's reaction
+//
+// `fetch` answers a Collection of Users keyed by id, `limit` and `after` page
+// through the list, and `remove` deletes one reader's reaction.
+//
+// This tree answered `reaction.users` with a getter that fetched immediately and
+// handed back Discord's raw JSON: no ids as keys, no User structures, no way to
+// page, and no way to take a reaction off except by rebuilding the route
+// yourself. A reaction of a thousand readers is the case those three matter for.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Message, User } from "../../src/structures.tdm";
+import { RequestAbortedError } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "910000000000000001";
+const MESSAGE: string = "920000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const message = new Message(client, {
+    id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD, content: "vote",
+    author: { id: "700000000000000001", username: "tandem", discriminator: "0000" },
+    timestamp: "2026-12-20T00:00:00.000000+00:00", edited_timestamp: null,
+    tts: false, mention_everyone: false, pinned: false, type: 0, flags: 0,
+    embeds: [], attachments: [], components: [],
+    reactions: [
+      { count: 2, me: false, emoji: { id: null, name: "✅" } },
+      { count: 1, me: false, emoji: { id: "5", name: "wave" } },
+    ],
+  });
+  return { client: client, fake: fake, message: message };
+}
+
+fn voters(): string {
+  return JSON.stringify([
+    { id: "700000000000000011", username: "ana", discriminator: "0000" },
+    { id: "700000000000000012", username: "bo", discriminator: "0000" },
+  ]);
+}
+
+export async fn run(): void {
+  await area("reaction users: fetch answers User structures", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, voters());
+
+    const users: any = wire.message.reactions[0].users.fetch();
+
+    eq(wire.fake.count, 1, "one request");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
+        "/reactions/%E2%9C%85", "a unicode reaction lists by its own encoded name");
+    eq(users.size, 2, "two readers");
+    check(users.get("700000000000000011") instanceof User,
+      "keyed by id, and the values are Users");
+    eq(users.get("700000000000000012").username, "bo", "with their name");
+  });
+
+  await area("reaction users: limit and after page through them", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, voters());
+
+    wire.message.reactions[1].users.fetch({ limit: 50, after: "700000000000000010" });
+
+    const url: string = wire.fake.last.url;
+    check(url.indexOf("limit=50") >= 0, "the limit is on the query");
+    check(url.indexOf("after=700000000000000010") >= 0, "and the cursor after it");
+    check(url.indexOf("/reactions/wave%3A5") >= 0,
+      "on the custom emoji's name:id route, escaped");
+  });
+
+  await area("reaction users: an empty answer is not the same as no answer", () => {
+    const wire: any = wired();
+    const manager: any = wire.message.reactions[0].users;
+
+    check(manager.fetched === false, "before any fetch the manager has not asked");
+    eq(manager.cache.size, 0, "and its cache is empty -- the same size a fetch of nobody answers");
+
+    wire.fake.answer(200, "[]");
+    const nobody: any = manager.fetch();
+
+    eq(nobody.size, 0, "a fetch that answers nobody is empty too");
+    check(manager.fetched === true,
+      "but the two states are distinguishable: this manager has asked");
+    check(wire.fake.count === 1, "and the second state cost a request");
+  });
+
+  await area("reaction users: a cancelled fetch sends nothing", () => {
+    const wire: any = wired();
+
+    let refused: any = null;
+    try {
+      wire.message.reactions[0].users.fetch({ signal: { aborted: true } });
+    } catch (e) {
+      refused = e;
+    }
+
+    check(refused instanceof RequestAbortedError, "the cancellation is honoured");
+    eq(wire.fake.count, 0, "and nothing left the library");
+  });
+
+  await area("reaction users: remove takes one reader's reaction off", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    wire.message.reactions[1].users.remove("700000000000000012");
+
+    eq(wire.fake.last.method, "DELETE", "a remove is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
+        "/reactions/wave%3A5/700000000000000012",
+      "on that reader's reaction route");
+
+    wire.fake.answer(204, "");
+    wire.message.reactions[0].users.remove();
+    check(wire.fake.last.url.endsWith("/reactions/%E2%9C%85/@me"),
+      "and with no argument it removes the client's own reaction");
+  });
+}

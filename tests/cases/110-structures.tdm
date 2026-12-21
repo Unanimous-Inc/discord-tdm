@@ -968,13 +968,13 @@ export async fn run(): void {
     }));
     fake.reset();
     fake.answer(200, "[]");
-    message.reactions[0].users;
+    message.reactions[0].users.fetch();
     eq(fake.last.url,
       "https://discord.com/api/v10/channels/910000000000000001/messages/" +
       "920000000000000051/reactions/wave", "a unicode reaction lists by name");
     fake.reset();
     fake.answer(200, "[]");
-    message.reactions[1].users;
+    message.reactions[1].users.fetch();
     eq(fake.last.url,
       "https://discord.com/api/v10/channels/910000000000000001/messages/" +
       "920000000000000051/reactions/wave%3A5",
