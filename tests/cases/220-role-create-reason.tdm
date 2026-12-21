@@ -1,0 +1,94 @@
+// Creating a role carries the reason the caller names.
+//
+// The reference creates a role from one options object, and the reason is one
+// of its fields rather than a second argument:
+//
+//   await guild.roles.create({ name: "Muted", color: 0x808080, reason: "mute role for the raid" });
+//
+// discord.js takes that `reason` out of the options and puts it on the
+// `X-Audit-Log-Reason` header -- it is not part of the role's body, which
+// Discord would ignore. This tree read name, colour, permissions, hoist and
+// mentionable and dropped the reason, so the role a bot created on a raid
+// appeared in the audit log with no explanation, which is the entry a human
+// reads to find out what the bot did and why.
+//
+// The reason stays a header and never becomes a body field, which the second
+// area pins: a `reason` key inside the body would be silently ignored by
+// Discord while looking like it worked.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, Role } from "../../src/structures.tdm";
+
+const GUILD: string = "900000000000000001";
+const ROLE: string = "1200000000000000009";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: GUILD, name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn roleData(): string {
+  return JSON.stringify({
+    id: ROLE, name: "Muted", color: 0x808080, hoist: false, position: 3,
+    permissions: "0", managed: false, mentionable: false, icon: null,
+    unicode_emoji: null,
+  });
+}
+
+fn reasonAt(fake: any, index: number): string {
+  return fake.header(index, "x-audit-log-reason");
+}
+
+export async fn run(): void {
+  await area("role create: the reason the caller named", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, roleData());
+
+    const role: any = wire.guild.createRole({
+      name: "Muted", color: 0x808080, reason: "mute role for the raid",
+    });
+
+    eq(wire.fake.at(0).method, "POST", "a create is a POST");
+    eq(wire.fake.at(0).url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/roles",
+      "on the guild's roles route");
+    eq(reasonAt(wire.fake, 0), "mute%20role%20for%20the%20raid",
+      "with the reason on the audit-log header");
+
+    check(role instanceof Role, "the answer is a Role");
+    eq(role.name, "Muted", "with the name it was created with");
+    eq(role.color, 0x808080, "and its colour");
+    check(wire.guild.roles.get(ROLE) === role, "and it is in the guild's roles");
+  });
+
+  await area("role create: the reason is a header, not a field", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, roleData());
+
+    wire.guild.createRole({ name: "Muted", reason: "mute role for the raid" });
+
+    const body: any = wire.fake.body(0);
+    check(body.reason === undefined,
+      "the body carries no reason key -- Discord ignores one there");
+    eq(body.name, "Muted", "the body still carries the role");
+  });
+
+  await area("role create: a caller who names none", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, roleData());
+
+    wire.guild.createRole({ name: "Plain" });
+
+    const headers: any = wire.fake.at(0).headers;
+    check(headers["x-audit-log-reason"] === undefined,
+      "a create with no reason sends no reason header");
+  });
+}
