@@ -1987,6 +1987,29 @@ export class Message {
     return this.client.componentCollector(opts);
   }
 
+  // The reference starts these waits from the message, not from the client, so
+  // a ported bot's `msg.createMessageComponentCollector({time: 60000})` was
+  // undefined and threw before it ever awaited anything. Both bind the message's
+  // own id, which is what keeps a wait from hearing another message's clicks.
+  createMessageComponentCollector(options: any = {}): any {
+    return this.componentCollector(options);
+  }
+
+  createReactionCollector(options: any = {}): any {
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.messageId = this.id;
+    opts.channelId = this.channelId;
+    return this.client.reactionCollector(opts);
+  }
+
+  async awaitReactions(options: any = {}): any {
+    const collector: any = this.createReactionCollector(options);
+    const got: any = await collector.collect(options);
+    this.client._dropCollector(collector);
+    return got;
+  }
+
   async awaitMessageComponent(options: any = {}): any {
     const collector = this.componentCollector(options);
     const got = await collector.next(optional(options, "timeout", 15000));

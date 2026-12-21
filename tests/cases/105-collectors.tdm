@@ -333,4 +333,38 @@ export async fn run(): void {
     eq(got.get("1700000000000000001:tick").emoji, "tick", "which is that one");
   });
 
+
+  // The reference starts a wait from the message: `msg.createMessageComponentCollector`
+  // and `msg.createReactionCollector`. Neither name existed, so a ported bot's
+  // call was undefined and it never awaited anything at all.
+  await area("message-collector-names", async () => {
+    const client = wired();
+    const msg = message(client);
+
+    const components: any = msg.createMessageComponentCollector({ timeout: 2000 });
+    eq(components.messageId, msg.id, "a component collector is bound to the message");
+    client._dispatch("INTERACTION_CREATE", click("arti", "next"));
+    const got: any = await components.next(2000);
+    check(got !== null, "the reference's name hears the click");
+    eq(got.raw.data.custom_id, "next", "and hands back the click that arrived");
+    client._dropCollector(components);
+
+    // A reaction wait carries the message and its channel, so a reaction on
+    // another message never satisfies it.
+    const reactions: any = msg.createReactionCollector({ max: 1, time: 1000 });
+    eq(reactions.messageId, msg.id, "a reaction collector is bound to the message");
+    eq(reactions.channelId, msg.channelId, "and to its channel");
+
+    const collected: any = await (async () => {
+      const pending: any = msg.awaitReactions({ max: 1, time: 1000 });
+      await delay(10);
+      client._dispatch("MESSAGE_REACTION_ADD", reacted("1400000000000000001",
+        "1300000000000000001", "1700000000000000001", "tick"));
+      return await pending;
+    })();
+    eq(collected.size, 1, "awaitReactions waits for the reaction it was told about");
+    eq(collected.get("1700000000000000001:tick").emoji, "tick",
+      "and hands it back keyed the way a reaction is keyed");
+  });
 }
+
