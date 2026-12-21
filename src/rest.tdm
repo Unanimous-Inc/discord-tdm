@@ -109,6 +109,8 @@ export const Routes = {
   guildPrune: (id: string): string => "/guilds/" + id + "/prune",
 
   invite: (code: string): string => "/invites/" + code,
+  inviteTargetUsersJobStatus: (code: string): string =>
+    "/invites/" + code + "/target-users/job-status",
 
   template: (code: string): string => "/guilds/templates/" + code,
 
