@@ -17,6 +17,7 @@ import {
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  GuildSoundboardSoundManager,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -459,6 +460,141 @@ export async fn run(): void {
         "940000000000000031", "on the same route the edit used");
     eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "obsolete",
       "with the reason on the header");
+  });
+
+  // The guild's sounds are a manager, not a bare collection: the reference
+  // answers `guild.soundboardSounds` with an object that holds the cache and the
+  // three routes that change it, so a bot creates a sound from the guild rather
+  // than from a sound it already holds. Every case here reads the request the
+  // manager made, and the cache it left behind.
+  await area("sound-manager", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000041", name: "Sounds", icon: null, owner_id: "1",
+      member_count: 1, roles: [],
+      soundboard_sounds: [
+        { sound_id: "940000000000000041", guild_id: "900000000000000041",
+          name: "boing", volume: 1 },
+      ],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    const sounds: any = guild.soundboardSounds;
+
+    check(sounds is GuildSoundboardSoundManager,
+      "a guild's sounds are a manager, not a bare collection");
+    eq(sounds.guild === guild, true, "which answers the guild it belongs to");
+    eq(sounds.cache.size, 1, "and already holds the sounds the payload carried");
+    eq(sounds.cache.get("940000000000000041").name, "boing",
+      "keyed by sound id, as the payload keys them");
+
+    // A manager for a guild this client has never seen answers null rather than
+    // undefined, the same way a sound's own `guild` does.
+    const orphan: any = new GuildSoundboardSoundManager(wire.client,
+      "900000000000000099");
+    eq(orphan.guild, null, "a guild the client has never seen answers null");
+
+    // Creating a sound is one POST on the guild's route, and the caller's
+    // `soundId` goes out as the API's `sound_id`.
+    wire.fake.answer(201, JSON.stringify({
+      sound_id: "940000000000000042", guild_id: "900000000000000041",
+      name: "clack", volume: 0.5, available: true, emoji_id: null,
+      emoji_name: "🔔",
+    }));
+    const made: any = sounds.create({ name: "clack", soundId: "940000000000000042",
+      volume: 0.5 });
+    eq(wire.fake.last.method, "POST", "creating a sound asks with POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000041/soundboard-sounds",
+      "on the guild's sounds route, which names the guild alone");
+    const body: any = wire.fake.body();
+    eq(body.name, "clack", "the name goes out as the caller wrote it");
+    eq(body.sound_id, "940000000000000042",
+      "the caller's soundId goes out as the API's sound_id");
+    eq(hasKey(body, "emoji_id"), false,
+      "an option the caller did not name is left out, not sent as null");
+    check(made is SoundboardSound, "and the answer is the sound it created");
+    eq(made.name, "clack", "reading the name the request asked for");
+    eq(sounds.cache.get("940000000000000042") === made, true,
+      "which the manager's cache holds before the caller asks for it");
+
+    // One sound by id is a GET on the sound route; a second read is answered from
+    // the cache, and only `force` spends another request.
+    wire.fake.answer(200, JSON.stringify({
+      sound_id: "940000000000000043", guild_id: "900000000000000041",
+      name: "ping", volume: 1, available: true, emoji_id: null, emoji_name: null,
+    }));
+    const one: any = sounds.fetch("940000000000000043");
+    eq(wire.fake.last.method, "GET", "fetching one sound asks with GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000041/soundboard-sounds/" +
+        "940000000000000043", "on the sound route, named by both ids");
+    eq(one.name, "ping", "and answers what the route answered");
+    const count: number = wire.fake.count;
+    const again: any = sounds.fetch("940000000000000043");
+    eq(wire.fake.count, count, "a sound already cached costs no second request");
+    eq(again === one, true, "and answers the object the cache holds");
+    wire.fake.answer(200, JSON.stringify({
+      sound_id: "940000000000000043", guild_id: "900000000000000041",
+      name: "ping", volume: 1, available: true, emoji_id: null, emoji_name: null,
+    }));
+    sounds.fetch("940000000000000043", { force: true });
+    eq(wire.fake.count, count + 1, "unless the caller forces the request");
+
+    // Every sound of the guild is one GET on the plural route, keyed by sound id.
+    wire.fake.answer(200, JSON.stringify([
+      { sound_id: "940000000000000044", guild_id: "900000000000000041",
+        name: "tick", volume: 1 },
+      { sound_id: "940000000000000045", guild_id: "900000000000000041",
+        name: "tock", volume: 0.25 },
+    ]));
+    const all: any = sounds.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000041/soundboard-sounds",
+      "fetching every sound asks the guild's sounds route");
+    eq(all.size, 2, "and answers the ones it lists");
+    eq(sounds.cache.get("940000000000000045").volume, 0.25,
+      "filling the cache with the volume each one carries");
+
+    // Editing through the manager answers the sound the cache holds, patched, so
+    // a handler holding it reads the new name rather than a second object.
+    wire.fake.answer(200, JSON.stringify({
+      sound_id: "940000000000000044", guild_id: "900000000000000041",
+      name: "tock-tick", volume: 1,
+    }));
+    const edited: any = sounds.edit("940000000000000044", { name: "tock-tick" });
+    eq(wire.fake.last.method, "PATCH", "editing through the manager asks with PATCH");
+    eq(edited === sounds.cache.get("940000000000000044"), true,
+      "and patches the sound already in the cache, not a copy of it");
+    eq(sounds.cache.get("940000000000000044").name, "tock-tick",
+      "so the cache reads the new name");
+
+    // The cache is one object across reads, and an edit patches the instance a
+    // handler is already holding. A manager that rebuilt its cache on every
+    // access would pass every assertion above and still break the reason the
+    // field changed type: a bot that fetched a sound would edit a copy.
+    eq(sounds.cache === sounds.cache, true,
+      "the cache is the same collection every time it is read");
+    const first: any = sounds.fetch("940000000000000044");
+    const second: any = sounds.fetch("940000000000000044");
+    eq(first === second, true, "so two reads of one sound answer one object");
+    wire.fake.answer(200, JSON.stringify({
+      sound_id: "940000000000000044", guild_id: "900000000000000041",
+      name: "tick-tock", volume: 1,
+    }));
+    sounds.edit("940000000000000044", { name: "tick-tock" });
+    eq(first.name, "tick-tock",
+      "and an edit through the manager patches the object the first read answered");
+
+    // Deleting a sound is one DELETE with the reason on the header, and it leaves
+    // the cache: a sound that is gone must not still be here.
+    sounds.delete("940000000000000045", "obsolete");
+    eq(wire.fake.last.method, "DELETE", "deleting a sound asks with DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000041/soundboard-sounds/" +
+        "940000000000000045", "on the sound route the fetch used");
+    eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "obsolete",
+      "with the reason on the audit-log header");
+    eq(sounds.cache.has("940000000000000045"), false, "and it leaves the cache");
   });
 
   await area("guild-equals", () => {
