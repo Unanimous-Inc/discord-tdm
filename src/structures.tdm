@@ -2491,6 +2491,17 @@ export class Guild {
   available: boolean;
   large: boolean;
   joinedTimestamp: number;
+  // The guild's own limits and settlement fields. Each one is a wire field the
+  // reference reads off the same payload; none of them needed a route, a cache or
+  // a rule of their own, which is why they arrive together and the object's
+  // structure stays exactly as it was.
+  maximumMembers: number;
+  maximumPresences: number;
+  maxVideoChannelUsers: number;
+  maxStageVideoChannelUsers: number;
+  defaultMessageNotifications: number;
+  premiumProgressBarEnabled: boolean;
+  applicationId: string;
   roles: Collection = new Collection();
   members: Collection = new Collection();
   channels: Collection = new Collection();
@@ -2529,6 +2540,20 @@ export class Guild {
     this.available = optional(data, "unavailable", false) !== true;
     this.large = optional(data, "large", false) === true;
     this.joinedTimestamp = parseTimestamp(optional(data, "joined_at", null));
+    // Absent means "Discord did not send it on this payload", and a bot reading
+    // these as numbers compares against 0 rather than against undefined: a
+    // partial guild payload carries none of them, and typing them as numbers is
+    // what would stop the process on a missing one.
+    this.maximumMembers = optional(data, "max_members", 0);
+    this.maximumPresences = optional(data, "max_presences", 0);
+    this.maxVideoChannelUsers = optional(data, "max_video_channel_users", 0);
+    this.maxStageVideoChannelUsers =
+      optional(data, "max_stage_video_channel_users", 0);
+    this.defaultMessageNotifications =
+      optional(data, "default_message_notifications", 0);
+    this.premiumProgressBarEnabled =
+      optional(data, "premium_progress_bar_enabled", false) === true;
+    this.applicationId = optional(data, "application_id", "");
     if (hasKey(data, "roles")) {
       for (const r of data.roles) { this.roles.set(r.id, new Role(client, this.id, r)); }
     }
