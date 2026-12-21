@@ -993,6 +993,36 @@ export class Channel {
     this._patch(data);
     return this;
   }
+  // The channel-side permission question, the mirror of
+  // member.permissionsIn(channel): a bot that holds a channel and not the member
+  // asks it here. A member answers through the same computation, so the two
+  // cannot disagree; a role answers as itself plus @everyone, with this
+  // channel's overwrites applied on top.
+  permissionsFor(target: any): PermissionsBitField | null {
+    if (target === null || target === undefined) { return null; }
+    if (target instanceof GuildMember) { return target.permissionsIn(this); }
+    if (target instanceof Role) { return this._rolePermissions(target); }
+    return null;
+  }
+
+  _rolePermissions(role: any): PermissionsBitField {
+    const guild: any = this.client.guilds.get(this.guildId);
+    let bits: number = role.permissions.bitfield;
+    if (guild !== undefined && role.id !== guild.id) {
+      const everyone: any = guild.roles.get(guild.id);
+      if (everyone !== undefined) { bits = bitOr(bits, everyone.permissions.bitfield); }
+    }
+    for (const ow of this.permissionOverwrites) {
+      const onEveryone: boolean = guild !== undefined && ow.type === 0 &&
+        ow.id === guild.id;
+      const onRole: boolean = ow.type === 0 && ow.id === role.id;
+      if (onEveryone || onRole) {
+        bits = bitOr(bitRemove(bits, ow.deny.bitfield), ow.allow.bitfield);
+      }
+    }
+    return new PermissionsBitField(bits);
+  }
+
   // Every channel but a DM answers as a mention, which is what discord.js's
   // BaseChannel#toString does: a bot that interpolates a channel into a
   // message wants a clickable reference, and a voice channel's name is not one.

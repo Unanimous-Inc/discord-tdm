@@ -3816,4 +3816,50 @@ export async fn run(): void {
     eq(poll.user_id, "1", "and a poll vote");
     eq(sound.name, "boing", "and a soundboard sound");
   });
+
+  // The channel-side permission question: a bot that holds a channel and not
+  // the member asks the channel. discord.js answers it here, and without it a
+  // ported bot's `channel.permissionsFor(member).has(...)` was undefined.
+  await area("channel-permissions-for", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000031", name: "perm",
+      roles: [
+        { id: "900000000000000031", name: "@everyone", position: 0,
+          permissions: "0", color: 0, hoist: false, managed: false,
+          mentionable: false },
+        { id: "900000000000000032", name: "reader", position: 1,
+          permissions: String(PermissionFlagsBits.ViewChannel), color: 0,
+          hoist: false, managed: false, mentionable: false },
+      ],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    const channel: any = wire.client._addChannel({
+      id: "1400000000000000031", type: 0, name: "general",
+      guild_id: guild.id, position: 0, topic: null, nsfw: false,
+      rate_limit_per_user: 0, parent_id: null, last_message_id: null,
+      permission_overwrites: [
+        { id: "900000000000000032", type: 0, allow: "0",
+          deny: String(PermissionFlagsBits.SendMessages) },
+      ],
+    });
+    const member: any = new GuildMember(wire.client, guild.id, {
+      user: { id: "1600000000000000031", username: "reader" },
+      roles: ["900000000000000032"],
+    });
+    guild.members.set(member.id, member);
+
+    eq(channel.permissionsFor(member).bitfield, member.permissionsIn(channel).bitfield,
+      "a member answers what their own permissionsIn answers");
+    eq(channel.permissionsFor(member).has(PermissionFlagsBits.ViewChannel), true,
+      "the role's view permission survives the channel overwrite");
+    eq(channel.permissionsFor(member).has(PermissionFlagsBits.SendMessages), false,
+      "and the channel's deny takes sending away");
+
+    const role: any = guild.roles.get("900000000000000032");
+    eq(channel.permissionsFor(role).has(PermissionFlagsBits.SendMessages), false,
+      "a role answers with the same overwrite applied");
+    eq(channel.permissionsFor(null), null, "and no target answers null");
+  });
 }
+
