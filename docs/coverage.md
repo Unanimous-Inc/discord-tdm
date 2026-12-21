@@ -24,9 +24,10 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`. Last counted: 17 Dec 2026,
-after the SKUs and entitlements wave: 136 rows, 136 of 136 implemented, 135 full,
-1 partial, 0 not at all. The one partial is
+Regenerate the counts with `tools/coverage-count.sh`; it prints 136 rows, 136 of
+136 implemented, 135 full, 1 partial, 0 not at all (counted 21 Dec 2026). The
+library-wide numbers the README quotes come from `tools/parity-count.sh`, which
+also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
 running the suite again, so the row says so instead of claiming a test it does
 not have.

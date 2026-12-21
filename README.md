@@ -103,6 +103,36 @@ map's key table as a coroutine and scanned it as a C stack — fixed in tandem a
 that showed it with no library involved, and its header says what it really was
 rather than the cumulative-allocation reading it was first reported as.
 
+## Parity with discord.js
+
+Every number in this section is printed by `tools/parity-count.sh`, which reads
+`src/` and `tests/` instead of trusting this file. `./tools/parity-count.sh
+--check` exits non-zero when a number here disagrees with the tree, so a stale
+claim fails a command rather than misinforming a reader.
+
+| measure | count |
+| --- | --- |
+| exported classes in `src/` | 101 |
+| class members | 1353 |
+| case files under `tests/cases/` | 47 |
+| case areas | 381 |
+| assertions | 3038 |
+
+The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
+exports, taken from the package's `typings/index.d.ts` and committed here because
+the suite never touches the network. It holds names only, no code — 206 classes
+and 1843 declared members. **59 of those classes exist here, and 339 members the
+reference declares on the classes that do exist are not in this tree.** The
+script prints both lists by name, so "what is missing" is a command rather than a
+paragraph that goes stale.
+
+A member counts as present when it is reachable through the chain a class
+extends, in the tree and in the reference alike, so an inherited member is not
+reported missing. What these counts cannot say is whether a name that exists
+behaves the way discord.js does; that is the suite's job, and the differences
+this library keeps on purpose are recorded in
+[docs/reference-divergences.md](docs/reference-divergences.md).
+
 ## The syntax
 
 The library reads like a sentence. Small exported words fill in the blanks:
@@ -715,6 +745,7 @@ const thread = channel.createThread({ name: "bug: login", type: 11,
   auto_archive_duration: 1440 });
 thread.join();                        // follow it
 thread.fetchMembers();                // who is following it
+thread.members.add(user.id);          // and the manager form: add, remove, fetchMe
 thread.setArchived();                 // setLocked(), setAutoArchiveDuration(60)
 ```
 
@@ -883,7 +914,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
@@ -905,9 +936,12 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   built with the escaped identifier — a unicode emoji reaches Discord as its
   UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so
   `core.tdm` does the two steps itself and the route table is the only caller.
-- discord.js Manager classes are replaced by direct methods on structures.
-- Long-tail structures still missing: rich presence assets and the
-  activity-asset helpers that ride with them.
+- discord.js managers exist where a structure owns one — `thread.members` is a
+  `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`, and
+  `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
+  managers are still direct methods on the structure. Which names are absent is
+  printed by `tools/parity-count.sh`, not listed here, because a hand-kept list
+  is what went stale.
 - REST does not queue and retry on 429; it throws `RateLimitError` with
   `retryAfter`, because a synchronous function cannot wait for `delay`. See
   [When Discord rate-limits you](#when-discord-rate-limits-you) for the pattern
