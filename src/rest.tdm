@@ -49,8 +49,10 @@ export const Routes = {
   channelThreads: (id: string): string => "/channels/" + id + "/threads",
   channelMessageThread: (id: string, messageId: string): string =>
     "/channels/" + id + "/messages/" + messageId + "/threads",
-  channelThreadsActive: (id: string): string =>
-    "/channels/" + id + "/threads/active",
+  // Discord has no per-channel active-thread route: the active threads of a
+  // guild are answered by one guild route, and a channel filters the answer.
+  guildActiveThreads: (id: string): string =>
+    "/guilds/" + id + "/threads/active",
   channelThreadMembers: (id: string): string =>
     "/channels/" + id + "/thread-members",
   channelThreadMember: (id: string, userId: string): string =>
