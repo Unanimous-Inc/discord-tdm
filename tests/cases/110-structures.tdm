@@ -17,6 +17,7 @@ import {
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  GuildPreview,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -755,14 +756,14 @@ export async fn run(): void {
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/guilds/" + GUILD + "/preview",
       "on the guild's public preview route");
-    check(preview instanceof GuildPreview, "the preview is a structure");
+    check(preview is GuildPreview, "the preview is a structure");
     eq(preview.name, "Previewed", "with its name");
     eq(preview.description, "A server you have not joined", "its description");
     eq(preview.approximateMemberCount, 4210, "how many members it has");
     eq(preview.approximatePresenceCount, 312, "and how many are online");
     eq(preview.features.join(","), "COMMUNITY,NEWS", "the features it has");
     eq(preview.emojis.size, 1, "its emojis");
-    check(preview.emojis.get("1300000000000000001") instanceof Emoji,
+    check(preview.emojis.get("1300000000000000001") is Emoji,
       "each one an emoji");
     eq(preview.stickers.size, 1, "and its stickers");
     eq(preview.stickers.get("1400000000000000001").name, "pizza",
@@ -782,7 +783,7 @@ export async fn run(): void {
     wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "Previewed",
       features: [], emojis: [], stickers: [] }));
     const own: any = guild.fetchPreview();
-    check(own instanceof GuildPreview, "the guild's own preview is a structure");
+    check(own is GuildPreview, "the guild's own preview is a structure");
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/guilds/" + GUILD + "/preview",
       "asked on the same route");
