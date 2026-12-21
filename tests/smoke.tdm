@@ -39,6 +39,7 @@ import * as moderation from "./cases/140-moderation.tdm";
 import * as events from "./cases/145-events.tdm";
 import * as welcome from "./cases/150-welcome-screen.tdm";
 import * as entitlements from "./cases/155-entitlements.tdm";
+import * as memberRoleReason from "./cases/215-member-role-reason.tdm";
 import * as setterReason from "./cases/205-setter-reason.tdm";
 import * as automodCreate from "./cases/195-automod-create.tdm";
 import * as webhookSendMessage from "./cases/200-webhook-send-message.tdm";
@@ -84,6 +85,7 @@ const names: string[] = [
   "tests/cases/200-webhook-send-message.tdm",
   "tests/cases/195-automod-create.tdm",
   "tests/cases/205-setter-reason.tdm",
+  "tests/cases/215-member-role-reason.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -119,6 +121,7 @@ const runners: (() => any)[] = [
   webhookSendMessage.run,
   automodCreate.run,
   setterReason.run,
+  memberRoleReason.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

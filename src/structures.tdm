@@ -758,6 +758,25 @@ export class GuildMember {
     return this;
   }
 
+  // One role, with the audit-log reason the batch spellings above cannot carry:
+  // `rolesAdd(...ids)` is variadic, so a trailing reason would be ambiguous with
+  // a second role id, and a moderator needs the reason more than the batching --
+  // a mute applied by the bot is exactly the entry a human goes looking for.
+  // discord.js writes this as `member.roles.add(role, reason)`.
+  addRole(roleId: string, reason: string = ""): GuildMember {
+    this.client.rest.put(Routes.guildMemberRole(this.guildId, this.id, roleId),
+      { reason: reason });
+    this.roles.set(roleId, roleId);
+    return this;
+  }
+
+  removeRole(roleId: string, reason: string = ""): GuildMember {
+    this.client.rest.delete(Routes.guildMemberRole(this.guildId, this.id, roleId),
+      { reason: reason });
+    this.roles.delete(roleId);
+    return this;
+  }
+
   // ms from now, or 0 to lift the timeout. The API wants an ISO8601 string in
   // `communication_disabled_until`, not a number of milliseconds: sending one
   // is a 400, so a bot's mute never landed.

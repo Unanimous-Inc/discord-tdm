@@ -1,0 +1,113 @@
+// A role change carries the reason the caller gives it.
+//
+// discord.js applies a single role with a reason:
+//
+//   await member.roles.add(muteRole, "spam in #general");
+//   await member.roles.remove(muteRole, "appeal accepted");
+//
+// and the reason reaches Discord on the `X-Audit-Log-Reason` header, which is
+// what a moderator reads when they ask why a member lost a role. This tree's
+// batch spellings (`rolesAdd(...ids)`) are variadic, so a trailing reason there
+// would be read as another role id: the reason had nowhere to go, and every
+// role change the bot made was an audit entry with no explanation.
+//
+// `addRole(id, reason)` and `removeRole(id, reason)` are the single-role
+// spellings beside them: the same two routes, one id, and the reason on the
+// header. The batch spellings keep working exactly as they were, which the last
+// area pins -- a caller that never named a reason must not start sending one.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, GuildMember } from "../../src/structures.tdm";
+
+const GUILD: string = "900000000000000001";
+const USER: string = "700000000000000001";
+const ROLE: string = "930000000000000004";
+const OTHER: string = "930000000000000005";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: GUILD, name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  const member = new GuildMember(client, GUILD, {
+    guild_id: GUILD, nick: null, roles: [], joined_at: "2026-01-01T00:00:00.000000+00:00",
+    deaf: false, mute: false, pending: false, user: {
+      id: USER, username: "moderated", discriminator: "0000", global_name: null,
+    },
+  });
+  return { client: client, fake: fake, guild: guild, member: member };
+}
+
+fn reasonAt(fake: any, index: number): string {
+  return fake.header(index, "x-audit-log-reason");
+}
+
+export async fn run(): void {
+  await area("member role reason: adding one role", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    const back: any = wire.member.addRole(ROLE, "spam in #general");
+
+    eq(wire.fake.at(0).method, "PUT", "an add is a PUT");
+    eq(wire.fake.at(0).url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/members/" + USER + "/roles/" + ROLE,
+      "on the member's role route");
+    eq(reasonAt(wire.fake, 0), "spam%20in%20%23general",
+      "with the reason on the audit-log header, the # encoded");
+    check(wire.member.roles.has(ROLE), "the role is in the member's roles");
+
+    // The answer is the member, as the reference answers it, so a caller chains.
+    check(back === wire.member, "and the call answers the member");
+  });
+
+  await area("member role reason: removing one role", () => {
+    const wire: any = wired();
+    wire.member.rolesAdd(OTHER);
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+
+    wire.member.removeRole(OTHER, "appeal accepted");
+
+    eq(wire.fake.at(0).method, "DELETE", "a remove is a DELETE");
+    eq(wire.fake.at(0).url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/members/" + USER + "/roles/" + OTHER,
+      "on the same route");
+    eq(reasonAt(wire.fake, 0), "appeal%20accepted", "with the reason");
+    check(!wire.member.roles.has(OTHER), "and the role is gone from the member");
+  });
+
+  await area("member role reason: a caller who names none", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    wire.member.addRole(OTHER);
+
+    const headers: any = wire.fake.at(0).headers;
+    check(headers["x-audit-log-reason"] === undefined,
+      "a role change with no reason sends no reason header");
+  });
+
+  await area("member role reason: the batch spellings are unchanged", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "").answer(204, "");
+
+    wire.member.rolesAdd(ROLE, OTHER);
+
+    eq(wire.fake.count, 2, "rolesAdd still takes several ids, one request each");
+    eq(wire.fake.at(0).method, "PUT", "the first is a PUT");
+    eq(reasonAt(wire.fake, 0), "", "and it still sends no reason of its own");
+    check(wire.member.roles.has(ROLE) && wire.member.roles.has(OTHER),
+      "both roles are in the member");
+
+    wire.fake.answer(204, "");
+    wire.member.rolesRemove(ROLE);
+    check(!wire.member.roles.has(ROLE), "rolesRemove still removes one");
+    eq(reasonAt(wire.fake, 2), "", "with no reason header either");
+  });
+}
