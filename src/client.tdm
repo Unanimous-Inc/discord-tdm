@@ -24,7 +24,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, StickerPack,
+  SKU, Entitlement, Emoji, StickerPack, VoiceRegion,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -452,6 +452,16 @@ export class Client extends Emitter {
   fetchUser(id: string, options: any = null): User {
     const data = this.rest.get(Routes.user(id), fetchOptions(options));
     return this._resolveUser(data);
+  }
+
+  // The voice regions Discord offers, keyed by id. A bot offering a region
+  // picker needs the id and the name, and the list is public - no guild needed.
+  fetchVoiceRegions(): Collection {
+    const data: any = this.rest.get(Routes.voiceRegions());
+    const out: Collection = new Collection();
+    const list: any[] = data === null || data === undefined ? [] : data;
+    for (const region of list) { out.set(region.id, new VoiceRegion(region)); }
+    return out;
   }
 
   fetchGuild(id: string, options: any = null): Guild {

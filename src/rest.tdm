@@ -146,6 +146,7 @@ export const Routes = {
     "/stage-instances/" + channelId,
 
   gateway: (): string => "/gateway",
+  voiceRegions: (): string => "/voice/regions",
   gatewayBot: (): string => "/gateway/bot",
 };
 
