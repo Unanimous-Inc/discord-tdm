@@ -3,7 +3,13 @@
 // ---- events ---------------------------------------------------------------
 // Gateway events use the same names as discord.js, camelCase.
 export const Events = {
+  // The reference renamed this event: discord.js 14.28 answers "clientReady"
+  // and no longer defines "ready". Both are emitted here, because a bot written
+  // against this tree listens for the old one and a bot ported from the
+  // reference listens for the new one; the divergence is in
+  // docs/reference-divergences.md.
   Ready: "ready",
+  ClientReady: "clientReady",
   GuildCreate: "guildCreate",
   GuildDelete: "guildDelete",
   GuildUpdate: "guildUpdate",

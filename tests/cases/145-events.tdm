@@ -223,6 +223,7 @@ fn synthesized(): string[] {
     Events.Ready, Events.GuildUnavailable, Events.ShardReady, Events.ShardResume,
     Events.ShardDisconnect, Events.ShardReconnect, Events.ShardError, Events.Warn,
     Events.Error, Events.Debug, Events.Invalidated, Events.Raw,
+    Events.ClientReady,
   ];
 }
 
