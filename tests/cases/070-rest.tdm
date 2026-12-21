@@ -5,6 +5,7 @@
 
 import { area, check, eq } from "../support/harness.tdm";
 import { Routes, REST } from "../../src/rest.tdm";
+import { RateLimitError } from "../../src/core.tdm";
 import { WebhookClient } from "../../src/structures.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { embed } from "../../src/builders.tdm";
@@ -218,4 +219,69 @@ export async fn run(): void {
       "of the same message");
   });
 
+
+  // A throttled request has to wait the time the server named: a bot that waits
+  // too little is throttled again, and one that waits a flat second where the
+  // server asked for a quarter stalls a queue of its own messages.
+  // Headers and body are both read because either can be the only one present:
+  // Discord's own edge sends the body, a proxy in front of it sends `Retry-After`.
+  await area("rate-limit wait", () => {
+    const rest: any = new REST("BOT-TOKEN");
+    const fake = new FakeRest();
+    rest.withTransport(fake);
+
+    // The body's float seconds, which is what Discord itself sends.
+    fake.answer(429, JSON.stringify({ retry_after: 0.25, global: false }));
+    let limited: any = null;
+    try { rest.post("/channels/1/messages", { body: { content: "hi" } }); }
+    catch (e) { limited = e; }
+    check(limited instanceof RateLimitError, "a 429 raises RateLimitError");
+    eq(limited.retryAfter, 250, "the wait is the body's seconds in milliseconds");
+    eq(limited.retryAfterSeconds, 0.25, "and the float Discord sent travels too");
+    eq(limited.path, "/channels/1/messages", "the route that was limited");
+
+    // The header alone, fractional: the number a proxy answers with.
+    fake.reset();
+    fake.answer(429, "", { "retry-after": "2.5" });
+    limited = null;
+    try { rest.get("/guilds/1"); } catch (e) { limited = e; }
+    eq(limited.retryAfter, 2500, "a Retry-After header is a wait in seconds");
+
+    // Both present: the body is the number Discord means.
+    fake.reset();
+    fake.answer(429, JSON.stringify({ retry_after: 0.1 }),
+      { "retry-after": "5", "x-ratelimit-reset-after": "9" });
+    limited = null;
+    try { rest.get("/guilds/1"); } catch (e) { limited = e; }
+    eq(limited.retryAfter, 100, "the body wins over both headers");
+
+    // A bucket reset header, for a 429 that predates the standard one.
+    fake.reset();
+    fake.answer(429, "", { "x-ratelimit-reset-after": "3" });
+    limited = null;
+    try { rest.get("/guilds/1"); } catch (e) { limited = e; }
+    eq(limited.retryAfter, 3000, "the bucket's reset is the fallback");
+
+    // A global limit is named in either place, and the flat second is only for
+    // a 429 that named nothing at all.
+    fake.reset();
+    fake.answer(429, "", { "retry-after": "1", "x-ratelimit-global": "true" });
+    limited = null;
+    try { rest.get("/guilds/1"); } catch (e) { limited = e; }
+    eq(limited.global, true, "a global limit says so");
+    fake.reset();
+    fake.answer(429, "");
+    limited = null;
+    try { rest.get("/guilds/1"); } catch (e) { limited = e; }
+    eq(limited.retryAfter, 1000, "and a 429 that names nothing waits one second");
+
+    // The request is sent once. A limited POST is not retried behind the
+    // caller's back, which is what would post the same message twice.
+    fake.reset();
+    fake.answer(429, JSON.stringify({ retry_after: 0.05 }));
+    try { rest.post("/channels/1/messages", { body: { content: "once" } }); }
+    catch (e) { limited = e; }
+    eq(fake.requests.length, 1, "a limited request goes out exactly once");
+  });
 }
+

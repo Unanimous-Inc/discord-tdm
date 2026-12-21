@@ -289,6 +289,15 @@ export class REST {
         global = optional(limited, "global", false) === true;
       }
       if (!(seconds > 0)) {
+        // A throttle from Discord's edge, or from a proxy in front of it,
+        // often carries only the standard `Retry-After` header — in seconds,
+        // sometimes fractional — and it is read before the bucket's reset
+        // header because it is the wait the server named. A 429 carrying
+        // neither used to answer the flat second below.
+        const retryAfter: any = optional(res.headers, "retry-after", "");
+        if (retryAfter !== "") { seconds = Number(retryAfter); }
+      }
+      if (!(seconds > 0)) {
         const fromHeader: any = optional(res.headers, "x-ratelimit-reset-after", "");
         if (fromHeader !== "") { seconds = Number(fromHeader); }
       }
