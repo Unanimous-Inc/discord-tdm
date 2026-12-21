@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -4299,6 +4299,71 @@ export async fn run(): void {
     eq(channel.messages.get(MESSAGE) === ended, true,
       "which is cached on the channel");
     eq(ended.channelId, CHANNEL, "in the channel that ended it");
+  });
+
+
+  // A thread's members, as the reference hands them over: `thread.members.add`,
+  // `.remove`, `.fetch` and `.fetchMe`. This tree had `join` and `leave` for the
+  // bot itself and no way to add anyone else.
+  await area("thread-member-manager", () => {
+    const wire: any = wired();
+    const client = wire.client;
+    const GUILD = "900000000000000111";
+    const THREAD = "950000000000000111";
+    const MEMBER = "100000000000000111";
+    const thread: any = new ThreadChannel(client, {
+      id: THREAD, type: 11, name: "mod-log", guild_id: GUILD, parent_id: "940000000000000111",
+      owner_id: "100000000000000001", message_count: 0, member_count: 0,
+      thread_metadata: { archived: false, locked: false, auto_archive_duration: 1440 },
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], last_message_id: null,
+    });
+
+    eq(thread.members instanceof ThreadMemberManager, true,
+      "a thread carries a members manager");
+
+    wire.fake.answer(204, "");
+    thread.members.add(MEMBER);
+    eq(wire.fake.last.method, "PUT", "adding a member is a PUT");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "on the thread member route, with no body");
+
+    wire.fake.answer(204, "");
+    thread.members.remove(MEMBER);
+    eq(wire.fake.last.method, "DELETE", "removing one is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "on the same route");
+
+    wire.fake.answer(200, JSON.stringify([
+      { id: THREAD, user_id: MEMBER, join_timestamp: "2024-05-01T10:00:00.000Z",
+        flags: 0 },
+      { id: THREAD, user_id: "100000000000000112",
+        join_timestamp: "2024-05-01T10:05:00.000Z", flags: 1 },
+    ]));
+    const all: any = thread.members.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members",
+      "the whole list is the collection route");
+    eq(all.size, 2, "every member, keyed by user id");
+    eq(all.get(MEMBER).joinTimestamp, 1714557600000, "with the join time parsed");
+
+    wire.fake.answer(200, JSON.stringify({ id: THREAD, user_id: MEMBER,
+      join_timestamp: "2024-05-01T10:00:00.000Z", flags: 0 }));
+    const one: any = thread.members.fetch(MEMBER);
+    check(one instanceof ThreadMember, "one member is a ThreadMember");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
+      "asked on the per-user route");
+
+    wire.fake.answer(200, JSON.stringify({ id: THREAD, user_id: "100000000000000001",
+      join_timestamp: "2024-05-01T10:00:00.000Z", flags: 0 }));
+    eq(thread.members.fetchMe().userId, "100000000000000001",
+      "fetchMe answers the bot's own membership");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/@me",
+      "which is the @me route");
   });
 
 }

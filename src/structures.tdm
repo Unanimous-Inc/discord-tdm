@@ -1595,6 +1595,10 @@ export class ThreadChannel extends TextChannel {
     return this;
   }
 
+  // The thread's members as the reference hands them over: an object with add,
+  // remove, fetch and fetchMe rather than four names on the channel.
+  get members(): ThreadMemberManager { return new ThreadMemberManager(this.client, this.id); }
+
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
@@ -4101,6 +4105,51 @@ export class StageInstance {
 
   delete(): any {
     return this.client.rest.delete(Routes.stageInstance(this.channelId));
+  }
+}
+
+// The members of a thread: who is in it, adding one, removing one. discord.js
+// reaches these through `thread.members`, and this tree had no such object, so a
+// moderation bot had no way to put a member into a thread it did not join.
+export class ThreadMemberManager {
+  client: any;
+  channelId: string;
+
+  constructor(client: any, channelId: string) {
+    this.client = client;
+    this.channelId = channelId;
+  }
+
+  // Adding a member is a PUT with no body: the route names both.
+  add(userId: string): any {
+    return this.client.rest.put(
+      Routes.channelThreadMember(this.channelId, userId));
+  }
+
+  remove(userId: string): any {
+    return this.client.rest.delete(
+      Routes.channelThreadMember(this.channelId, userId));
+  }
+
+  // One member by id, or every member of the thread keyed by user id.
+  fetch(userId: string = ""): any {
+    if (userId !== "") {
+      return new ThreadMember(this.client.rest.get(
+        Routes.channelThreadMember(this.channelId, userId)));
+    }
+    const data: any = this.client.rest.get(
+      Routes.channelThreadMembers(this.channelId));
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      const member = new ThreadMember(raw);
+      out.set(member.userId, member);
+    }
+    return out;
+  }
+
+  fetchMe(): ThreadMember {
+    return new ThreadMember(this.client.rest.get(
+      Routes.channelThreadMember(this.channelId, "@me")));
   }
 }
 
