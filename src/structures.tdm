@@ -1807,10 +1807,65 @@ export class MessageReaction {
     this.count = data.count;
     this.me = data.me === true;
   }
-  get users(): any {
-    return this.message.client.rest.get(
-      Routes.channelMessageReactions(this.message.channelId, this.message.id,
-        this.emoji.identifier));
+  // The reference answers a manager here, not a raw list: `reaction.users` is
+  // something to ask, and the ask is `fetch`. A getter that fetched made
+  // `reaction.users` a request nobody could see, and the answer was Discord's
+  // JSON rather than the `User` structures the rest of the tree hands back.
+  get users(): ReactionUserManager {
+    return new ReactionUserManager(this);
+  }
+}
+
+// Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
+// answers a Collection of Users keyed by id, and `remove(user)` takes one
+// reader's reaction off.
+export class ReactionUserManager {
+  reaction: MessageReaction;
+  // Empty until a fetch answers, and `fetched` is what tells the two readings
+  // apart: an empty cache means "not asked" before it and "nobody reacted"
+  // after, and a caller that cannot tell them apart reports the wrong one.
+  cache: Collection = new Collection();
+  fetched: boolean = false;
+
+  constructor(reaction: MessageReaction) {
+    this.reaction = reaction;
+  }
+
+  // options: limit (Discord caps it at 100), after (a user id to page past),
+  // signal (the caller's cancellation).
+  fetch(options: any = null): Collection {
+    const parts: string[] = [];
+    if (options !== null) {
+      if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
+      if (options.after !== undefined) { parts.push("after=" + options.after); }
+    }
+    const query: string = parts.join("&");
+    let opts: any = fetchOptions(options);
+    if (query !== "") {
+      if (opts === null) { opts = {}; }
+      opts.query = query;
+    }
+    const data: any = this.reaction.message.client.rest.get(
+      Routes.channelMessageReactions(this.reaction.message.channelId,
+        this.reaction.message.id, this.reaction.emoji.identifier), opts);
+    const out = new Collection();
+    for (const raw of data ?? []) {
+      const user: User = this.reaction.message.client._resolveUser(raw);
+      out.set(user.id, user);
+    }
+    this.cache = out;
+    this.fetched = true;
+    return out;
+  }
+
+  // A user, a user id, or nothing for the client's own reaction.
+  remove(user: any = "@me"): any {
+    const id: string = typeof user === "string" ? user
+      : (user === null || user === undefined ? "@me" : user.id);
+    if (this.fetched) { this.cache.delete(id); }
+    return this.reaction.message.client.rest.delete(
+      Routes.channelMessageReaction(this.reaction.message.channelId,
+        this.reaction.message.id, this.reaction.emoji.identifier, id));
   }
 }
 
