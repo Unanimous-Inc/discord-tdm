@@ -90,6 +90,12 @@ export const Routes = {
   guildWebhooks: (id: string): string => "/guilds/" + id + "/webhooks",
   guildScheduledEvents: (id: string): string =>
     "/guilds/" + id + "/scheduled-events",
+  // A guild's own sounds. The default sounds belong to no guild and have their
+  // own route above; one member of a guild's set is named by its sound id.
+  guildSoundboardSounds: (id: string): string =>
+    "/guilds/" + id + "/soundboard-sounds",
+  guildSoundboardSound: (id: string, soundId: string): string =>
+    "/guilds/" + id + "/soundboard-sounds/" + soundId,
   guildScheduledEvent: (id: string, eventId: string): string =>
     "/guilds/" + id + "/scheduled-events/" + eventId,
   guildScheduledEventUsers: (id: string, eventId: string): string =>
