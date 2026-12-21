@@ -29,6 +29,22 @@ export fn cdnAvatar(userId: string, hash: any, size: number = 128): string {
   return CDN + "/avatars/" + userId + "/" + hash + "." + ext + "?size=" + size;
 }
 
+// A user's avatar decoration is a preset asset, not a per-user hash: the
+// payload names the asset and every user wearing that decoration shares the
+// same picture, so the url carries the asset alone.
+// `avatar_decoration_data` is null for a user wearing none, and its `asset` is
+// the preset's hash rather than this user's own picture.
+export fn decorationOf(data: any): string {
+  if (data === null || data === undefined) { return ""; }
+  const decoration: any = optional(data, "avatar_decoration_data", null);
+  if (decoration === null || decoration === undefined) { return ""; }
+  return optional(decoration, "asset", "");
+}
+
+export fn cdnAvatarDecoration(asset: string): string {
+  return CDN + "/avatar-decoration-presets/" + asset + ".png";
+}
+
 export fn cdnIcon(kind: string, id: string, hash: string, size: number = 128): string {
   const ext = hash.startsWith("a_") ? "gif" : "png";
   return CDN + "/" + kind + "/" + id + "/" + hash + "." + ext + "?size=" + size;
@@ -147,6 +163,8 @@ export class User {
   system: boolean;
   avatar: any;
   banner: any;
+  // The decoration preset this user wears, by asset hash; "" when none.
+  avatarDecoration: string = "";
   accentColor: number;
   flags: number;
 
@@ -163,6 +181,7 @@ export class User {
     this.system = optional(data, "system", false) === true;
     this.avatar = optional(data, "avatar", null);
     this.banner = optional(data, "banner", null);
+    this.avatarDecoration = decorationOf(data);
     this.accentColor = optional(data, "accent_color", 0);
     this.flags = optional(data, "flags", 0);
   }
@@ -209,6 +228,12 @@ export class User {
     let size = 128;
     if (options !== null && options.size !== undefined) { size = options.size; }
     return cdnAvatar(this.id, this.avatar, size);
+  }
+  // The decoration worn around this avatar, as the reference answers it: null
+  // when the user wears none, which is every user who has not bought one.
+  avatarDecorationURL(): string | null {
+    if (this.avatarDecoration === null || this.avatarDecoration === "") { return null; }
+    return cdnAvatarDecoration(this.avatarDecoration);
   }
   bannerURL(options: any = null): string | null {
     if (this.banner === null || this.banner === undefined) { return null; }
@@ -494,6 +519,7 @@ export class GuildMember {
   communicationDisabledUntilTimestamp: number;
   avatar: any;
   banner: any = null;
+  avatarDecorationData: any = null;
   flags: number;
 
   constructor(client: any, guildId: string, data: any) {
@@ -510,6 +536,7 @@ export class GuildMember {
       parseTimestamp(optional(data, "communication_disabled_until", null));
     this.avatar = optional(data, "avatar", null);
     this.banner = optional(data, "banner", null);
+    this.avatarDecorationData = optional(data, "avatar_decoration_data", null);
     this.flags = optional(data, "flags", 0);
   }
 
@@ -550,10 +577,29 @@ export class GuildMember {
     // when a member drops their own picture, and discord.js takes the null.
     if (hasKey(data, "avatar")) { this.avatar = data.avatar; }
     if (hasKey(data, "banner")) { this.banner = data.banner; }
+    if (hasKey(data, "avatar_decoration_data")) {
+      this.avatarDecorationData = data.avatar_decoration_data;
+    }
     if (present(data, "flags")) { this.flags = data.flags; }
   }
 
   get id(): string { return this.user.id; }
+
+  // A member carries a decoration of their own inside one guild, which is how
+  // discord.js lets a server show its own decoration on a member.
+  avatarDecorationURL(): string | null {
+    if (this.avatarDecorationData === null || this.avatarDecorationData === undefined) {
+      return null;
+    }
+    const asset: string = optional(this.avatarDecorationData, "asset", "");
+    return asset === "" ? null : cdnAvatarDecoration(asset);
+  }
+
+  displayAvatarDecorationURL(): string | null {
+    const own: string | null = this.avatarDecorationURL();
+    if (own !== null) { return own; }
+    return this.user.avatarDecorationURL();
+  }
 
   // The position of the highest role this member holds. It is what decides
   // whether one member may act on another, and it is the whole of the rule the

@@ -3859,5 +3859,55 @@ export async fn run(): void {
         url: "https://x.test/a.txt", proxy_url: "https://x.test/a.txt" }] })), false,
       "an attachment the first message does not carry is a difference");
   });
+
+  // A decoration is worn around an avatar and is a preset asset rather than a
+  // per-user picture, so every user wearing one shares the url. discord.js
+  // answers it on the user and on the member, and a member's own decoration in
+  // one guild wins over the user's.
+  await area("avatar-decoration", () => {
+    const wire: any = wired();
+    const decorated: any = new User(wire.client, {
+      id: "1600000000000000041", username: "deco",
+      avatar_decoration_data: { asset: "a_decoasset", sku_id: "1" },
+    });
+    eq(decorated.avatarDecorationURL(),
+      "https://cdn.discordapp.com/avatar-decoration-presets/a_decoasset.png",
+      "the decoration is a preset asset url");
+    const plain: any = new User(wire.client, {
+      id: "1600000000000000042", username: "plain", avatar_decoration_data: null,
+    });
+    eq(plain.avatarDecorationURL(), null, "no decoration answers null");
+
+    const guild: any = new Guild(wire.client, {
+      id: "900000000000000041", name: "deco",
+      roles: [{ id: "900000000000000041", name: "@everyone", position: 0,
+        permissions: "0", color: 0, hoist: false, managed: false,
+        mentionable: false }],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    const member: any = new GuildMember(wire.client, guild.id, {
+      user: { id: "1600000000000000041", username: "deco",
+        avatar_decoration_data: { asset: "a_decoasset", sku_id: "1" } },
+      roles: [],
+      avatar_decoration_data: { asset: "a_memberasset", sku_id: "2" },
+    });
+    eq(member.avatarDecorationURL(),
+      "https://cdn.discordapp.com/avatar-decoration-presets/a_memberasset.png",
+      "the member's own decoration is theirs");
+    eq(member.displayAvatarDecorationURL(),
+      "https://cdn.discordapp.com/avatar-decoration-presets/a_memberasset.png",
+      "and it is what display answers");
+
+    const inherited: any = new GuildMember(wire.client, guild.id, {
+      user: { id: "1600000000000000043", username: "inherit",
+        avatar_decoration_data: { asset: "a_userasset", sku_id: "3" } },
+      roles: [],
+    });
+    eq(inherited.avatarDecorationURL(), null,
+      "a member without one of their own answers null");
+    eq(inherited.displayAvatarDecorationURL(),
+      "https://cdn.discordapp.com/avatar-decoration-presets/a_userasset.png",
+      "and display falls back to the user's");
+  });
 }
 
