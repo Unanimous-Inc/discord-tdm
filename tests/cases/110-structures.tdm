@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember, PrimaryGuild, StickerPack,
+  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -4081,6 +4081,39 @@ export async fn run(): void {
     eq(wire.fake.last.url, "https://discord.com/api/v10/sticker-packs",
       "the old name answers the same route");
     eq(legacy.size, 0, "and the same collection");
+  });
+
+
+  // The voice regions a channel can be hosted in. Discord's list is public, and
+  // neither the structure nor the call existed, so a region picker had no id to
+  // offer and no name to show.
+  await area("voice-regions", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      { id: "us-west", name: "US West", optimal: false, deprecated: false,
+        custom: false },
+      { id: "vip-us-east", name: "VIP US East", optimal: true, deprecated: false,
+        custom: false },
+      { id: "old-region", name: "Retired", optimal: false, deprecated: true,
+        custom: true },
+    ]));
+
+    const regions: any = wire.client.fetchVoiceRegions();
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/voice/regions",
+      "on the voice regions route, which needs no guild");
+    eq(regions.size, 3, "every region, keyed by id");
+    const west: any = regions.get("us-west");
+    check(west instanceof VoiceRegion, "a region is a structure");
+    eq(west.id, "us-west", "its id");
+    eq(west.name, "US West", "and its name");
+    eq(west.optimal, false, "that it is not the optimal one");
+    eq(west.deprecated, false, "and that it is still offered");
+    eq(regions.get("vip-us-east").optimal, true, "the optimal region says so");
+    const retired: any = regions.get("old-region");
+    eq(retired.deprecated, true, "a retired region says so");
+    eq(retired.custom, true, "and that it is custom");
+    eq(String(retired), "Retired", "a region stringifies as its name");
   });
 
 }

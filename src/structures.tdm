@@ -4365,6 +4365,26 @@ export class Entitlement {
   }
 }
 
+// A voice region a channel can be hosted in. Discord's own list is public, so a
+// bot that offers a region picker asks this and not a guild.
+export class VoiceRegion {
+  id: string;
+  name: string;
+  deprecated: boolean;
+  optimal: boolean;
+  custom: boolean;
+
+  constructor(data: any) {
+    this.id = data.id;
+    this.name = optional(data, "name", "");
+    this.deprecated = optional(data, "deprecated", false) === true;
+    this.optimal = optional(data, "optimal", false) === true;
+    this.custom = optional(data, "custom", false) === true;
+  }
+
+  toString(): string { return this.name; }
+}
+
 export class Widget {
   enabled: boolean;
   channelId: string;
