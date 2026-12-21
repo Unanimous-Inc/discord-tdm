@@ -18,7 +18,7 @@ import {
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   GuildSoundboardSoundManager, GuildEmoji, GuildEmojiManager, GuildEmojiRoleManager,
-  GuildStickerManager,
+  GuildStickerManager, GuildBan, GuildBanManager,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -1122,4 +1122,116 @@ export async fn run(): void {
     guild.setWidgetSettings({ enabled: false, channelId: null });
     eq(fake.body(), { enabled: false, channel_id: null }, "null clears the channel");
   });
+  // A guild's bans: the moderation surface a bot reads before it lets anyone
+  // speak. `guild.bans` did not exist at all, so a ban list was a hand-built
+  // request and a lift was another one, with no object in between.
+  await area("guild-bans", () => {
+    const wire: any = wired();
+    const fake: any = wire.fake;
+    const client: any = wire.client;
+    const GUILD: string = "900000000000000171";
+    const USER: string = "600000000000000171";
+    const OTHER: string = "600000000000000172";
+    const guild: any = new Guild(client, { id: GUILD, name: "Bans",
+      owner_id: "1", member_count: 1, roles: [], members: [] });
+    client.guilds.set(GUILD, guild);
+    const bans: any = guild.bans;
+
+    check(bans is GuildBanManager, "a guild's bans are a manager");
+    eq(bans.guild === guild, true, "which answers its guild");
+    eq(bans.cache.size, 0, "and starts holding nothing");
+
+    // One ban by user id is a GET on the guild's ban route, and what it answers
+    // reaches the guild, the user and the reason the guild recorded.
+    client.users.set(USER, new User(client, userData({ id: USER })));
+    answered(fake, { user: userData({ id: USER }), reason: "spam" });
+    const ban: any = bans.fetch(USER);
+    eq(fake.last.method, "GET", "fetching a ban asks with GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/bans/" +
+        "600000000000000171", "on the guild's ban route, naming the user");
+    eq(ban is GuildBan, true, "and answers a GuildBan");
+    eq(ban.user === client.users.get(USER), true,
+      "whose user is the object the client cache holds");
+    eq(ban.reason, "spam", "with the reason the guild recorded");
+    eq(ban.guild === guild, true, "and its own guild");
+    eq(bans.cache.get(USER) === ban, true, "which the manager holds afterwards");
+
+    const count: number = fake.count;
+    eq(bans.fetch(USER) === ban, true, "a second fetch answers from the cache");
+    eq(fake.count, count, "which costs no request");
+    // Queued rather than re-armed with `answered`, which resets the request log
+    // as well as the answers: a count taken before it would be counting zero.
+    fake.answer(200, JSON.stringify({ user: userData({ id: USER }),
+      reason: "spam" }));
+    eq(bans.fetch(USER, { force: true }) === ban, false,
+      "a forced fetch does not answer the cached object");
+    eq(fake.count, count + 1, "because it asked again");
+
+    // No user is the guild's ban list: one GET on the plural route, one
+    // GuildBan per entry, and a ban with no reason reads empty rather than
+    // carrying the word "null".
+    fake.reset();
+    fake.answer(200, JSON.stringify([
+      { user: userData({ id: USER }), reason: "spam" },
+      { user: userData({ id: OTHER }), reason: "" },
+    ]));
+    const list: any = bans.fetch();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/bans",
+      "the ban list is the guild's plural route");
+    eq(list.size, 2, "answering one ban per entry");
+    eq(bans.cache.get(OTHER).reason, "", "a ban with no reason reads empty");
+    eq(bans.cache.get(OTHER).guild === guild, true, "and knows its guild");
+
+    // The list's own paging is the caller's limit, sent as a query.
+    fake.reset();
+    fake.answer(200, JSON.stringify([]));
+    bans.fetch(null, { limit: 2 });
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/bans?limit=2",
+      "a limit is sent as the route's own query");
+
+    // Banning is one PUT with the history to delete and the reason on the
+    // audit-log header; the reference answers nothing, so nothing is what this
+    // answers rather than a ban object it invented.
+    answered(fake, {});
+    eq(bans.create(OTHER, { deleteMessageSeconds: 3600, reason: "raid" }), null,
+      "banning answers nothing, as the reference does");
+    eq(fake.last.method, "PUT", "banning asks with PUT");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/bans/" +
+        "600000000000000172", "on the same ban route, naming the user");
+    eq(fake.body().delete_message_seconds, 3600,
+      "with the seconds of history the caller asked to delete");
+    eq(fake.header(-1, "x-audit-log-reason"), "raid",
+      "and the reason on the audit-log header");
+
+    // A ban with no options still names nobody's history, and sends no body
+    // field rather than a zero that would read as "delete nothing".
+    answered(fake, {});
+    bans.create(USER);
+    eq(hasKey(fake.body(), "delete_message_seconds"), false,
+      "a ban with no options sends no history field");
+
+    // Lifting a ban is one DELETE on that route, with its own reason, and the
+    // cache no longer holds the ban it lifted.
+    fake.reset();
+    fake.answer(204, "");
+    eq(bans.remove(OTHER, "appealed"), null, "lifting a ban answers nothing");
+    eq(fake.last.method, "DELETE", "lifting asks with DELETE");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/bans/" +
+        "600000000000000172", "on the ban route it was made on");
+    eq(fake.header(-1, "x-audit-log-reason"), "appealed", "with its reason");
+    eq(bans.cache.has(OTHER), false, "and the lifted ban is out of the cache");
+
+    // A ban built from a payload alone has no guild to ask and no route to send.
+    const bare: any = new GuildBan(null, GUILD, { user: { id: OTHER },
+      reason: "no client" });
+    eq(bare.guild, null, "a client-less ban answers null for its guild");
+    eq(bare.fetch(), null, "and null for a fetch it cannot make");
+    eq(bare.reason, "no client", "while its own reason still resolves");
+  });
+
 }
