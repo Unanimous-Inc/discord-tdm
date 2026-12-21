@@ -22,7 +22,7 @@ export const success = ButtonStyle.Success;
 export const danger = ButtonStyle.Danger;
 export const link = ButtonStyle.Link;
 
-// Every builder answers toJSON(); instanceof Builder tells a builder from a
+// Every builder answers toJSON(); is Builder tells a builder from a
 // plain object without reading a key that may not exist.
 export class Builder {
   toJSON(): any { return {}; }
@@ -52,7 +52,7 @@ export class Arg extends Builder {
   choices(...choices: any[]): Arg {
     const out: any[] = [];
     for (const c of choices) {
-      if (typeof c === "string") { out.push({ name: c, value: c }); }
+      if (kind c === "string") { out.push({ name: c, value: c }); }
       else { out.push(c); }
     }
     this.data.choices = out;
@@ -374,7 +374,7 @@ export class Embed extends Builder {
   toJSON(): any { return this.data; }
 
   static from(other: any): Embed {
-    return new Embed(other instanceof Embed ? other.data : other);
+    return new Embed(other is Embed ? other.data : other);
   }
 }
 
@@ -385,7 +385,7 @@ export class Row extends Builder {
 
   add(...components: any[]): Row {
     for (const c of components) {
-      this.components.push(c instanceof Builder ? c.toJSON() : c);
+      this.components.push(c is Builder ? c.toJSON() : c);
     }
     return this;
   }
@@ -411,7 +411,7 @@ export class Button extends Builder {
   label(text: string): Button { this.data.label = text; return this; }
   style(style: number): Button { this.data.style = style; return this; }
   emoji(emoji: any): Button {
-    this.data.emoji = typeof emoji === "string" ? { name: emoji } : emoji;
+    this.data.emoji = kind emoji === "string" ? { name: emoji } : emoji;
     return this;
   }
   off(disabled: boolean = true): Button { this.data.disabled = disabled; return this; }
@@ -462,7 +462,7 @@ export class Menu extends Builder {
   }
   options(...entries: any[]): Menu {
     for (const e of entries) {
-      if (typeof e === "string") { this.option(e); continue; }
+      if (kind e === "string") { this.option(e); continue; }
       // The reference's option object carries its text under `description` and
       // its emoji under `emoji`; `about` is this tree's short spelling for the
       // description and stays as the alias a chained option() writes.
@@ -530,7 +530,7 @@ export class Form extends Builder {
   }
   add(...rows: any[]): Form {
     for (const r of rows) {
-      this.data.components.push(r instanceof Builder ? r.toJSON() : r);
+      this.data.components.push(r is Builder ? r.toJSON() : r);
     }
     return this;
   }
@@ -561,7 +561,7 @@ export class Section extends Builder {
     return this;
   }
   accessory(component: any): Section {
-    this.data.accessory = component instanceof Builder
+    this.data.accessory = component is Builder
       ? component.toJSON() : component;
     return this;
   }
@@ -599,7 +599,7 @@ export class Container extends Builder {
   data: any = { type: ComponentType.Container, components: [] };
   add(...components: any[]): Container {
     for (const c of components) {
-      this.data.components.push(c instanceof Builder ? c.toJSON() : c);
+      this.data.components.push(c is Builder ? c.toJSON() : c);
     }
     return this;
   }
@@ -657,10 +657,10 @@ export fn embed(): Embed { return new Embed(); }
 // string there is a caller's mistake, and it used to surface from deep inside
 // applyComponentFlags as "cannot read property of string".
 export fn checkComponent(c: any): any {
-  if (c instanceof Builder) { return c.toJSON(); }
-  if (c === null || c === undefined || typeof c !== "object") {
+  if (c is Builder) { return c.toJSON(); }
+  if (c === null || c === undefined || kind c !== "object") {
     throw "components must be rows(...), builders, or component objects - got " +
-      typeof c;
+      kind c;
   }
   return c;
 }

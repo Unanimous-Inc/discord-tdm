@@ -138,7 +138,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "403 raises DiscordAPIError");
     eq(refused.code, 50013, "the reference's error code");
     eq(refused.message, "Missing Permissions", "the reference's sentence");
   });

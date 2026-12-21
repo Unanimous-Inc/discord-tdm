@@ -534,7 +534,7 @@ export async fn run(): void {
     eq(prompt.title, "What brings you here?", "the prompt keeps its title");
     eq(prompt.single_select, true, "and its single_select flag");
     eq(prompt.in_onboarding, true, "and whether it shows on the way in");
-    check(typeof prompt.id === "string" && prompt.id !== "",
+    check(kind prompt.id === "string" && prompt.id !== "",
       "a new prompt is given an id, because Discord requires the field");
     const option: any = prompt.options[0];
     eq(option.role_ids, ["930000000000000001"], "an option names its roles by id");
@@ -802,7 +802,7 @@ export async fn run(): void {
     const bare: any = new Presence({ user: { id: "1800000000000000053" },
       guild_id: "900000000000000053", status: "online",
       activities: [{ name: "Writing", type: 0 }] });
-    check(bare.activities[0].assets instanceof ActivityAssets,
+    check(bare.activities[0].assets is ActivityAssets,
       "an activity without assets still carries one");
     eq(bare.activities[0].assets.largeImageURL(), null,
       "so asking it for a picture answers null instead of throwing");
@@ -821,7 +821,7 @@ export async fn run(): void {
       primary_guild: { identity_guild_id: "900000000000000061",
         identity_enabled: true, tag: "TDM", badge: "a_badgehash" },
     });
-    check(tagged.primaryGuild instanceof PrimaryGuild,
+    check(tagged.primaryGuild is PrimaryGuild,
       "the primary guild is a structure");
     eq(tagged.primaryGuild.identityGuildId, "900000000000000061",
       "the guild it names");
@@ -890,12 +890,12 @@ export async fn run(): void {
       "on the packs route, which carries no guild");
     eq(packs.size, 2, "both packs, keyed by id");
     const food: any = packs.get("710982414301790216");
-    check(food instanceof StickerPack, "a pack is a structure");
+    check(food is StickerPack, "a pack is a structure");
     eq(food.name, "Food", "with its name");
     eq(food.skuId, "710982414301790217", "the sku it is sold under");
     eq(food.description, "A pack of food", "its description");
     eq(food.stickers.size, 2, "a pack holds its stickers");
-    check(food.stickers.get("749054660769218632") instanceof Sticker,
+    check(food.stickers.get("749054660769218632") is Sticker,
       "each one a sticker");
     eq(food.stickers.get("749054660769218632").url,
       "https://cdn.discordapp.com/stickers/749054660769218632.png",
@@ -918,7 +918,7 @@ export async fn run(): void {
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/sticker-packs/710982414301790230",
       "a named pack is a single-pack route");
-    check(one instanceof StickerPack, "and comes back a structure");
+    check(one is StickerPack, "and comes back a structure");
     eq(one.name, "Plain", "the pack it named");
 
     // The name the method shipped under for years still answers the list.
@@ -950,7 +950,7 @@ export async fn run(): void {
       "on the voice regions route, which needs no guild");
     eq(regions.size, 3, "every region, keyed by id");
     const west: any = regions.get("us-west");
-    check(west instanceof VoiceRegion, "a region is a structure");
+    check(west is VoiceRegion, "a region is a structure");
     eq(west.id, "us-west", "its id");
     eq(west.name, "US West", "and its name");
     eq(west.optimal, false, "that it is not the optimal one");
@@ -983,7 +983,7 @@ export async fn run(): void {
     eq(running.status, "running", "the job says where it is");
     eq(running.totalUsers, 40, "how many users it was given");
     eq(running.processedUsers, 12, "and how many it has done");
-    eq(running.createdAt instanceof Date, true, "the start is a Date");
+    eq(running.createdAt is Date, true, "the start is a Date");
     eq(running.completedAt, null, "a running job has not finished");
     eq(running.errorMessage, null, "and has not failed");
 
@@ -995,7 +995,7 @@ export async fn run(): void {
       error_message: "invalid user id on row 12" }));
     const failed: any = invite.fetchTargetUsersJobStatus();
     eq(failed.status, "failed", "a failed job says so");
-    eq(failed.completedAt instanceof Date, true, "with its end time");
+    eq(failed.completedAt is Date, true, "with its end time");
     eq(failed.errorMessage, "invalid user id on row 12",
       "and the error that stopped it");
   });
@@ -1020,7 +1020,7 @@ export async fn run(): void {
     eq(sounds.size, 2, "both sounds, keyed by sound id");
 
     const quack: any = sounds.get("1100000000000000001");
-    check(quack instanceof SoundboardSound, "a sound is a structure");
+    check(quack is SoundboardSound, "a sound is a structure");
     eq(quack.soundId, "1100000000000000001", "its sound id");
     eq(quack.name, "quack", "and its name");
     eq(quack.volume, 0.5, "the volume Discord sends, a fraction");
@@ -1087,7 +1087,7 @@ export async fn run(): void {
       "on the guild's active-threads route, which is the only one there is");
     eq(active.size, 2, "only this channel's threads, keyed by id");
     const first: any = active.get("950000000000000001");
-    check(first instanceof ThreadChannel, "a thread is a structure");
+    check(first is ThreadChannel, "a thread is a structure");
     eq(first.name, "first thread", "with its name");
     eq(first.parentId, FORUM, "its parent is the channel that asked");
     eq(first.messageCount, 3, "and the counts Discord sent");

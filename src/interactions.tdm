@@ -10,20 +10,20 @@ import { checkComponent } from "./builders.tdm";
 import { Builder, Embed, Row, Button, Menu } from "./builders.tdm";
 
 export fn interactionPayload(options: any): any {
-  if (typeof options === "string") { return { content: options }; }
-  if (options instanceof Embed) { return { embeds: [options.toJSON()] }; }
-  if (options instanceof Row) { return { components: [options.toJSON()] }; }
-  if (options instanceof Button || options instanceof Menu) {
+  if (kind options === "string") { return { content: options }; }
+  if (options is Embed) { return { embeds: [options.toJSON()] }; }
+  if (options is Row) { return { components: [options.toJSON()] }; }
+  if (options is Button || options is Menu) {
     return { components: [new Row().add(options).toJSON()] };
   }
-  if (options instanceof Builder) {
+  if (options is Builder) {
     return applyComponentFlags({ components: [options.toJSON()] });
   }
   const data: any = {};
   if (hasKey(options, "content")) { data.content = options.content; }
   if (hasKey(options, "embeds")) {
     const embeds: any[] = [];
-    for (const e of options.embeds) { embeds.push(e instanceof Builder ? e.toJSON() : e); }
+    for (const e of options.embeds) { embeds.push(e is Builder ? e.toJSON() : e); }
     data.embeds = embeds;
   }
   if (hasKey(options, "components")) {
@@ -34,7 +34,7 @@ export fn interactionPayload(options: any): any {
   if (hasKey(options, "tts")) { data.tts = options.tts; }
   if (hasKey(options, "allowedMentions")) { data.allowed_mentions = options.allowedMentions; }
   if (hasKey(options, "poll")) {
-    data.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
+    data.poll = options.poll is Builder ? options.poll.toJSON() : options.poll;
   }
   if (optional(options, "ephemeral", false) === true) {
     data.flags = bitOr(optional(options, "flags", 0), 64);
@@ -58,7 +58,7 @@ fn withEphemeral(options: any): any {
 // falls back to the original reply, so a handler can edit one of its own
 // follow-ups instead.
 fn replyTarget(options: any): string {
-  if (typeof options === "string") { return "@original"; }
+  if (kind options === "string") { return "@original"; }
   return String(optional(options, "message", "@original"));
 }
 
@@ -259,7 +259,7 @@ export class Interaction {
 
   showModal(modal: any): any {
     if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
-    const data = modal instanceof Builder ? modal.toJSON() : modal;
+    const data = modal is Builder ? modal.toJSON() : modal;
     const raw = this.client.createInteractionResponse(this.id, this.token,
       { type: InteractionResponseType.Modal, data: data });
     this.replied = true;
@@ -275,7 +275,7 @@ export class Interaction {
   // say("hi") or say("hi", whisper) for an ephemeral reply.
   say(options: any, quiet: boolean = false): any {
     if (!quiet) { return this.reply(options); }
-    if (typeof options === "string") {
+    if (kind options === "string") {
       return this.reply({ content: options, ephemeral: true });
     }
     return this.reply(withEphemeral(options));
@@ -292,7 +292,7 @@ export class Interaction {
 
   follow(options: any, quiet: boolean = false): any {
     if (!quiet) { return this.followUp(options); }
-    if (typeof options === "string") {
+    if (kind options === "string") {
       return this.followUp({ content: options, ephemeral: true });
     }
     return this.followUp(withEphemeral(options));
@@ -521,7 +521,7 @@ export class AutocompleteInteraction extends Interaction {
   respond(choices: any[]): any {
     const out: any[] = [];
     for (const c of choices) {
-      if (typeof c === "string") { out.push({ name: c, value: c }); } else { out.push(c); }
+      if (kind c === "string") { out.push({ name: c, value: c }); } else { out.push(c); }
     }
     if (this.replied || this.deferred) { throw this._alreadyAnswered(); }
     const raw = this.client.createInteractionResponse(this.id, this.token, {

@@ -60,7 +60,7 @@ export async fn run(): void {
 
     const sent: any = wire.hook.send("build 42 finished");
 
-    check(sent instanceof Message, "the send answers a Message");
+    check(sent is Message, "the send answers a Message");
     eq(sent.id, "1300000000000000020", "with the message's id");
     eq(sent.content, "build 42 finished", "and its content");
     eq(sent.channelId, CHANNEL, "and the channel it landed in");
@@ -89,7 +89,7 @@ export async fn run(): void {
 
     const sent: any = wire.hook.send("elsewhere");
 
-    check(sent instanceof Message, "the message is still answered");
+    check(sent is Message, "the message is still answered");
     eq(sent.content, "elsewhere", "with its content");
   });
 
@@ -104,7 +104,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(refused instanceof DiscordAPIError, "404 raises DiscordAPIError");
+    check(refused is DiscordAPIError, "404 raises DiscordAPIError");
     eq(refused.code, 10015, "the reference's error code");
     eq(refused.message, "Unknown Webhook", "the reference's sentence");
   });

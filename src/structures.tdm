@@ -72,13 +72,13 @@ export fn cdnMemberAsset(guildId: string, userId: string, kind: string, hash: an
 
 // A string is a content-only message; an object is a full payload.
 export fn messagePayload(options: any): any {
-  if (typeof options === "string") { return { content: options }; }
-  if (options instanceof Embed) { return { embeds: [options.toJSON()] }; }
-  if (options instanceof Row) { return { components: [options.toJSON()] }; }
-  if (options instanceof Button || options instanceof Menu) {
+  if (kind options === "string") { return { content: options }; }
+  if (options is Embed) { return { embeds: [options.toJSON()] }; }
+  if (options is Row) { return { components: [options.toJSON()] }; }
+  if (options is Button || options is Menu) {
     return { components: [new Row().add(options).toJSON()] };
   }
-  if (options instanceof Builder) {
+  if (options is Builder) {
     return applyComponentFlags({ components: [options.toJSON()] });
   }
   const payload: any = {};
@@ -86,7 +86,7 @@ export fn messagePayload(options: any): any {
   if (hasKey(options, "embeds")) {
     const embeds: any[] = [];
     for (const e of options.embeds) {
-      embeds.push(e instanceof Builder ? e.toJSON() : e);
+      embeds.push(e is Builder ? e.toJSON() : e);
     }
     payload.embeds = embeds;
   }
@@ -103,7 +103,7 @@ export fn messagePayload(options: any): any {
   if (hasKey(options, "flags")) { payload.flags = options.flags; }
   if (hasKey(options, "attachments")) { payload.attachments = options.attachments; }
   if (hasKey(options, "poll")) {
-    payload.poll = options.poll instanceof Builder ? options.poll.toJSON() : options.poll;
+    payload.poll = options.poll is Builder ? options.poll.toJSON() : options.poll;
   }
   return applyComponentFlags(payload);
 }
@@ -140,7 +140,7 @@ export fn applyComponentFlags(payload: any): any {
 // The files to upload, or undefined when there are none, so a caller can
 // compare against one value instead of two.
 export fn messageFiles(options: any): any {
-  if (typeof options === "string") { return undefined; }
+  if (kind options === "string") { return undefined; }
   if (options === null || options === undefined) { return undefined; }
   if (!hasKey(options, "files")) { return undefined; }
   const files = options.files;
@@ -155,8 +155,8 @@ export fn messageFiles(options: any): any {
 // the way every other timestamp in this tree is.
 fn incidentInstant(value: any): any {
   if (value === null || value === undefined) { return null; }
-  if (typeof value === "number") { return new Date(value).toISOString(); }
-  if (typeof value === "string") {
+  if (kind value === "number") { return new Date(value).toISOString(); }
+  if (kind value === "string") {
     return new Date(parseTimestamp(value)).toISOString();
   }
   return value.toISOString();
@@ -462,7 +462,7 @@ export class Role {
   // "may I manage that role?" before it tries; discord.js compares positions
   // the same way.
   comparePositionTo(role: any): number {
-    const other: number = role instanceof Role ? role.position : Number(role);
+    const other: number = role is Role ? role.position : Number(role);
     return this.position - other;
   }
 
@@ -893,7 +893,7 @@ export class GuildMember {
     if (until === null || until === undefined || until === 0) {
       return this.edit({ communicationDisabledUntil: null }, reason);
     }
-    const iso: string = typeof until === "string"
+    const iso: string = kind until === "string"
       ? until : new Date(Number(until)).toISOString();
     return this.edit({ communicationDisabledUntil: iso }, reason);
   }
@@ -1023,11 +1023,11 @@ export class Channel {
   // channel here extends the text channel and only a forum is thread-only.
   isSendable(): boolean {
     const me: any = this;
-    return me instanceof TextChannel;
+    return me is TextChannel;
   }
   isThreadOnly(): boolean {
     const me: any = this;
-    return me instanceof ForumChannel;
+    return me is ForumChannel;
   }
 
   isTextBased(): boolean {
@@ -1287,7 +1287,7 @@ export class TextChannel extends Channel {
   // return value is the ids that were deleted, not the API's answer.
   bulkDelete(messages: any, filterOld: boolean = false): any {
     let ids: string[] = [];
-    if (typeof messages === "number") {
+    if (kind messages === "number") {
       if (messages <= 0) {
         throw "bulkDelete: a count must be positive, got " + String(messages);
       }
@@ -1296,11 +1296,11 @@ export class TextChannel extends Channel {
       // `page.values()` through one answers empty.
       const page: Collection = this.fetchMessages({ limit: messages > 100 ? 100 : messages });
       for (const m of page.values()) { ids.push(m.id); }
-    } else if (typeof messages === "string") {
+    } else if (kind messages === "string") {
       ids.push(messages);
     } else {
       for (const m of messages) {
-        ids.push(typeof m === "string" ? m : m.id);
+        ids.push(kind m === "string" ? m : m.id);
       }
     }
 
@@ -1731,7 +1731,7 @@ export class Attachment {
 fn emojiText(emoji: any): string {
   if (emoji === null || emoji === undefined) { return ""; }
   // A string has no properties here, so the type check has to come first.
-  if (typeof emoji === "string") { return emoji; }
+  if (kind emoji === "string") { return emoji; }
   return emoji.identifier;
 }
 
@@ -1976,7 +1976,7 @@ export class ReactionUserManager {
 
   // A user, a user id, or nothing for the client's own reaction.
   remove(user: any = "@me"): any {
-    const id: string = typeof user === "string" ? user
+    const id: string = kind user === "string" ? user
       : (user === null || user === undefined ? "@me" : user.id);
     if (this.fetched) { this.cache.delete(id); }
     return this.reaction.message.client.rest.delete(
@@ -2215,7 +2215,7 @@ export class Message {
   reply(options: any): Message {
     const payload = messagePayload(options);
     let failIfNotExists: boolean = true;
-    if (typeof options !== "string" && options !== null && options !== undefined) {
+    if (kind options !== "string" && options !== null && options !== undefined) {
       if (hasKey(options, "failIfNotExists")) {
         failIfNotExists = options.failIfNotExists === true;
       }
@@ -2637,7 +2637,7 @@ export class Guild {
   // compares every property and the feature list by value, because two payloads
   // for one guild arrive as different arrays that mean the same thing.
   equals(guild: any): boolean {
-    if (!(guild instanceof Guild)) { return false; }
+    if (!(guild is Guild)) { return false; }
     if (this.id !== guild.id) { return false; }
     if (this.available !== guild.available) { return false; }
     if (this.splash !== guild.splash) { return false; }
@@ -2976,7 +2976,7 @@ export class Guild {
   leave(): any { return this.client.rest.delete(Routes.guildMember(this.id, "@me")); }
   delete(): any { return this.client.rest.delete(Routes.guild(this.id)); }
   ban(user: any, options: any = null): any {
-    const id = typeof user === "string" ? user : user.id;
+    const id = kind user === "string" ? user : user.id;
     const body: any = {};
     let reason = "";
     if (options !== null) {
@@ -2988,11 +2988,11 @@ export class Guild {
     return this.client.rest.put(Routes.guildBan(this.id, id), { body: body, reason: reason });
   }
   unban(user: any, reason: string = ""): any {
-    const id = typeof user === "string" ? user : user.id;
+    const id = kind user === "string" ? user : user.id;
     return this.client.rest.delete(Routes.guildBan(this.id, id), { reason: reason });
   }
   kick(user: any, reason: string = ""): any {
-    const id = typeof user === "string" ? user : user.id;
+    const id = kind user === "string" ? user : user.id;
     return this.client.rest.delete(Routes.guildMember(this.id, id), { reason: reason });
   }
   // Keyed by user id, with the reason Discord gives for each ban: discord.js
@@ -3007,7 +3007,7 @@ export class Guild {
   fetchBans(options: any = null): any {
     let one: string = "";
     const parts: string[] = [];
-    if (typeof options === "string") {
+    if (kind options === "string") {
       one = options;
     } else if (options !== null) {
       if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
@@ -3155,13 +3155,13 @@ export class Guild {
           const channels: any[] = [];
           if (option.channels !== undefined) {
             for (const channel of option.channels) {
-              channels.push(typeof channel === "string" ? channel : channel.id);
+              channels.push(kind channel === "string" ? channel : channel.id);
             }
           }
           const roles: any[] = [];
           if (option.roles !== undefined) {
             for (const role of option.roles) {
-              roles.push(typeof role === "string" ? role : role.id);
+              roles.push(kind role === "string" ? role : role.id);
             }
           }
           entries.push({
@@ -3190,7 +3190,7 @@ export class Guild {
     const defaults: any[] = [];
     if (options.defaultChannels !== undefined) {
       for (const channel of options.defaultChannels) {
-        defaults.push(typeof channel === "string" ? channel : channel.id);
+        defaults.push(kind channel === "string" ? channel : channel.id);
       }
     }
     const body: any = {
@@ -3451,9 +3451,9 @@ export class Webhook {
   send(options: any): any {
     const payload = messagePayload(options);
     let query = "wait=true";
-    if (options !== null && typeof options === "object" && !(options instanceof Builder) &&
-        !(options instanceof Embed) && !(options instanceof Row) &&
-        !(options instanceof Button) && !(options instanceof Menu)) {
+    if (options !== null && kind options === "object" && !(options is Builder) &&
+        !(options is Embed) && !(options is Row) &&
+        !(options is Button) && !(options is Menu)) {
       if (hasKey(options, "threadId")) {
         query = query + "&thread_id=" + String(options.threadId);
       }

@@ -44,7 +44,7 @@ export async fn run(): void {
     wire.fake.answer(200, screenAnswer(true, "Welcome!"));
     const screen: any = wire.guild.fetchWelcomeScreen();
 
-    check(screen instanceof WelcomeScreen, "the welcome screen is a structure");
+    check(screen is WelcomeScreen, "the welcome screen is a structure");
     eq(wire.fake.last.method, "GET", "asked with GET");
     eq(wire.fake.last.url, "https://discord.com/api/v10/guilds/" + GUILD_ID + "/welcome-screen",
       "on the guild's welcome-screen route");

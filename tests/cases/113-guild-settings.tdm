@@ -133,7 +133,7 @@ export async fn run(): void {
       "to the guild's templates route");
     eq(fake.body(), { name: "Layout", description: "our layout" },
       "with the name and description");
-    check(made instanceof Template, "the answer is a Template");
+    check(made is Template, "the answer is a Template");
     eq(made.code, "tpl1", "carrying its code");
   });
   await area("created-at", () => {
@@ -142,12 +142,12 @@ export async fn run(): void {
     // discord.js answers a Date for both, built from the snowflake's own
     // timestamp, so a log line reads a date rather than an epoch number.
     const user = new User(wire.client, userData());
-    check(user.createdAt instanceof Date, "a user's createdAt is a Date");
+    check(user.createdAt is Date, "a user's createdAt is a Date");
     eq(user.createdAt.getTime(), user.createdTimestamp,
       "at the snowflake's timestamp");
 
     const said = new Message(wire.client, messageData("920000000000000021"));
-    check(said.createdAt instanceof Date, "a message's createdAt is a Date");
+    check(said.createdAt is Date, "a message's createdAt is a Date");
     eq(said.createdAt.getTime(), said.createdTimestamp, "at its own timestamp");
   });
   await area("message-webhook", () => {

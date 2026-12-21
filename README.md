@@ -500,7 +500,7 @@ things a caller needs:
 try {
   await channel.send({ content: "hello" });
 } catch (e) {
-  if (e instanceof RateLimitError) {
+  if (e is RateLimitError) {
     println(e.retryAfter + "ms, bucket " + e.bucket + ", global: " + String(e.global));
   }
 }
@@ -524,7 +524,7 @@ async fn sendWithRetry(channel: any, payload: any): any {
     try {
       return channel.send(payload);      // the same payload object, every time
     } catch (e) {
-      if (!(e instanceof RateLimitError)) { throw e; }
+      if (!(e is RateLimitError)) { throw e; }
       last = e;
       await delay(e.retryAfter);
     }

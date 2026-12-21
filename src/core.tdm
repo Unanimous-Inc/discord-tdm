@@ -729,7 +729,7 @@ fn firstErrorField(errors: any, prefix: string): string {
     if (key === "_errors") { return prefix; }
     const path: string = prefix === "" ? key : prefix + "." + key;
     const value: any = errors[key];
-    if (value !== null && typeof value === "object") {
+    if (value !== null && kind value === "object") {
       return firstErrorField(value, path);
     }
   }
@@ -862,8 +862,8 @@ export fn parseTimestamp(text: any): number {
   if (text === null || text === undefined) { return 0; }
   // A number is already epoch milliseconds. It used to fall through to the
   // string path, come out shorter than 19 characters, and answer 0.
-  if (typeof text === "number") { return text; }
-  const s: string = typeof text === "string" ? text : String(text);
+  if (kind text === "number") { return text; }
+  const s: string = kind text === "string" ? text : String(text);
   if (s.length < 19) { return 0; }
   const year = fourDigits(s, 0);
   const month = twoDigits(s, 5);
@@ -961,7 +961,7 @@ export const Formatters = {
     let id: string = "";
     let name: string = "";
     let motion: boolean = animated;
-    if (typeof emoji === "string") { id = emoji; }
+    if (kind emoji === "string") { id = emoji; }
     else {
       id = emoji.id;
       name = emoji.name === undefined ? "" : emoji.name;
@@ -1109,7 +1109,7 @@ export fn escapeInlineCode(text: string): string {
 
 // Accepts a number, "#rrggbb", "rrggbb", a Colors name, "Random" or "Default".
 export fn resolveColor(color: any): number {
-  if (typeof color === "number") { return color; }
+  if (kind color === "number") { return color; }
   if (String(color) === "Random") { return Math.floor(Math.random() * 16777215); }
   if (String(color) === "Default") { return 0; }
   const named: any = Colors;

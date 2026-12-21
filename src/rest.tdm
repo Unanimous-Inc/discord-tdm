@@ -332,8 +332,8 @@ export class REST {
       let global: boolean = false;
       if (limited !== null) {
         const fromBody: any = optional(limited, "retry_after", null);
-        if (typeof fromBody === "number") { seconds = fromBody; }
-        else if (typeof fromBody === "string") { seconds = Number(fromBody); }
+        if (kind fromBody === "number") { seconds = fromBody; }
+        else if (kind fromBody === "string") { seconds = Number(fromBody); }
         global = optional(limited, "global", false) === true;
       }
       if (!(seconds > 0)) {

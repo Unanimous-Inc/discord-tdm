@@ -211,7 +211,7 @@ export async fn run(): void {
       ],
       default_reaction_emoji: { emoji_id: null, emoji_name: "👍" },
     }));
-    check(forum instanceof ForumChannel, "a type 15 channel is a forum");
+    check(forum is ForumChannel, "a type 15 channel is a forum");
     eq(forum.availableTags.length, 2, "a forum carries its tags");
     eq(forum.availableTags[1].name, "solved", "with their names");
     eq(forum.availableTags[1].moderated, true, "and their flags");
@@ -224,14 +224,14 @@ export async fn run(): void {
     const category: any = client._addChannel(channelData("910000000000000011", {
       type: 4, name: "Staff",
     }));
-    check(category instanceof CategoryChannel, "a type 4 channel is a category");
+    check(category is CategoryChannel, "a type 4 channel is a category");
     eq(category.children.size, 0, "a category starts with no children");
     eq(category.isTextBased(), false, "a category is not text based");
 
     const voice: any = client._addChannel(channelData("910000000000000012", {
       type: 2, name: "General VC", bitrate: 64000, user_limit: 5, rtc_region: "europe",
     }));
-    check(voice instanceof VoiceChannel, "a type 2 channel is a voice channel");
+    check(voice is VoiceChannel, "a type 2 channel is a voice channel");
     eq(voice.bitrate, 64000, "bitrate");
     eq(voice.userLimit, 5, "user_limit");
     eq(voice.rtcRegion, "europe", "rtc_region");
@@ -242,8 +242,8 @@ export async fn run(): void {
     const stage: any = client._addChannel(channelData("910000000000000013", {
       type: 13, name: "Town hall", topic: "Ask anything",
     }));
-    check(stage instanceof StageChannel, "a type 13 channel is a stage");
-    check(stage instanceof VoiceChannel, "and voice based too");
+    check(stage is StageChannel, "a type 13 channel is a stage");
+    check(stage is VoiceChannel, "and voice based too");
     eq(stage.topic, "Ask anything", "a stage carries the topic from its payload");
   });
 
@@ -345,7 +345,7 @@ export async fn run(): void {
       thread_metadata: { archived: false, locked: false,
         auto_archive_duration: 1440, create_timestamp: "2024-01-01T00:00:00Z" },
     }));
-    check(thread instanceof ThreadChannel, "a type 11 channel is a thread");
+    check(thread is ThreadChannel, "a type 11 channel is a thread");
     eq(thread.isThread(), true, "and knows it is one");
     eq(thread.toString(), "<#910000000000000031>", "a thread stringifies as a mention");
     eq(thread.parentId, "910000000000000001", "the parent");
@@ -377,7 +377,7 @@ export async fn run(): void {
       "to the channel's thread route");
     eq(fake.body(), { name: "from create", auto_archive_duration: 60, type: 11 },
       "with the options as the body");
-    check(created instanceof ThreadChannel, "and the answer is a ThreadChannel");
+    check(created is ThreadChannel, "and the answer is a ThreadChannel");
     eq(client.channels.get("910000000000000033") === created, true,
       "which is cached");
 
@@ -440,7 +440,7 @@ export async fn run(): void {
     eq(presence.activities[0].details, "Ranked", "and details");
     eq(presence.activities[0].state, "Solo", "and state");
     eq(String(presence.activities[0]), "rocket league", "an activity stringifies as its name");
-    check(presence.activities[0] instanceof Activity, "the activity is a structure");
+    check(presence.activities[0] is Activity, "the activity is a structure");
     eq(presence.clientStatus.desktop, "idle", "the per-platform status");
 
     const bare: any = new Presence({ user: userData(), status: "online" });
@@ -601,7 +601,7 @@ export async fn run(): void {
     const dm: any = wire.client._addChannel({
       id: "910000000000000002", type: 1, recipients: [userData()],
     });
-    check(dm instanceof DMChannel, "a type 1 channel is a DM");
+    check(dm is DMChannel, "a type 1 channel is a DM");
     eq(dm.isDMBased(), true, "a DM knows it is one");
     eq(dm.recipient.username, "arti", "the recipient is a User");
     eq(dm.toString(), "<@1174109840999087000>",
@@ -632,7 +632,7 @@ export async fn run(): void {
       permission_overwrites: [], last_message_id: null,
     });
 
-    eq(thread.members instanceof ThreadMemberManager, true,
+    eq(thread.members is ThreadMemberManager, true,
       "a thread carries a members manager");
 
     wire.fake.answer(204, "");
@@ -665,7 +665,7 @@ export async fn run(): void {
     wire.fake.answer(200, JSON.stringify({ id: THREAD, user_id: MEMBER,
       join_timestamp: "2024-05-01T10:00:00.000Z", flags: 0 }));
     const one: any = thread.members.fetch(MEMBER);
-    check(one instanceof ThreadMember, "one member is a ThreadMember");
+    check(one is ThreadMember, "one member is a ThreadMember");
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + MEMBER,
       "asked on the per-user route");

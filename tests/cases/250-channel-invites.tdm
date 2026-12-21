@@ -63,10 +63,10 @@ export async fn run(): void {
       "one request on the channel's invite route");
     // The three reads below only make sense on a Collection, and a red run has
     // to report that rather than die indexing an array.
-    check(all instanceof Collection, "fetchInvites answers a Collection");
-    if (all instanceof Collection) {
+    check(all is Collection, "fetchInvites answers a Collection");
+    if (all is Collection) {
       eq(all.size, 2, "two invites");
-      check(all.get("alpha") instanceof Invite,
+      check(all.get("alpha") is Invite,
         "keyed by code, as the reference keys them");
       eq(all.get("alpha").uses, 3, "with the uses a bot audits");
       eq(all.get("bravo").maxUses, 10, "and the limits Discord sent in snake_case");
@@ -90,7 +90,7 @@ export async fn run(): void {
       "and the camelCase spellings never go on the wire");
     eq(wire.fake.header(0, "x-audit-log-reason"), "raid%20response",
       "the reason is on the audit-log header");
-    check(made instanceof Invite, "and the answer is the invite just created");
+    check(made is Invite, "and the answer is the invite just created");
     eq(made.code, "charlie", "with its code");
   });
 

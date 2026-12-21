@@ -68,7 +68,7 @@ export async fn run(): void {
 
   await area("resolve", () => {
     const chat = command("echo", []);
-    check(chat instanceof ChatInputCommandInteraction, "a type 2 payload is a chat input");
+    check(chat is ChatInputCommandInteraction, "a type 2 payload is a chat input");
     eq(chat.isChatInputCommand(), true, "isChatInputCommand");
     eq(chat.isContextMenuCommand(), false, "not a context menu");
     eq(chat.isCommand(), true, "isCommand");
@@ -81,7 +81,7 @@ export async fn run(): void {
       resolved: { users: { "444444444444444444": { id: "444444444444444444",
         username: "arti" } } } };
     const ctxMenu: any = resolveInteraction(client, menuRaw);
-    check(ctxMenu instanceof ContextMenuCommandInteraction, "a type 2 payload with a " +
+    check(ctxMenu is ContextMenuCommandInteraction, "a type 2 payload with a " +
       "non-chat data.type is a context menu");
     eq(ctxMenu.isContextMenuCommand(), true, "isContextMenuCommand");
     eq(ctxMenu.isChatInputCommand(), false, "a context menu is not a chat input");
@@ -92,14 +92,14 @@ export async fn run(): void {
     autoRaw.data = { name: "echo", options: [{ name: "text", type: 3, value: "he",
       focused: true }] };
     const auto: any = resolveInteraction(client, autoRaw);
-    check(auto instanceof AutocompleteInteraction, "type 4 is autocomplete");
+    check(auto is AutocompleteInteraction, "type 4 is autocomplete");
     eq(auto.isAutocomplete(), true, "isAutocomplete");
     eq(auto.isRepliable(), false, "autocomplete cannot be replied to");
 
     const buttonRaw: any = base(3);
     buttonRaw.data = { custom_id: "ok", component_type: 2 };
     const button: any = resolveInteraction(client, buttonRaw);
-    check(button instanceof ButtonInteraction, "component_type 2 is a button");
+    check(button is ButtonInteraction, "component_type 2 is a button");
     eq(button.isButton(), true, "isButton");
     eq(button.customId, "ok", "customId");
     eq(button.isAnySelectMenu(), false, "a button is not a select menu");
@@ -107,19 +107,19 @@ export async fn run(): void {
     const selectRaw: any = base(3);
     selectRaw.data = { custom_id: "pick", component_type: 3, values: ["a", "b"] };
     const select: any = resolveInteraction(client, selectRaw);
-    check(select instanceof StringSelectMenuInteraction, "component_type 3 is a string select");
+    check(select is StringSelectMenuInteraction, "component_type 3 is a string select");
     eq(select.isStringSelectMenu(), true, "isStringSelectMenu");
     eq(select.isAnySelectMenu(), true, "isAnySelectMenu");
     eq(select.values, ["a", "b"], "values");
 
     const userSelectRaw: any = base(3);
     userSelectRaw.data = { custom_id: "u", component_type: 5, values: ["1"] };
-    check(resolveInteraction(client, userSelectRaw) instanceof UserSelectMenuInteraction,
+    check(resolveInteraction(client, userSelectRaw) is UserSelectMenuInteraction,
       "component_type 5 is a user select");
     const channelSelectRaw: any = base(3);
     channelSelectRaw.data = { custom_id: "c", component_type: 8, values: ["1"] };
     const channelSelect: any = resolveInteraction(client, channelSelectRaw);
-    check(channelSelect instanceof ChannelSelectMenuInteraction,
+    check(channelSelect is ChannelSelectMenuInteraction,
       "component_type 8 is a channel select");
     eq(channelSelect.isUserSelectMenu(), false, "a channel select is not a user select");
 
@@ -129,7 +129,7 @@ export async fn run(): void {
       { type: 1, components: [{ type: 4, custom_id: "why" }] },
     ] };
     const modal: any = resolveInteraction(client, modalRaw);
-    check(modal instanceof ModalSubmitInteraction, "type 5 is a modal submit");
+    check(modal is ModalSubmitInteraction, "type 5 is a modal submit");
     eq(modal.isModalSubmit(), true, "isModalSubmit");
     eq(modal.customId, "rename", "customId");
     eq(modal.value("name"), "abc", "value");
@@ -200,7 +200,7 @@ export async fn run(): void {
 
   await area("registry", () => {
     const registry = new Client(0).commands;
-    check(registry instanceof CommandRegistry, "a client has a command registry");
+    check(registry is CommandRegistry, "a client has a command registry");
     registry.add(slash("echo", "Says it back").handles((c: any) => {}), (c: any) => {});
     eq(registry.find("echo").name, "echo", "find");
     eq(registry.find("nope"), undefined, "find a command that was never added");
@@ -403,7 +403,7 @@ export async fn run(): void {
     const sent: number = fake.requests.length;
     let refused: any = null;
     try { twice.reply("again"); } catch (e) { refused = e; }
-    check(refused instanceof DiscordAPIError, "a second answer raises Discord's own error");
+    check(refused is DiscordAPIError, "a second answer raises Discord's own error");
     eq(refused.code, 40060, "the code Discord documents");
     eq(refused.message, "Interaction has already been acknowledged.",
       "the sentence Discord gives");
@@ -430,7 +430,7 @@ export async fn run(): void {
     fake.answer(404, JSON.stringify({ code: 10062, message: "Unknown interaction" }));
     let expired: any = null;
     try { stale.reply("late"); } catch (e) { expired = e; }
-    check(expired instanceof DiscordAPIError, "an expired token raises DiscordAPIError");
+    check(expired is DiscordAPIError, "an expired token raises DiscordAPIError");
     eq(expired.code, 10062, "with the code Discord documents for it");
     eq(expired.message, "Unknown interaction", "and its sentence");
     eq(expired.status, 404, "and the status it arrived with");

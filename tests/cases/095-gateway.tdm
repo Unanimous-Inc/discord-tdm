@@ -79,7 +79,7 @@ export async fn run(): void {
     } catch (e) {
       refused = e;
     }
-    check(typeof refused === "string", "a refused token raises a readable string");
+    check(kind refused === "string", "a refused token raises a readable string");
     check(refused.indexOf("client.login: Discord refused the token") === 0,
       "naming the problem: " + String(refused));
     check(refused.indexOf("401") > 0, "with the status in the message");
