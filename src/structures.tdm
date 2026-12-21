@@ -4470,6 +4470,45 @@ export class VoiceRegion {
   toString(): string { return this.name; }
 }
 
+// A sound a member can play into a voice channel. The default set is not any
+// guild's, so it arrives from its own route; a guild's own sounds carry the
+// guild id and the user who uploaded them.
+export class SoundboardSound {
+  soundId: string;
+  name: string;
+  volume: number;
+  available: boolean;
+  emojiId: string;
+  emojiName: string;
+  guildId: string;
+
+  constructor(data: any) {
+    this.soundId = data.sound_id;
+    this.name = optional(data, "name", "");
+    // The volume is a fraction Discord sends as a float, 0 to 1; an absent one
+    // plays at full volume, which is what the reference defaults to.
+    this.volume = optional(data, "volume", 1);
+    this.available = optional(data, "available", true) === true;
+    this.emojiId = optional(data, "emoji_id", "");
+    this.emojiName = optional(data, "emoji_name", "");
+    this.guildId = optional(data, "guild_id", "");
+  }
+
+  // The emoji shown on the sound's button: a custom one by id, or the unicode
+  // character Discord sends in `emoji_name`. A sound with neither has none.
+  get emoji(): any {
+    if (this.emojiId === "" && this.emojiName === "") { return null; }
+    return new Emoji({ id: this.emojiId === "" ? null : this.emojiId,
+      name: this.emojiName });
+  }
+
+  // The sound file itself. Discord serves it from a path with no extension,
+  // unlike every image url on the cdn.
+  get url(): string { return CDN + "/soundboard-sounds/" + this.soundId; }
+
+  toString(): string { return this.name; }
+}
+
 export class Widget {
   enabled: boolean;
   channelId: string;

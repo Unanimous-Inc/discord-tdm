@@ -54,6 +54,7 @@ export {
   VoiceChannel, StageChannel, Attachment, Emoji, Sticker, StickerPack, MessageReaction,
   Message, Guild, Invite, Webhook, Activity, Presence, ApplicationCommand,
   Poll, GuildScheduledEvent, StageInstance, ThreadMember, PrimaryGuild,
+  SoundboardSound,
   VoiceRegion,
   AutoModerationRule,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,

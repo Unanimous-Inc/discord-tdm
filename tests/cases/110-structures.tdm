@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion,
+  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -4152,6 +4152,54 @@ export async fn run(): void {
     eq(failed.completedAt instanceof Date, true, "with its end time");
     eq(failed.errorMessage, "invalid user id on row 12",
       "and the error that stopped it");
+  });
+
+
+  // The soundboard: the sounds every member already has, which belong to no
+  // guild. Neither the structure nor the route existed, so a bot drawing a
+  // sound button had no name to show and no file to play.
+  await area("soundboard-sounds", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      { name: "quack", sound_id: "1100000000000000001", volume: 0.5,
+        emoji_id: null, emoji_name: "\u{1F986}", available: true },
+      { name: "cricket", sound_id: "1100000000000000002", volume: 1,
+        emoji_id: "1200000000000000001", emoji_name: null, available: false },
+    ]));
+
+    const sounds: any = wire.client.fetchDefaultSoundboardSounds();
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/soundboard-default-sounds",
+      "on the default sounds route, which belongs to no guild");
+    eq(sounds.size, 2, "both sounds, keyed by sound id");
+
+    const quack: any = sounds.get("1100000000000000001");
+    check(quack instanceof SoundboardSound, "a sound is a structure");
+    eq(quack.soundId, "1100000000000000001", "its sound id");
+    eq(quack.name, "quack", "and its name");
+    eq(quack.volume, 0.5, "the volume Discord sends, a fraction");
+    eq(quack.available, true, "and that it can be played");
+    eq(quack.guildId, "", "a default sound belongs to no guild");
+    eq(quack.url, "https://cdn.discordapp.com/soundboard-sounds/1100000000000000001",
+      "the file is served from a path with no extension");
+    eq(quack.emoji.name, "\u{1F986}", "a unicode emoji comes from emoji_name");
+    eq(quack.emoji.id, "", "and has no id");
+
+    const cricket: any = sounds.get("1100000000000000002");
+    eq(cricket.available, false, "a sound lost to a boost says so");
+    eq(cricket.emoji.id, "1200000000000000001", "a custom emoji carries its id");
+    eq(cricket.emoji.url,
+      "https://cdn.discordapp.com/emojis/1200000000000000001.png",
+      "and its own image");
+
+    // A sound with no emoji has none, rather than an empty one.
+    wire.fake.answer(200, JSON.stringify([
+      { name: "ping", sound_id: "1100000000000000003", volume: 1,
+        emoji_id: null, emoji_name: null, available: true },
+    ]));
+    const plain: any = wire.client.fetchDefaultSoundboardSounds()
+      .get("1100000000000000003");
+    eq(plain.emoji, null, "a sound with no emoji answers null");
   });
 
 }
