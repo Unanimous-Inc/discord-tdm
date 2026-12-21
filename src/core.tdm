@@ -908,8 +908,20 @@ export const Formatters = {
   heading: (text: string, level: number = 1): string =>
     "#".repeat(level) + " " + text,
   subtext: (text: string): string => "-# " + text,
-  hyperlink: (url: string, text: string): string => "[" + text + "](" + url + ")",
+  // The reference's order is the text first and where it points second, with an
+  // optional title that becomes the hover text. Reversed, a ported bot's link
+  // renders as "[https://example.com](here)" - a link a reader cannot follow.
+  hyperlink: (content: string, url: string, title: string = ""): string =>
+    title === ""
+      ? "[" + content + "](" + url + ")"
+      : "[" + content + "](" + url + " \"" + title + "\")",
 };
+
+// discord.js re-exports this one too, so both spellings take the reference's
+// arguments.
+export fn hyperlink(content: string, url: string, title: string = ""): string {
+  return Formatters.hyperlink(content, url, title);
+}
 
 export fn escapeMarkdown(text: string): string {
   let out = text;

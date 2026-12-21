@@ -42,7 +42,7 @@ export async fn run(): void {
     eq(Formatters.heading("Title"), "# Title", "heading defaults to level 1");
     eq(Formatters.heading("Title", 3), "### Title", "heading takes a level");
     eq(Formatters.subtext("x"), "-# x", "subtext");
-    eq(Formatters.hyperlink("https://example.com", "here"), "[here](https://example.com)",
+    eq(Formatters.hyperlink("here", "https://example.com"), "[here](https://example.com)",
       "hyperlink");
   });
 
