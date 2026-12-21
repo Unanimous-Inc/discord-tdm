@@ -351,8 +351,11 @@ export class Client extends Emitter {
   }
   stop(): void { this.destroy(); }
 
-  get readyAt(): number | null {
-    return this.readyTimestamp === 0 ? null : this.readyTimestamp;
+  // The Date form of the instant the client became ready, which is what the
+  // reference answers; `readyTimestamp` below it is the number `uptime` needs.
+  // A client that has never been ready answers null rather than the epoch.
+  get readyAt(): any {
+    return this.readyTimestamp === 0 ? null : new Date(this.readyTimestamp);
   }
   get uptime(): number | null {
     return this.readyTimestamp === 0 ? null : Date.now() - this.readyTimestamp;
