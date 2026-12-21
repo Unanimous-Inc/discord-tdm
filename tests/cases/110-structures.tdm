@@ -3816,4 +3816,48 @@ export async fn run(): void {
     eq(poll.user_id, "1", "and a poll vote");
     eq(sound.name, "boing", "and a soundboard sound");
   });
+
+  // The two reference names a bot uses on a message it just sent: find the
+  // component it rendered, and tell whether a delivered edit changed anything.
+  await area("message-lookup", () => {
+    const wire: any = wired();
+    const message = (content: string, extras: any = null): any => {
+      const data: any = {
+        id: "1300000000000000001",
+        channel_id: "1400000000000000001",
+        guild_id: "1500000000000000001",
+        content: content,
+        author: { id: "1600000000000000001", username: "bot" },
+      };
+      if (extras !== null) {
+        for (const k of Object.keys(extras)) { data[k] = extras[k]; }
+      }
+      return new Message(wire.client, data);
+    };
+    const rows: any[] = [
+      { type: 1, components: [
+        { type: 2, custom_id: "yes", label: "Yes" },
+        { type: 2, custom_id: "no", label: "No" },
+      ] },
+    ];
+
+    const shown: any = message("pick one", { components: rows });
+    eq(shown.resolveComponent("yes").label, "Yes", "resolveComponent finds the button");
+    eq(shown.resolveComponent("no").custom_id, "no", "and the other one");
+    eq(shown.resolveComponent("maybe"), null, "a different id answers null");
+
+    // equals is structural: the same message with the same words and parts.
+    const same: any = message("pick one", { components: rows });
+    eq(shown.equals(same), true, "two copies of one message are equal");
+    eq(shown.equals(message("pick two")), false, "a changed word is a difference");
+    eq(shown.equals(message("pick one", { embeds: [{ title: "t" }] })), false,
+      "an embed is a difference");
+    eq(shown.equals(message("pick one", { tts: true })), false, "and so is tts");
+    eq(shown.equals(null), false, "and an absent message is not equal to anything");
+    eq(shown.equals(message("pick one", {
+      attachments: [{ id: "1", filename: "a.txt", size: 3,
+        url: "https://x.test/a.txt", proxy_url: "https://x.test/a.txt" }] })), false,
+      "an attachment the first message does not carry is a difference");
+  });
 }
+

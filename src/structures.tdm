@@ -1975,6 +1975,46 @@ export class Message {
 
   // Waits for the next click on a button or menu attached to this message:
   //   const click = await message.awaitMessageComponent({ timeout: 30000 });
+  // The reference's lookup into this message's own components: a button's
+  // custom_id is how a bot finds the thing it just rendered, and without this
+  // the only way was to walk the raw rows by hand.
+  resolveComponent(customId: string): any {
+    for (const row of this.components) {
+      const inner: any[] = optional(row, "components", []);
+      for (const c of inner) {
+        if (optional(c, "custom_id", "") === customId) { return c; }
+      }
+    }
+    return null;
+  }
+
+  // The reference's structural comparison, which is what tells a bot whether a
+  // delivered edit changed anything: the same message, the same author, the same
+  // words, the same attachments by id and the same embeds in the same order.
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    if (this.id !== other.id) { return false; }
+    if (this.author === null || other.author === null ||
+        this.author.id !== other.author.id) { return false; }
+    if (this.content !== other.content) { return false; }
+    if (this.tts !== other.tts) { return false; }
+    if (this.attachments.length !== other.attachments.length) { return false; }
+    if (this.embeds.length !== other.embeds.length) { return false; }
+    for (const held of this.attachments) {
+      let seen: boolean = false;
+      for (const theirs of other.attachments) {
+        if (theirs.id === held.id) { seen = true; }
+      }
+      if (!seen) { return false; }
+    }
+    for (let i = 0; i < this.embeds.length; i++) {
+      if (JSON.stringify(this.embeds[i]) !== JSON.stringify(other.embeds[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // options: timeout (ms, 0 waits forever), userId, customIds (exact ids or
   // prefixes). Null on timeout. componentCollector() registers the same wait
   // synchronously, which is what a caller that dispatches the click itself
