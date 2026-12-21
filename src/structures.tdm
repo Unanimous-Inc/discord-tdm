@@ -152,6 +152,23 @@ fn incidentInstant(value: any): any {
 }
 
 
+// The guild a user has chosen to be known by, which is what draws the small tag
+// and badge beside their name in a member list. discord.js answers it as a plain
+// object on the user; here it is a structure so the compiler has a type for it.
+export class PrimaryGuild {
+  identityGuildId: string;
+  identityEnabled: boolean;
+  tag: string;
+  badge: string;
+
+  constructor(data: any) {
+    this.identityGuildId = optional(data, "identity_guild_id", "");
+    this.identityEnabled = optional(data, "identity_enabled", false) === true;
+    this.tag = optional(data, "tag", "");
+    this.badge = optional(data, "badge", "");
+  }
+}
+
 export class User {
   client: any;
   raw: any;
@@ -167,6 +184,8 @@ export class User {
   avatarDecoration: string = "";
   accentColor: number;
   flags: number;
+  // The guild this user displays a tag for, and therefore the badge beside it.
+  primaryGuild: any = null;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -184,6 +203,14 @@ export class User {
     this.avatarDecoration = decorationOf(data);
     this.accentColor = optional(data, "accent_color", 0);
     this.flags = optional(data, "flags", 0);
+    // A payload that carries no `primary_guild` key says nothing about it, and
+    // the reference keeps whatever the user already had; a payload that carries
+    // `null` says the user has none.
+    if (hasKey(data, "primary_guild")) {
+      const guild: any = data.primary_guild;
+      this.primaryGuild = guild === null || guild === undefined
+        ? null : new PrimaryGuild(guild);
+    }
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
@@ -240,6 +267,21 @@ export class User {
     let size = 128;
     if (options !== null && options.size !== undefined) { size = options.size; }
     return cdnIcon("banners", this.id, this.banner, size);
+  }
+
+  // The badge beside this user's guild tag. The reference serves it from the
+  // guild-tag-badges path with the badge hash and leaves the extension at the
+  // cdn default, so the value is webp rather than the png every avatar uses.
+  guildTagBadgeURL(options: any = null): string | null {
+    if (this.primaryGuild === null) { return null; }
+    const badge: string = this.primaryGuild.badge;
+    if (badge === "") { return null; }
+    let url = CDN + "/guild-tag-badges/" + this.primaryGuild.identityGuildId +
+      "/" + badge + ".webp";
+    if (options !== null && options.size !== undefined) {
+      url = url + "?size=" + String(options.size);
+    }
+    return url;
   }
   displayAvatarURL(options: any = null): string {
     return this.avatarURL(options);

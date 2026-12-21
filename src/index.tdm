@@ -53,7 +53,8 @@ export {
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel, CategoryChannel,
   VoiceChannel, StageChannel, Attachment, Emoji, Sticker, MessageReaction,
   Message, Guild, Invite, Webhook, Activity, Presence, ApplicationCommand,
-  Poll, GuildScheduledEvent, StageInstance, ThreadMember, AutoModerationRule,
+  Poll, GuildScheduledEvent, StageInstance, ThreadMember, PrimaryGuild,
+  AutoModerationRule,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
 } from "./structures.tdm";
 
