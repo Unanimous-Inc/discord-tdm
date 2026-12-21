@@ -730,14 +730,23 @@ export class GuildMember {
   get displayHexColor(): string {
     return "#" + this.displayColor.toString(16).padStart(6, "0");
   }
-  get joinedAt(): number { return this.joinedTimestamp; }
-  get premiumSince(): number | null {
-    return this.premiumSinceTimestamp === 0 ? null : this.premiumSinceTimestamp;
+  // The three `...At` getters answer Dates, which is what the reference answers
+  // and what every other `...At` in this tree answers; the `...Timestamp` field
+  // beside each one is the number for anything that needs arithmetic. A member
+  // with no join date, no boost and no timeout answers null, never an epoch.
+  get joinedAt(): any {
+    return this.joinedTimestamp === 0 ? null : new Date(this.joinedTimestamp);
   }
-  get communicationDisabledUntil(): number | null {
+  get premiumSince(): any {
+    return this.premiumSinceTimestamp === 0 ? null : new Date(this.premiumSinceTimestamp);
+  }
+  get communicationDisabledUntil(): any {
     return this.communicationDisabledUntilTimestamp === 0
-      ? null : this.communicationDisabledUntilTimestamp;
+      ? null : new Date(this.communicationDisabledUntilTimestamp);
   }
+  // Reads the timestamp, not the Date above it: this is the flag a naive sweep
+  // breaks by comparing a Date to Date.now(), which is always false in one
+  // direction and always true in the other.
   get isCommunicationDisabled(): boolean {
     return this.communicationDisabledUntilTimestamp > Date.now();
   }

@@ -275,8 +275,50 @@ export async fn run(): void {
     });
     eq(member.nickname, "", "a null nickname reads as empty");
     eq(member.displayName, "someone", "and falls back to the display name");
+    // The three `...At` getters are Dates, and a member with none of them
+    // answers null for each rather than an epoch date: asserted in the same case
+    // that asserts the populated ones so a `new Date(0)` default cannot pass by
+    // only ever seeing a member that had the fields.
     eq(member.premiumSince, null, "no boost is null");
     eq(member.communicationDisabledUntil, null, "no timeout is null");
+    eq(member.isCommunicationDisabled, false, "a member with no timeout is not timed out");
+
+    const soon: any = new GuildMember(client, "900000000000000001", {
+      user: bare, roles: [], joined_at: "2024-01-01T00:00:00.000000+00:00",
+      premium_since: "2024-03-01T00:00:00.000000+00:00",
+      communication_disabled_until: "2099-01-01T00:00:00.000000+00:00",
+    });
+
+    check(soon.joinedAt is Date, "a member's join date is a Date");
+    eq(soon.joinedAt.toISOString(), "2024-01-01T00:00:00.000Z",
+      "at the instant joined_at names");
+    eq(soon.joinedAt.getTime(), soon.joinedTimestamp,
+      "which is the same instant as its timestamp");
+
+    check(soon.premiumSince is Date, "a boost date is a Date");
+    eq(soon.premiumSince.toISOString(), "2024-03-01T00:00:00.000Z",
+      "at the instant premium_since names");
+    eq(soon.premiumSince.getTime(), soon.premiumSinceTimestamp,
+      "which is the same instant as its timestamp");
+
+    check(soon.communicationDisabledUntil is Date,
+      "a timeout's end is a Date");
+    eq(soon.communicationDisabledUntil.getTime(),
+      soon.communicationDisabledUntilTimestamp,
+      "which is the same instant as its timestamp");
+    eq(soon.communicationDisabledUntil.toISOString(), "2099-01-01T00:00:00.000Z",
+      "at the instant communication_disabled_until names");
+
+    // The flag beside them reads the timestamp and not the Date: a Date compared
+    // to Date.now() is always false one way and always true the other, which is
+    // the exact slip a sweep of these getters invites.
+    eq(soon.isCommunicationDisabled, true, "a timeout in the future is disabled");
+
+    const over: any = new GuildMember(client, "900000000000000001", {
+      user: bare, roles: [], joined_at: "2024-01-01T00:00:00.000000+00:00",
+      communication_disabled_until: "2020-01-01T00:00:00.000000+00:00",
+    });
+    eq(over.isCommunicationDisabled, false, "a timeout that has passed is not");
 
     // A channel nothing has been posted in: every one of these is null until
     // the first message, and a PATCH answers with them.
