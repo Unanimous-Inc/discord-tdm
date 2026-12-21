@@ -19,6 +19,7 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import { Shard } from "../../src/shards.tdm";
 import { Events } from "../../src/constants.tdm";
+import { SoundboardSound } from "../../src/structures.tdm";
 
 const GUILD = "900000000000000001";
 const CHANNEL = "800000000000000001";
@@ -150,11 +151,11 @@ fn dispatchTable(): any[] {
     ["subscriptionDelete", "SUBSCRIPTION_DELETE",
       { id: "170000000000000001", user_id: USER, sku_ids: [] }],
     ["guildSoundboardSoundCreate", "GUILD_SOUNDBOARD_SOUND_CREATE",
-      { id: "940000000000000001", guild_id: GUILD, name: "boing" }],
+      { sound_id: "940000000000000001", guild_id: GUILD, name: "boing" }],
     ["guildSoundboardSoundUpdate", "GUILD_SOUNDBOARD_SOUND_UPDATE",
-      { id: "940000000000000001", guild_id: GUILD, name: "boing" }],
+      { sound_id: "940000000000000001", guild_id: GUILD, name: "boing" }],
     ["guildSoundboardSoundDelete", "GUILD_SOUNDBOARD_SOUND_DELETE",
-      { id: "940000000000000001", guild_id: GUILD }],
+      { sound_id: "940000000000000001", guild_id: GUILD }],
     ["guildSoundboardSoundsUpdate", "GUILD_SOUNDBOARD_SOUNDS_UPDATE",
       { guild_id: GUILD, soundboard_sounds: [] }],
     ["soundboardSounds", "SOUNDBOARD_SOUNDS",
@@ -392,6 +393,84 @@ export async fn run(): void {
     // the gateway says so on debug.
     bot.destroy();
     eq(invalidated.fired >= 1, true, "destroy() raises invalidated");
+  });
+
+  // A guild's sounds are its own, and the gateway is how a bot hears about them.
+  // Every soundboard frame used to fall through to the raw payload: the handler
+  // fired, `box.fired` was 1, and the object it was handed was a snake_case
+  // object where `soundId` and `url` are undefined. Nothing crashed, so the
+  // table above passed while the payload was wrong.
+  await area("guild-sounds", async () => {
+    const bot: any = wired();
+    bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [], members: [],
+      soundboard_sounds: [
+        { sound_id: "940000000000000011", guild_id: GUILD, name: "boing", volume: 1 },
+        { sound_id: "940000000000000012", guild_id: GUILD, name: "clack", volume: 0.5 },
+      ] });
+    const guild: any = bot.guilds.get(GUILD);
+
+    eq(guild.soundboardSounds.size, 2, "a guild keeps the sounds its payload carries");
+    const kept: any = guild.soundboardSounds.get("940000000000000011");
+    check(kept is SoundboardSound, "and keeps them as sounds, not raw payloads");
+    eq(kept.name, "boing", "each one reads its own name");
+    eq(kept.url, "https://cdn.discordapp.com/soundboard-sounds/940000000000000011",
+      "and its own url, which a raw payload answers as undefined");
+
+    // A guild with no sounds sends no key at all, and an empty cache is what
+    // the reference answers rather than a null one.
+    const bare: any = wired();
+    bare._dispatch("GUILD_CREATE", guildPayload());
+    eq(bare.guilds.get(GUILD).soundboardSounds.size, 0,
+      "a guild with no sounds keeps an empty cache");
+
+    // A created sound lands in the cache before the handler runs, so a handler
+    // that reads the guild during the event sees the sound it is about.
+    const created = watcher(bot, Events.GuildSoundboardSoundCreate);
+    bot._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE",
+      { sound_id: "940000000000000013", guild_id: GUILD, name: "ping", volume: 1 });
+    eq(created.fired, 1, "a created sound reaches its handler");
+    check(created.first is SoundboardSound, "as a sound");
+    eq(created.first.soundId, "940000000000000013", "with its id");
+    eq(guild.soundboardSounds.size, 3, "and the guild's cache already holds it");
+
+    // An update keeps one entry per id: the reference replaces the sound, not
+    // the key, so a bot counting sounds does not see the update as a new one.
+    const updated = watcher(bot, Events.GuildSoundboardSoundUpdate);
+    bot._dispatch("GUILD_SOUNDBOARD_SOUND_UPDATE",
+      { sound_id: "940000000000000013", guild_id: GUILD, name: "pong", volume: 1 });
+    eq(updated.fired, 1, "an updated sound reaches its handler");
+    eq(guild.soundboardSounds.size, 3, "without adding a second entry");
+    eq(guild.soundboardSounds.get("940000000000000013").name, "pong",
+      "and the cache holds what changed");
+
+    // The delete frame carries no name and no volume, so the handler gets the
+    // sound the cache held rather than a payload of two fields.
+    const removed = watcher(bot, Events.GuildSoundboardSoundDelete);
+    bot._dispatch("GUILD_SOUNDBOARD_SOUND_DELETE",
+      { sound_id: "940000000000000013", guild_id: GUILD });
+    eq(removed.fired, 1, "a deleted sound reaches its handler");
+    check(removed.first is SoundboardSound, "as the sound that was removed");
+    eq(removed.first.name, "pong", "which is the one the cache held");
+    eq(guild.soundboardSounds.size, 2, "and it leaves the cache");
+
+    // The bulk frame replaces the whole set for the guild, so a sound the list
+    // omits is gone rather than kept beside the new ones.
+    bot._dispatch("GUILD_SOUNDBOARD_SOUNDS_UPDATE",
+      { guild_id: GUILD, soundboard_sounds: [
+        { sound_id: "940000000000000014", guild_id: GUILD, name: "zap", volume: 1 },
+      ] });
+    eq(guild.soundboardSounds.size, 1, "the bulk frame replaces the guild's sounds");
+    eq(guild.soundboardSounds.has("940000000000000014"), true, "with the ones it lists");
+
+    // A sound event for a guild this client never cached still reaches its
+    // handler: dropping it would make the event table a lie for a shard that
+    // has not received GUILD_CREATE yet.
+    const orphan: any = wired();
+    const lone = watcher(orphan, Events.GuildSoundboardSoundCreate);
+    orphan._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE",
+      { sound_id: "940000000000000015", guild_id: GUILD, name: "plink", volume: 1 });
+    eq(lone.fired, 1, "a sound for an uncached guild still reaches a handler");
+    check(lone.first is SoundboardSound, "with a sound rather than a raw payload");
   });
 
   // The guard that makes this file outlive the list it was written for: read

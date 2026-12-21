@@ -655,8 +655,10 @@ export async fn run(): void {
     client._dispatch("MESSAGE_POLL_VOTE_ADD", {
       channel_id: "910000000000000001", message_id: "920000000000000001", user_id: "1",
     });
+    // Discord names a sound `sound_id`, not `id`: the payload here used `id`
+    // while the event fell through to the raw object, where any key answers.
     client._dispatch("GUILD_SOUNDBOARD_SOUND_CREATE", {
-      id: "940000000000000001", guild_id: "900000000000000001", name: "boing",
+      sound_id: "940000000000000001", guild_id: "900000000000000001", name: "boing",
     });
     eq(pins.channel_id, "910000000000000001", "a pin update reaches the handler registered by constant");
     eq(poll.user_id, "1", "and a poll vote");

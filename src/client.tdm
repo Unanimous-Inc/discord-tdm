@@ -1047,6 +1047,45 @@ export class Client extends Emitter {
       return;
     }
 
+    // The soundboard events answer a `SoundboardSound` and keep the guild's
+    // cache in step before the handler runs, which is what the reference does:
+    // a handler that reads `guild.soundboardSounds` during the event already
+    // sees the sound the event is about. Falling through to the raw payload
+    // delivered a snake_case object instead, so `sound.soundId` was undefined
+    // and `sound.url` was undefined with it.
+    if (event === "guildSoundboardSoundCreate" || event === "guildSoundboardSoundUpdate") {
+      const guild: any = this.guilds.get(data.guild_id);
+      const sound = new SoundboardSound(data);
+      if (guild !== undefined) { guild.soundboardSounds.set(sound.soundId, sound); }
+      this._emitSafe(event === "guildSoundboardSoundCreate"
+        ? Events.GuildSoundboardSoundCreate : Events.GuildSoundboardSoundUpdate, sound);
+      return;
+    }
+
+    if (event === "guildSoundboardSoundDelete") {
+      const guild: any = this.guilds.get(data.guild_id);
+      const cached: any = guild === undefined
+        ? undefined : guild.soundboardSounds.get(data.sound_id);
+      if (guild !== undefined) { guild.soundboardSounds.delete(data.sound_id); }
+      this._emitSafe(Events.GuildSoundboardSoundDelete, cached ?? data);
+      return;
+    }
+
+    // The bulk frame replaces the whole set for the guild rather than patching
+    // one sound, so the cache is rebuilt keyed by `sound_id` the way the
+    // payload from GUILD_CREATE is.
+    if (event === "guildSoundboardSoundsUpdate") {
+      const guild: any = this.guilds.get(data.guild_id);
+      if (guild !== undefined) {
+        guild.soundboardSounds.clear();
+        for (const snd of data.soundboard_sounds ?? []) {
+          guild.soundboardSounds.set(snd.sound_id, new SoundboardSound(snd));
+        }
+      }
+      this._emitSafe(Events.GuildSoundboardSoundsUpdate, data);
+      return;
+    }
+
     if (event === "inviteCreate") {
       this._emitSafe(Events.InviteCreate, new Invite(this, data));
       return;
