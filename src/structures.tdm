@@ -1321,8 +1321,19 @@ export class TextChannel extends Channel {
     return ids;
   }
 
-  pins(): any {
-    return this.client.rest.get(Routes.channelPins(this.id));
+  // The reference answers a channel's pinned messages as messages -- its
+  // `messages.fetchPinned()` gives a Collection keyed by id -- and this returned
+  // Discord's raw array, so a bot that reads a server's rules out of its pins had
+  // the fields and none of the methods.
+  pins(): Collection {
+    const data: any = this.client.rest.get(Routes.channelPins(this.id));
+    const out = new Collection();
+    for (const m of data ?? []) {
+      const msg = new Message(this.client, m);
+      this.messages.set(msg.id, msg);
+      out.set(msg.id, msg);
+    }
+    return out;
   }
 
   typing(): any { return this.client.rest.post(Routes.channelTyping(this.id)); }

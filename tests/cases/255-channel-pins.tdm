@@ -1,0 +1,108 @@
+// A channel's pinned messages are messages.
+//
+// The reference answers them as such -- its message manager's `fetchPinned()`
+// hands back a Collection of Messages keyed by id -- and a bot reads a server's
+// rules out of its pins:
+//
+//   const pins = await channel.messages.fetchPinned();
+//   const rules = pins.get(rulesMessageId);
+//   rules.edit({ content: newRules });        // a pinned announcement is editable
+//
+// This tree answered Discord's raw array, so the fields were there and none of
+// the methods were, and the messages were not in the channel's cache either.
+//
+// `pins()` is this tree's name for the same call (its `messages` is a
+// Collection, not a manager, so there is no `messages.fetchPinned` to hang it
+// on); the answer is what the reference promises, not the name.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, Message } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { Collection } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "rules", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn pinned(id: string, content: string, timestamp: string): any {
+  return {
+    id: id, channel_id: CHANNEL, guild_id: GUILD, content: content,
+    author: { id: "700000000000000001", username: "tandem", discriminator: "0000" },
+    timestamp: timestamp, edited_timestamp: null, tts: false,
+    mention_everyone: false, pinned: true, type: 0, flags: 0,
+    embeds: [], attachments: [], components: [],
+  };
+}
+
+export async fn run(): void {
+  await area("pins: the pinned messages are Messages", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      pinned("920000000000000001", "be excellent to each other",
+        "2026-01-01T00:00:00.000000+00:00"),
+      pinned("920000000000000002", "read the FAQ before asking",
+        "2026-02-01T00:00:00.000000+00:00"),
+    ]));
+
+    const pins: any = wire.channel.pins();
+
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/pins",
+      "one request on the channel's pins route");
+    check(pins instanceof Collection, "the answer is a Collection");
+    if (pins instanceof Collection) {
+      eq(pins.size, 2, "with both pins");
+      check(pins.get("920000000000000001") instanceof Message,
+        "keyed by id, and the values are Messages");
+      eq(pins.get("920000000000000001").content, "be excellent to each other",
+        "with the text a bot reads its rules from");
+      eq(pins.get("920000000000000002").pinned, true, "and the flag Discord sent");
+    }
+  });
+
+  await area("pins: they are in the channel's cache too", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      pinned("920000000000000003", "a pin", "2026-03-01T00:00:00.000000+00:00"),
+    ]));
+
+    const pins: any = wire.channel.pins();
+
+    // A red run has to report this rather than die on an array.
+    check(pins instanceof Collection, "the answer is a Collection");
+    if (pins instanceof Collection) {
+      const one: any = pins.get("920000000000000003");
+      check(one !== undefined, "the pin came back");
+      check(wire.channel.messages.get("920000000000000003") === one,
+        "and the channel holds the same object, so an edit through either is one edit");
+    }
+  });
+
+  await area("pins: a channel with none", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, "[]");
+
+    const pins: any = wire.channel.pins();
+
+    check(pins instanceof Collection, "an empty answer is still a Collection");
+    if (pins instanceof Collection) {
+      eq(pins.size, 0, "with nothing in it");
+    }
+    eq(wire.fake.count, 1, "and one request behind it");
+  });
+}
