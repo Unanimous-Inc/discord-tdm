@@ -2517,7 +2517,7 @@ export class Guild {
   roles: Collection = new Collection();
   members: Collection = new Collection();
   channels: Collection = new Collection();
-  soundboardSounds: Collection = new Collection();
+  soundboardSounds: GuildSoundboardSoundManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2566,6 +2566,11 @@ export class Guild {
     this.premiumProgressBarEnabled =
       optional(data, "premium_progress_bar_enabled", false) === true;
     this.applicationId = optional(data, "application_id", "");
+    // The sounds are a manager rather than a bare collection because the
+    // reference's are: `guild.soundboardSounds` answers an object that holds the
+    // cache *and* the routes, so a bot creates, edits and deletes a sound from
+    // the guild it belongs to instead of from a sound it already holds.
+    this.soundboardSounds = new GuildSoundboardSoundManager(client, this.id);
     if (hasKey(data, "roles")) {
       for (const r of data.roles) { this.roles.set(r.id, new Role(client, this.id, r)); }
     }
@@ -2585,7 +2590,8 @@ export class Guild {
     // rather than holding a null.
     if (hasKey(data, "soundboard_sounds")) {
       for (const snd of data.soundboard_sounds) {
-        this.soundboardSounds.set(snd.sound_id, new SoundboardSound(client, snd));
+        this.soundboardSounds.cache.set(
+          snd.sound_id, new SoundboardSound(client, snd));
       }
     }
   }
@@ -4823,6 +4829,89 @@ export class SoundboardSound {
   get url(): string { return CDN + "/soundboard-sounds/" + this.soundId; }
 
   toString(): string { return this.name; }
+}
+
+// The guild's own sounds, as a manager: the cache the gateway keeps in step plus
+// the three routes that change it. Every route is the guild's, not a sound's, so
+// a bot that has never fetched a sound can still create one.
+export class GuildSoundboardSoundManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  // The guild the manager belongs to, out of the cache; a guild this client has
+  // never seen answers null, the same way `SoundboardSound#guild` does.
+  get guild(): any {
+    if (this.client === null) { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // Creating a sound is a POST whose body names the API's own fields: the
+  // caller's `soundId` goes out as `sound_id` and a field the caller left out is
+  // left out of the body rather than sent as null.
+  create(options: any): SoundboardSound {
+    const body: any = {};
+    if (options.name !== undefined) { body.name = options.name; }
+    if (options.soundId !== undefined) { body.sound_id = options.soundId; }
+    if (options.volume !== undefined) { body.volume = options.volume; }
+    if (options.emojiId !== undefined) { body.emoji_id = options.emojiId; }
+    if (options.emojiName !== undefined) { body.emoji_name = options.emojiName; }
+    const data: any = this.client.rest.post(
+      Routes.guildSoundboardSounds(this.guildId),
+      { body: body, reason: options.reason ?? "" });
+    const sound = new SoundboardSound(this.client, data);
+    this.cache.set(sound.soundId, sound);
+    return sound;
+  }
+
+  // One sound by id, or every sound of the guild keyed by `sound_id`. The cache
+  // is answered as it stands when the caller does not force a fetch, which is
+  // what the reference's `cache` option means.
+  fetch(soundId: string = "", options: any = {}): any {
+    if (soundId !== "") {
+      const held: any = this.cache.get(soundId);
+      if (held !== undefined && options.force !== true) { return held; }
+      const data: any = this.client.rest.get(
+        Routes.guildSoundboardSound(this.guildId, soundId));
+      const sound = new SoundboardSound(this.client, data);
+      this.cache.set(sound.soundId, sound);
+      return sound;
+    }
+    const data: any = this.client.rest.get(
+      Routes.guildSoundboardSounds(this.guildId));
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      const sound = new SoundboardSound(this.client, raw);
+      out.set(sound.soundId, sound);
+      this.cache.set(sound.soundId, sound);
+    }
+    return out;
+  }
+
+  // Editing through the manager answers the same object the cache holds, so a
+  // handler holding the sound across an edit reads the new name either way.
+  edit(soundId: string, options: any): SoundboardSound {
+    const held: any = this.cache.get(soundId);
+    if (held !== undefined) { return held.edit(options, options.reason ?? ""); }
+    const sound = new SoundboardSound(this.client, { sound_id: soundId,
+      guild_id: this.guildId });
+    this.cache.set(soundId, sound);
+    return sound.edit(options, options.reason ?? "");
+  }
+
+  // Deleting answers nothing and leaves the cache: the reference's own signature
+  // has no value to hand back, and a sound that is gone must not still be here.
+  delete(soundId: string, reason: string = ""): void {
+    this.client.rest.delete(
+      Routes.guildSoundboardSound(this.guildId, soundId),
+      { reason: reason });
+    this.cache.delete(soundId);
+  }
 }
 
 // What a guild looks like before anyone joins it: the public preview a bot

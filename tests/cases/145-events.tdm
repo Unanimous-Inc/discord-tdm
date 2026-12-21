@@ -409,8 +409,8 @@ export async fn run(): void {
       ] });
     const guild: any = bot.guilds.get(GUILD);
 
-    eq(guild.soundboardSounds.size, 2, "a guild keeps the sounds its payload carries");
-    const kept: any = guild.soundboardSounds.get("940000000000000011");
+    eq(guild.soundboardSounds.cache.size, 2, "a guild keeps the sounds its payload carries");
+    const kept: any = guild.soundboardSounds.cache.get("940000000000000011");
     check(kept is SoundboardSound, "and keeps them as sounds, not raw payloads");
     eq(kept.name, "boing", "each one reads its own name");
     eq(kept.url, "https://cdn.discordapp.com/soundboard-sounds/940000000000000011",
@@ -431,7 +431,7 @@ export async fn run(): void {
     // the reference answers rather than a null one.
     const bare: any = wired();
     bare._dispatch("GUILD_CREATE", guildPayload());
-    eq(bare.guilds.get(GUILD).soundboardSounds.size, 0,
+    eq(bare.guilds.get(GUILD).soundboardSounds.cache.size, 0,
       "a guild with no sounds keeps an empty cache");
 
     // A created sound lands in the cache before the handler runs, so a handler
@@ -462,9 +462,9 @@ export async fn run(): void {
       sound_id: "940000000000000017", guild_id: GUILD, name: "tap", volume: 1,
       user_id: USER,
     });
-    eq(made.guilds.get(GUILD).soundboardSounds.get("940000000000000017").user.id,
+    eq(made.guilds.get(GUILD).soundboardSounds.cache.get("940000000000000017").user.id,
       USER, "a sound naming only its creator's id resolves it from the cache");
-    eq(guild.soundboardSounds.size, 3, "and the guild's cache already holds it");
+    eq(guild.soundboardSounds.cache.size, 3, "and the guild's cache already holds it");
 
     // An update keeps one entry per id: the reference replaces the sound, not
     // the key, so a bot counting sounds does not see the update as a new one.
@@ -472,8 +472,8 @@ export async fn run(): void {
     bot._dispatch("GUILD_SOUNDBOARD_SOUND_UPDATE",
       { sound_id: "940000000000000013", guild_id: GUILD, name: "pong", volume: 1 });
     eq(updated.fired, 1, "an updated sound reaches its handler");
-    eq(guild.soundboardSounds.size, 3, "without adding a second entry");
-    eq(guild.soundboardSounds.get("940000000000000013").name, "pong",
+    eq(guild.soundboardSounds.cache.size, 3, "without adding a second entry");
+    eq(guild.soundboardSounds.cache.get("940000000000000013").name, "pong",
       "and the cache holds what changed");
 
     // The delete frame carries no name and no volume, so the handler gets the
@@ -484,7 +484,7 @@ export async fn run(): void {
     eq(removed.fired, 1, "a deleted sound reaches its handler");
     check(removed.first is SoundboardSound, "as the sound that was removed");
     eq(removed.first.name, "pong", "which is the one the cache held");
-    eq(guild.soundboardSounds.size, 2, "and it leaves the cache");
+    eq(guild.soundboardSounds.cache.size, 2, "and it leaves the cache");
 
     // The bulk frame replaces the whole set for the guild, so a sound the list
     // omits is gone rather than kept beside the new ones.
@@ -492,8 +492,8 @@ export async fn run(): void {
       { guild_id: GUILD, soundboard_sounds: [
         { sound_id: "940000000000000014", guild_id: GUILD, name: "zap", volume: 1 },
       ] });
-    eq(guild.soundboardSounds.size, 1, "the bulk frame replaces the guild's sounds");
-    eq(guild.soundboardSounds.has("940000000000000014"), true, "with the ones it lists");
+    eq(guild.soundboardSounds.cache.size, 1, "the bulk frame replaces the guild's sounds");
+    eq(guild.soundboardSounds.cache.has("940000000000000014"), true, "with the ones it lists");
 
     // A sound event for a guild this client never cached still reaches its
     // handler: dropping it would make the event table a lie for a shard that

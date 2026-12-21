@@ -63,3 +63,27 @@ divergence is not in this file, it is a defect.
 - **What the case pins:** a single readiness raises both names once each (`tests/cases/060-shards.tdm`,
   the shard-readiness area), and `tests/cases/145-events.tdm` counts `ClientReady` among the names the
   client raises itself, so it can never be a name with no source.
+
+## The guild's sounds changed type under their own name (a shape change, not a value divergence)
+
+The one entry here that is not a value divergence: after it the tree answers exactly what the
+reference answers. It is recorded because the change moved a field an earlier unit had shipped, so a
+caller who wrote code against that field finds the reason here instead of in a closed pull request.
+
+- **What changed:** `Guild#soundboardSounds` answered a bare `Collection` — the cache the gateway keeps
+  in step, and nothing that could change it. It now answers a `GuildSoundboardSoundManager`, the
+  reference's own class, whose `.cache` is that same `Collection` and which adds `guild`, `create`,
+  `fetch`, `edit` and `delete`.
+- **Why the type moved rather than a manager sitting beside the collection:** there is one cache of a
+  guild's sounds, and it is the gateway's. A second object claiming to be that cache is the worse lie,
+  so `.cache.size` and the event cases in `tests/cases/145-events.tdm` moved to the manager's name
+  rather than a parallel field being added.
+- **What the cases pin:** `tests/cases/113-guild-settings.tdm`, area `sound-manager` — that the field
+  is a manager, that `cache` is **the same collection on every read**, that two reads of one sound
+  answer one object, and that an edit through the manager patches the object the first read returned.
+  The method, route and body of every route are asserted too, so the identity cases cannot pass on a
+  manager that never sends anything.
+- **If you change it:** the field goes back to a `Collection` only with a second cache built by the
+  gateway events in one unit, and this entry is rewritten in the same pull request. Do not add a
+  deprecated alias for the old field: a `Collection`-shaped alias is the same two-caches lie spelled
+  differently.

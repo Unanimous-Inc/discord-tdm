@@ -1059,7 +1059,9 @@ export class Client extends Emitter {
     if (event === "guildSoundboardSoundCreate" || event === "guildSoundboardSoundUpdate") {
       const guild: any = this.guilds.get(data.guild_id);
       const sound = new SoundboardSound(this, data);
-      if (guild !== undefined) { guild.soundboardSounds.set(sound.soundId, sound); }
+      if (guild !== undefined) {
+        guild.soundboardSounds.cache.set(sound.soundId, sound);
+      }
       this._emitSafe(event === "guildSoundboardSoundCreate"
         ? Events.GuildSoundboardSoundCreate : Events.GuildSoundboardSoundUpdate, sound);
       return;
@@ -1068,8 +1070,10 @@ export class Client extends Emitter {
     if (event === "guildSoundboardSoundDelete") {
       const guild: any = this.guilds.get(data.guild_id);
       const cached: any = guild === undefined
-        ? undefined : guild.soundboardSounds.get(data.sound_id);
-      if (guild !== undefined) { guild.soundboardSounds.delete(data.sound_id); }
+        ? undefined : guild.soundboardSounds.cache.get(data.sound_id);
+      if (guild !== undefined) {
+        guild.soundboardSounds.cache.delete(data.sound_id);
+      }
       this._emitSafe(Events.GuildSoundboardSoundDelete, cached ?? data);
       return;
     }
@@ -1080,9 +1084,10 @@ export class Client extends Emitter {
     if (event === "guildSoundboardSoundsUpdate") {
       const guild: any = this.guilds.get(data.guild_id);
       if (guild !== undefined) {
-        guild.soundboardSounds.clear();
+        guild.soundboardSounds.cache.clear();
         for (const snd of data.soundboard_sounds ?? []) {
-          guild.soundboardSounds.set(snd.sound_id, new SoundboardSound(this, snd));
+          guild.soundboardSounds.cache.set(
+            snd.sound_id, new SoundboardSound(this, snd));
         }
       }
       this._emitSafe(Events.GuildSoundboardSoundsUpdate, data);
