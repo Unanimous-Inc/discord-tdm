@@ -543,9 +543,42 @@ export async fn run(): void {
     eq(message.poll.answers[0].poll_media.text, "Tea", "each one's text");
     eq(message.poll.answers[1].answer_count, 6, "and its count");
     eq(message.poll.allowMultiselect, true, "whether more than one may be picked");
-    eq(message.poll.expiryTimestamp, 1714557600000,
+    eq(message.poll.expiresTimestamp, 1714557600000,
       "the expiry is read from Discord's timestamp, not stored as a string");
     eq(message.poll.expired, true, "a poll past its expiry says so");
+    check(message.poll.expiresAt is Date,
+      "and is answered as the date the reference answers");
+    eq(message.poll.expiresAt.getTime(), 1714557600000, "at the same instant");
+    eq(message.poll.messageId, "920000000000000201",
+      "a poll names the message it was sent with");
+    eq(message.poll.channelId, "910000000000000001",
+      "and the channel that message is in");
+
+    // A poll with no expiry never expires, so the date beside the timestamp is
+    // null rather than the epoch: a bot comparing dates would otherwise read
+    // every open poll as long closed.
+    const open: any = new Message(wire.client, messageData(
+      "920000000000000206", {
+        poll: {
+          question: { text: "Whenever?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 0 },
+          ],
+          expiry: null,
+          allow_multiselect: false, layout_type: 1,
+        },
+      }));
+    eq(open.poll.expiresTimestamp, 0, "a poll with no expiry has no timestamp");
+    eq(open.poll.expiresAt, null, "and no date beside it");
+    eq(open.poll.expired, false, "so it is not expired");
+
+    // A poll built from a payload alone - the shape a caller who only has the
+    // JSON has - has no message to take the ids from, and answers empty strings
+    // rather than a value that prints as "undefined".
+    const bare: any = new Poll({ question: { text: "Alone?" }, answers: [] });
+    eq(bare.messageId, "", "a poll with no message has no message id");
+    eq(bare.channelId, "", "and no channel id");
+    eq(bare.expiresTimestamp, 0, "and no expiry");
     eq(message.poll.resultsFinalized, false,
       "a poll whose counts are still moving is not finalised");
 
