@@ -1,0 +1,166 @@
+// A thread and a webhook made from a channel carry the fields the caller named.
+//
+// Both calls used to hand the caller's options object straight to the API. The
+// reference's options are camelCase and the wire is snake_case, so of the five
+// options `createThread` documents, three arrived under names Discord does not
+// read:
+//
+//   createThread({ name, autoArchiveDuration: 1440, rateLimitPerUser: 10 })
+//
+// sent `autoArchiveDuration` and `rateLimitPerUser`, which Discord ignores, and
+// the thread came out on the channel's default archive with no slow mode. The
+// `reason` a moderator gives travelled in the body instead of the audit-log
+// header, so the entry named nobody. `createWebhook` had the same shape with
+// `reason`, and its `avatar` was only ever read by accident.
+//
+// The assertions are the wire's own names: `auto_archive_duration`,
+// `rate_limit_per_user`, `invitable`, and `x-audit-log-reason`.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn threadData(id: string, name: string): any {
+  return {
+    id: id, guild_id: GUILD, parent_id: CHANNEL, owner_id: "1174109840999087000",
+    name: name, type: ChannelType.PublicThread, message_count: 0,
+    member_count: 1, rate_limit_per_user: 10, thread_metadata: {
+      archived: false, auto_archive_duration: 1440, archive_timestamp:
+      "2026-12-20T00:00:00.000000+00:00", locked: false, invitable: true,
+    },
+  };
+}
+
+fn webhookData(id: string, name: string): any {
+  return {
+    id: id, type: 1, guild_id: GUILD, channel_id: CHANNEL, name: name,
+    avatar: null, token: "HOOK-TOKEN",
+  };
+}
+
+export async fn run(): void {
+  await area("create thread: the reference's option names", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData("1400000000000000002",
+      "incident 42")));
+
+    const thread: any = wire.channel.createThread({
+      name: "incident 42", type: ChannelType.PublicThread,
+      autoArchiveDuration: 1440, rateLimitPerUser: 10, invitable: false,
+      reason: "opened by the on-call bot",
+    });
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "POST", "a POST");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/" + CHANNEL + "/threads"),
+      "the threads route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+    eq(wire.fake.header(0, "x-audit-log-reason"),
+      "opened%20by%20the%20on-call%20bot", "the audit log reason");
+
+    const body: any = wire.fake.body(0);
+    eq(body.name, "incident 42", "the name");
+    eq(body.type, ChannelType.PublicThread, "the type");
+    eq(body.auto_archive_duration, 1440,
+      "the archive duration: " + String(body.auto_archive_duration));
+    eq(body.rate_limit_per_user, 10,
+      "the slow mode: " + String(body.rate_limit_per_user));
+    eq(body.invitable, false, "and whether it is invitable");
+    // The camelCase spellings must not reach the wire beside the snake ones.
+    eq(body.autoArchiveDuration, undefined, "no camelCase archive duration");
+    eq(body.rateLimitPerUser, undefined, "no camelCase slow mode");
+    eq(body.reason, undefined, "and the reason is in the header, not the body");
+  });
+
+  await area("create thread: the spelling this tree used to send", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData("1400000000000000005",
+      "snake")));
+
+    // Before this unit every option was handed straight through, so a caller in
+    // the wild may be passing Discord's own snake_case names. Both spellings
+    // reach the wire, and the existing case in `110-structures.tdm` is the
+    // control that says so.
+    wire.channel.createThread({
+      name: "snake", type: ChannelType.PrivateThread,
+      auto_archive_duration: 60, rate_limit_per_user: 5,
+    });
+
+    const body: any = wire.fake.body(0);
+    eq(body.auto_archive_duration, 60,
+      "the snake spelling reaches the wire: " + String(body.auto_archive_duration));
+    eq(body.rate_limit_per_user, 5,
+      "and the slow mode: " + String(body.rate_limit_per_user));
+    eq(body.autoArchiveDuration, undefined, "and only under the wire's name");
+  });
+
+  await area("create thread: the answer is the thread", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData("1400000000000000003",
+      "second")));
+
+    const thread: any = wire.channel.createThread({ name: "second" });
+
+    eq(thread.id, "1400000000000000003", "the new thread's id");
+    eq(thread.name, "second", "the new thread's name");
+    eq(thread.parentId, CHANNEL, "and the channel it was opened from");
+    check(wire.client.channels.get(thread.id) === thread,
+      "the thread is in the client cache");
+  });
+
+  await area("create webhook: name, avatar and reason", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(webhookData("1800000000000000002",
+      "announcer")));
+
+    const hook: any = wire.channel.createWebhook({
+      name: "announcer", avatar: "data:image/png;base64,AAAA",
+      reason: "created by the release bot",
+    });
+
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/" + CHANNEL + "/webhooks"),
+      "the webhooks route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "x-audit-log-reason"),
+      "created%20by%20the%20release%20bot", "the audit log reason");
+    const body: any = wire.fake.body(0);
+    eq(body.name, "announcer", "the name");
+    eq(body.avatar, "data:image/png;base64,AAAA", "the avatar");
+    eq(body.reason, undefined, "and the reason is in the header, not the body");
+    eq(hook.name, "announcer", "the webhook the answer describes");
+    eq(hook.token, "HOOK-TOKEN", "with its token");
+  });
+
+  await area("create webhook: no option the caller did not send", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(webhookData("1800000000000000003",
+      "plain")));
+
+    wire.channel.createWebhook({ name: "plain" });
+
+    const body: any = wire.fake.body(0);
+    eq(Object.keys(body).length, 1,
+      "the body is the name alone: " + Object.keys(body).join(", "));
+    eq(wire.fake.header(0, "x-audit-log-reason"), "", "and no reason header");
+  });
+}
