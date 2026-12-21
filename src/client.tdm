@@ -24,7 +24,7 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, StickerPack, VoiceRegion, SoundboardSound,
+  SKU, Entitlement, Emoji, StickerPack, VoiceRegion, SoundboardSound, GuildPreview,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -462,6 +462,12 @@ export class Client extends Emitter {
     const list: any[] = data === null || data === undefined ? [] : data;
     for (const region of list) { out.set(region.id, new VoiceRegion(region)); }
     return out;
+  }
+
+  // A guild the bot has not joined can still be looked at: Discord answers the
+  // public preview to anyone, which is how a server list draws one.
+  fetchGuildPreview(guildId: string): GuildPreview {
+    return new GuildPreview(this.rest.get(Routes.guildPreview(guildId)));
   }
 
   fetchGuild(id: string, options: any = null): Guild {
