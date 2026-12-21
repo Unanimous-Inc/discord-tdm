@@ -18,6 +18,7 @@ import {
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   GuildSoundboardSoundManager, GuildEmoji, GuildEmojiManager, GuildEmojiRoleManager,
+  GuildStickerManager,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -771,6 +772,138 @@ export async fn run(): void {
       { id: "940000000000000065", name: "tick-tock", roles: [] });
     eq(edited.equals(twin), true, "two reads of one emoji are equal");
     eq(edited.equals(wave), false, "and two emoji are not");
+  });
+
+  // A guild's stickers are a manager, as the reference answers them: the cache
+  // the gateway fills plus the four routes that change it. A `Sticker` built from
+  // a message payload has no client and no guild; one the manager builds has
+  // both, which is what makes its routes reachable at all.
+  await area("sticker-manager", () => {
+    const wire: any = wired();
+    const GUILD: string = "900000000000000171";
+    const guild: any = new Guild(wire.client, {
+      id: GUILD, name: "Stickers", icon: null, owner_id: "1", member_count: 1,
+      roles: [],
+      stickers: [
+        { id: "940000000000000071", name: "hype", description: "hype",
+          tags: "hype", type: 2, format_type: 1, available: true,
+          guild_id: GUILD,
+          user: userData({ id: "920000000000000071", username: "bo" }) },
+      ],
+    });
+    wire.client.guilds.set(GUILD, guild);
+    const stickers: any = guild.stickers;
+
+    check(stickers is GuildStickerManager,
+      "a guild's stickers are a manager, not a bare collection");
+    eq(stickers.guild === guild, true, "which answers the guild it belongs to");
+    eq(stickers.cache.size, 1, "and holds the stickers the payload carried");
+    const hype: any = stickers.cache.get("940000000000000071");
+    eq(hype.guild === guild, true, "a cached sticker answers its own guild");
+    eq(hype.url, "https://cdn.discordapp.com/stickers/940000000000000071.png",
+      "and its own url");
+    eq(hype.user === wire.client.users.get("920000000000000071"), true,
+      "the uploader is the user object the cache holds");
+    eq(hype.createdTimestamp, SnowflakeUtil.timestamp("940000000000000071"),
+      "a sticker's date comes from its snowflake, as a sound's does");
+
+    // A sticker inside a message has no client to reach a route with, so its
+    // writes answer null and send nothing - and it says so rather than throwing.
+    const fromMessage: any = new Sticker({ id: "940000000000000072",
+      name: "wave", format_type: 1 });
+    eq(fromMessage.guild, null, "a sticker built from a payload has no guild");
+    eq(fromMessage.edit({ name: "nope" }), null,
+      "and an edit with no client to send it answers null");
+    eq(wire.fake.count, 0, "without a request leaving the process");
+
+    // Creating a sticker is one POST whose `file` is a data URI, the same rule an
+    // emoji's `image` follows.
+    wire.fake.answer(201, JSON.stringify({ id: "940000000000000073",
+      name: "party", description: "party", tags: "party", type: 2,
+      format_type: 1, available: true, guild_id: GUILD }));
+    const made: any = stickers.create({ name: "party", description: "party",
+      tags: "party", file: "data:image/png;base64,AAAA" });
+    eq(wire.fake.last.method, "POST", "creating a sticker asks with POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/stickers",
+      "on the guild's stickers route");
+    const body: any = wire.fake.body();
+    eq(body.name, "party", "with the name the caller gave");
+    eq(body.file, "data:image/png;base64,AAAA",
+      "and the file sent as the API's own field");
+    eq(stickers.cache.get("940000000000000073") === made, true,
+      "and the manager's cache holds it before the caller asks again");
+
+    // One sticker by id is a GET on the guild's route; a cached one costs
+    // nothing until the caller forces the request.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000074",
+      name: "ping", description: "", tags: "ping", type: 2, format_type: 1,
+      guild_id: GUILD }));
+    const one: any = stickers.fetch("940000000000000074");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/stickers/" +
+        "940000000000000074", "fetching one sticker names it on its own route");
+    const count: number = wire.fake.count;
+    eq(stickers.fetch("940000000000000074") === one, true,
+      "a cached sticker answers without a request");
+    eq(wire.fake.count, count, "which is what costs nothing");
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000074",
+      name: "ping", description: "", tags: "ping", type: 2, format_type: 1,
+      guild_id: GUILD }));
+    stickers.fetch("940000000000000074", { force: true });
+    eq(wire.fake.count, count + 1, "unless the caller forces the request");
+
+    // Every sticker of the guild is one GET on the plural route, filling the
+    // cache with the objects it answers.
+    wire.fake.answer(200, JSON.stringify([
+      { id: "940000000000000075", name: "tick", description: "", tags: "tick",
+        type: 2, format_type: 1, guild_id: GUILD },
+      { id: "940000000000000076", name: "tock", description: "", tags: "tock",
+        type: 2, format_type: 1, guild_id: GUILD },
+    ]));
+    const all: any = stickers.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000171/stickers",
+      "fetching every sticker asks the guild's route");
+    eq(all.size, 2, "and answers the ones it lists");
+    eq(stickers.cache.get("940000000000000076").name, "tock",
+      "filling the cache with them");
+
+    // An edit through the manager patches the object the cache already holds, and
+    // a delete leaves the cache.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000075",
+      name: "tick-tock", description: "", tags: "tick", type: 2,
+      format_type: 1, guild_id: GUILD }));
+    const edited: any = stickers.edit("940000000000000075",
+      { name: "tick-tock" });
+    eq(edited === stickers.cache.get("940000000000000075"), true,
+      "an edit patches the cached sticker rather than a copy of it");
+    eq(edited.name, "tick-tock", "so the cache reads the new name");
+    eq(wire.fake.last.method, "PATCH", "and the request was a PATCH");
+
+    const doomed: any = stickers.cache.get("940000000000000076");
+    doomed.delete("obsolete");
+    eq(wire.fake.last.method, "DELETE", "deleting a sticker asks with DELETE");
+    eq(wire.fake.header(wire.fake.count - 1, "x-audit-log-reason"), "obsolete",
+      "with the reason on the audit-log header");
+    eq(stickers.cache.has("940000000000000076"), false, "and it leaves the cache");
+
+    // A sticker's author is a second request on its own route, because the list
+    // Discord sends for a guild's stickers carries no user.
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000075",
+      name: "tick-tock", description: "", tags: "tick", type: 2,
+      format_type: 1, guild_id: GUILD,
+      user: userData({ id: "920000000000000072", username: "cy" }) }));
+    const author: any = stickers.fetchUser("940000000000000075");
+    eq(author.id, "920000000000000072", "the author comes from the sticker route");
+    eq(author === wire.client.users.get("920000000000000072"), true,
+      "as the user object the cache holds");
+
+    // Equality is over the fields an edit can change.
+    const twin: any = new Sticker({ id: "940000000000000075",
+      name: "tick-tock", description: "", tags: "tick" }, wire.client, GUILD);
+    eq(edited.equals(twin), true, "two reads of one sticker are equal");
+    eq(edited.equals(hype), false, "and two stickers are not");
   });
 
   await area("guild-equals", () => {
