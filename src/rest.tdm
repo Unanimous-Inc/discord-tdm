@@ -1,7 +1,7 @@
 // rest.tdm - the Discord REST client and its route table.
 
-import { DiscordAPIError, HTTPError, RateLimitError, optional, hasKey, encodeSegment }
-  from "./core.tdm";
+import { DiscordAPIError, HTTPError, RateLimitError, RequestAbortedError,
+         optional, hasKey, encodeSegment } from "./core.tdm";
 
 export const Routes = {
   application: (id: string): string => "/applications/" + id,
@@ -152,14 +152,20 @@ export const Routes = {
 // object that records the wire shape instead of opening a socket, so a
 // behaviour can be asserted without a token: what method, which path, which
 // headers and exactly which body would have gone out.
+// `signal` is the caller's cancellation, forwarded whole: a transport that can
+// cancel a socket uses it, and the built-in one cannot (http.request here is
+// synchronous), so this layer promises what it can observe -- nothing is sent
+// for a signal that is already aborted, and an answer that arrives cancelled is
+// thrown away rather than parsed. Any object with an `aborted` boolean is a
+// signal; nothing here constructs one.
 export interface RestTransport {
   send(method: string, url: string, headers: Record<string, string>,
-       body: string | null): any;
+       body: string | null, signal: any): any;
 }
 
 export class HttpTransport implements RestTransport {
   send(method: string, url: string, headers: Record<string, string>,
-       body: string | null): any {
+       body: string | null, signal: any): any {
     return http.request(method, url, headers, body);
   }
 }
@@ -229,7 +235,16 @@ export class REST {
   //   headers: string[][]  extra headers as [name, value] pairs
   //   files: any[]         [{ name, data, description }] -> multipart
   //   reason: string       audit log reason
+  //   signal: any          { aborted: boolean } -- the caller's cancellation
   request(method: string, path: string, options: any = null): any {
+    // Before anything opens: a call whose signal is already aborted makes no
+    // request at all, rather than sending one and reporting the cancellation
+    // afterwards.
+    const signal: any = options === null ? null : optional(options, "signal", null);
+    if (signal !== null && signal.aborted === true) {
+      throw new RequestAbortedError(method, path);
+    }
+
     let url = this.base + "/v" + this.version + path;
     const headers: Record<string, string> = {};
     let body: string | null = null;
@@ -265,7 +280,23 @@ export class REST {
       headers["authorization"] = "Bot " + this.token;
     }
 
-    const res = this.transport.send(method, url, headers, body);
+    let res: any;
+    try {
+      res = this.transport.send(method, url, headers, body, signal);
+    } catch (e) {
+      // A transport that tore down mid-read raises its own error; a caller that
+      // cancelled gets the cancellation it asked for, not a reader's TypeError.
+      if (signal !== null && signal.aborted === true) {
+        throw new RequestAbortedError(method, path);
+      }
+      throw e;
+    }
+    // The cancellation is read before the status is: an answer to a call the
+    // caller cancelled is thrown away, including a 429 -- a cancelled request
+    // must never become a wait and a second send.
+    if (signal !== null && signal.aborted === true) {
+      throw new RequestAbortedError(method, path);
+    }
     this.lastStatus = res.status;
     this.lastHeaders = res.headers;
 

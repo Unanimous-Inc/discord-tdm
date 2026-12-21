@@ -18,6 +18,9 @@ export class FakeRest {
   answers: any[] = [];
   next: number = 0;
   fallback: any = null;
+  // Called with the request's `signal` just before the answer is picked, so a
+  // case can cancel a call that is already in flight.
+  onSend: any = null;
 
   // queues an answer for the next request
   answer(status: number, body: string = "", headers: any = null): FakeRest {
@@ -31,10 +34,11 @@ export class FakeRest {
   }
 
   send(method: string, url: string, headers: Record<string, string>,
-       body: string | null): any {
+       body: string | null, signal: any): any {
     this.requests.push({
-      method: method, url: url, headers: headers, body: body,
+      method: method, url: url, headers: headers, body: body, signal: signal,
     });
+    if (this.onSend !== null) { this.onSend(signal); }
     if (this.next < this.answers.length) {
       const res = this.answers[this.next];
       this.next++;
