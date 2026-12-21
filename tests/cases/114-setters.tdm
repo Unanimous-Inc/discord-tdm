@@ -1,0 +1,480 @@
+// The setters on channels, voice, scheduled events, webhooks and threads,
+// driven through the fake transport so every assertion is about what would
+// have left the process.
+//
+// One of the files 110-structures was split into, so a lane adding an area
+// edits one file instead of every open branch. Each area builds its own
+// transport and shares nothing but the fixtures below.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/114-setters.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  Webhook,
+  GuildScheduledEvent,
+  Attachment,
+  Invite,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("message-start-thread", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const said = new Message(wire.client, messageData("920000000000000211"));
+
+    // discord.js opens a thread off the message itself, so the route names both
+    // the channel and the message, and the answer is the thread it made.
+    answered(fake, { id: "930000000000000211", type: 11, name: "topic",
+      guild_id: "900000000000000001", parent_id: "910000000000000001",
+      owner_id: "100000000000000001", message_count: 0, member_count: 1,
+      permission_overwrites: [], last_message_id: null });
+    const thread: any = said.startThread({ name: "topic",
+      auto_archive_duration: 1440 });
+    eq(fake.last.method, "POST", "startThread posts");
+    check(fake.last.url.endsWith(
+      "/channels/910000000000000001/messages/920000000000000211/threads"),
+      "to the message's thread route");
+    eq(fake.body(), { name: "topic", auto_archive_duration: 1440 },
+      "with the thread's options");
+    check(thread instanceof ThreadChannel, "the answer is a ThreadChannel");
+    eq(thread.name, "topic", "carrying its name");
+  });
+  await area("channel-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000231"));
+
+    // discord.js's setName patches the channel's own route with the new name and
+    // answers the channel, so a bot renames without building the request.
+    answered(fake, channelData("910000000000000231", { name: "renamed" }));
+    const after: any = channel.setName("renamed");
+    eq(fake.last.method, "PATCH", "setName patches");
+    check(fake.last.url.endsWith("/channels/910000000000000231"), "the channel's route");
+    eq(fake.body(), { name: "renamed" }, "with the new name");
+    eq(after.name, "renamed", "and the channel reads back the new name");
+  });
+  await area("channel-nsfw", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000241"));
+
+    // discord.js's setNSFW patches the flag onto the channel and answers the
+    // channel; the case reads it back off the answer.
+    answered(fake, channelData("910000000000000241", { nsfw: true }));
+    const after: any = channel.setNSFW();
+    eq(fake.last.method, "PATCH", "setNSFW patches");
+    eq(fake.body(), { nsfw: true }, "with the flag on");
+    eq(after.nsfw, true, "and the channel reads back age-restricted");
+
+    answered(fake, channelData("910000000000000241", { nsfw: false }));
+    channel.setNSFW(false);
+    eq(fake.body(), { nsfw: false }, "false turns it off again");
+  });
+  await area("channel-auto-archive", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000251"));
+
+    // discord.js's setDefaultAutoArchiveDuration writes the API's field name, so a
+    // bot changes how long threads live in a channel without a raw edit.
+    answered(fake, channelData("910000000000000251",
+      { default_auto_archive_duration: 10080 }));
+    channel.setDefaultAutoArchiveDuration(10080);
+    eq(fake.last.method, "PATCH", "setDefaultAutoArchiveDuration patches");
+    eq(fake.body(), { default_auto_archive_duration: 10080 },
+      "with the minutes under the API's name");
+  });
+  await area("voice-bitrate", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new VoiceChannel(wire.client, {
+      id: "910000000000000261", type: 2, name: "Voice", guild_id: "900000000000000001",
+      position: 0, permission_overwrites: [], parent_id: null, bitrate: 64000,
+      user_limit: 0, rtc_region: null,
+    });
+
+    // discord.js's setBitrate patches the channel and answers it, which is how a
+    // bot raises a voice channel's quality above Discord's default 64 kbps.
+    answered(fake, { id: "910000000000000261", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 128000, user_limit: 0, rtc_region: null });
+    const after: any = channel.setBitrate(128000);
+    eq(fake.last.method, "PATCH", "setBitrate patches");
+    check(fake.last.url.endsWith("/channels/910000000000000261"), "the channel's route");
+    eq(fake.body(), { bitrate: 128000 }, "with the bitrate in bits");
+    eq(after.bitrate, 128000, "and the channel reads back the new bitrate");
+  });
+  await area("voice-user-limit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new VoiceChannel(wire.client, {
+      id: "910000000000000271", type: 2, name: "Voice", guild_id: "900000000000000001",
+      position: 0, permission_overwrites: [], parent_id: null, bitrate: 64000,
+      user_limit: 0, rtc_region: null,
+    });
+
+    // discord.js's setUserLimit writes the API's user_limit and answers the
+    // channel; 0 is the value that lifts the cap, not a missing field.
+    answered(fake, { id: "910000000000000271", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 64000, user_limit: 5, rtc_region: null });
+    const after: any = channel.setUserLimit(5);
+    eq(fake.last.method, "PATCH", "setUserLimit patches");
+    eq(fake.body(), { user_limit: 5 }, "with the cap");
+    eq(after.userLimit, 5, "and the channel reads back the cap");
+
+    answered(fake, { id: "910000000000000271", type: 2, name: "Voice",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+      parent_id: null, bitrate: 64000, user_limit: 0, rtc_region: null });
+    channel.setUserLimit(0);
+    eq(fake.body(), { user_limit: 0 }, "zero lifts the cap");
+  });
+  await area("scheduled-event-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000211", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "game night", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's edit renames the caller's fields to the API's and sends each
+    // instant as ISO, and the status keeps the numbers Discord uses.
+    answered(fake, { id: "940000000000000211", guild_id: "900000000000000001",
+      name: "game night", status: 2, scheduled_start_time: "2024-03-01T18:00:00.000Z" });
+    const after: any = event.edit({ name: "game night", status: 2,
+      scheduledStartTime: 1709316000000 }, "starting");
+    eq(fake.last.method, "PATCH", "edit patches");
+    check(fake.last.url.endsWith(
+      "/guilds/900000000000000001/scheduled-events/940000000000000211"),
+      "on the event's route");
+    eq(fake.body(), { name: "game night", status: 2,
+      scheduled_start_time: "2024-03-01T18:00:00.000Z" },
+      "with the API's names and an ISO instant");
+    eq(fake.header(-1, "x-audit-log-reason"), "starting", "and its reason");
+    eq(after.status, 2, "the event reads back the new status");
+
+    // setStatus is the same PATCH with only the status in the body.
+    answered(fake, { id: "940000000000000211", guild_id: "900000000000000001",
+      name: "game night", status: 4 });
+    event.setStatus(4, "cancelled");
+    eq(fake.body(), { status: 4 }, "setStatus writes just the status");
+    eq(fake.header(-1, "x-audit-log-reason"), "cancelled", "with the reason");
+  });
+  await area("scheduled-event-status", () => {
+    const wire: any = wired();
+    const make = (status: number): any =>
+      new GuildScheduledEvent(wire.client, {
+        id: "940000000000000221", guild_id: "900000000000000001",
+        channel_id: null, creator_id: "1", name: "event", description: "",
+        scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+        privacy_level: 2, status: status, entity_type: 3, user_count: 0,
+      });
+
+    // discord.js answers each of these from the status number, and exactly one is
+    // true for any event.
+    const scheduled = make(1);
+    eq(scheduled.isScheduled(), true, "1 is scheduled");
+    eq(scheduled.isActive(), false, "and not active");
+    const active = make(2);
+    eq(active.isActive(), true, "2 is active");
+    eq(active.isScheduled(), false, "and not scheduled");
+    eq(make(3).isCompleted(), true, "3 is completed");
+    eq(make(4).isCanceled(), true, "4 is canceled");
+    eq(make(4).isCompleted(), false, "a canceled event is not completed");
+  });
+  await area("scheduled-event-created", () => {
+    const wire: any = wired();
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000241", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "event", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // The creation instant comes out of the snowflake, as it does on User and on
+    // Message, so an event answers the same question the same way.
+    eq(event.createdTimestamp, SnowflakeUtil.timestamp("940000000000000241"),
+      "createdTimestamp comes from the id");
+    eq(event.createdAt.getTime(), event.createdTimestamp, "createdAt is that date");
+  });
+  await area("thread-starter-message", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel = new TextChannel(wire.client, channelData("910000000000000281"));
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000281", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000281", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    wire.client.channels.set(channel.id, channel);
+
+    // A thread's id is its starter message's id, so the message is read from the
+    // channel the thread hangs off, which is what discord.js does.
+    answered(fake, messageData("920000000000000281"));
+    const starter: any = thread.fetchStarterMessage();
+    eq(fake.last.method, "GET", "fetchStarterMessage is a GET");
+    check(fake.last.url.endsWith("/channels/910000000000000281/messages/920000000000000281"),
+      "on the parent channel's message route");
+    eq(starter.id, "920000000000000281", "and the message is the thread's id");
+  });
+  await area("webhook-created", () => {
+    const wire: any = wired();
+    const hook = new Webhook(wire.client, {
+      id: "950000000000000211", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // The creation instant comes out of the id, the same way User and Message
+    // derive theirs.
+    eq(hook.createdTimestamp, SnowflakeUtil.timestamp("950000000000000211"),
+      "createdTimestamp comes from the id");
+    eq(hook.createdAt.getTime(), hook.createdTimestamp, "createdAt is that date");
+  });
+  await area("webhook-avatar", () => {
+    const wire: any = wired();
+    const withAvatar = new Webhook(wire.client, {
+      id: "950000000000000221", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+      avatar: "abc123",
+    });
+    const plain = new Webhook(wire.client, {
+      id: "950000000000000222", token: "tok", name: "poster", type: 1,
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+      avatar: null,
+    });
+
+    // discord.js answers null when a webhook has no avatar, and the cdn path for
+    // one keyed by the webhook's id when it has.
+    eq(plain.avatarURL(), null, "no avatar is null");
+    eq(withAvatar.avatarURL(),
+      "https://cdn.discordapp.com/avatars/950000000000000221/abc123.png?size=128",
+      "the avatar is served off the webhook's id");
+    check(withAvatar.avatarURL({ size: 256 }).indexOf("size=256") > 0,
+      "avatarURL takes a size");
+  });
+  await area("webhook-kind", () => {
+    const wire: any = wired();
+    const make = (data: any): any => new Webhook(wire.client, data);
+    const incoming = make({ id: "950000000000000231", token: "tok", name: "poster",
+      type: 1, channel_id: "910000000000000001", guild_id: "900000000000000001",
+      user: { id: "100000000000000002", username: "human", discriminator: "0",
+        bot: false } });
+
+    // discord.js answers these from the type, and a user-created webhook is an
+    // incoming one whose owner is not a bot.
+    eq(incoming.isIncoming(), true, "1 is incoming");
+    eq(incoming.isUserCreated(), true, "a human owner makes it user-created");
+    eq(incoming.isApplicationCreated(), false, "and not application-created");
+    eq(make({ id: "950000000000000232", name: "app", type: 3,
+      channel_id: "910000000000000001" }).isApplicationCreated(), true,
+      "3 is application-created");
+    eq(make({ id: "950000000000000233", name: "follow", type: 2,
+      channel_id: "910000000000000001" }).isChannelFollower(), true,
+      "2 follows a channel");
+    eq(make({ id: "950000000000000234", name: "bot", type: 1,
+      channel_id: "910000000000000001",
+      user: { id: "100000000000000003", username: "bot", discriminator: "0",
+        bot: true } }).isUserCreated(), false,
+      "a bot owner does not make it user-created");
+  });
+  await area("thread-member", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000291", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+
+    // discord.js reads one thread member from the thread's own member route, and
+    // the answer carries the user id and the join instant.
+    answered(fake, { id: "920000000000000291", user_id: "100000000000000002",
+      join_timestamp: "2024-01-01T00:00:00Z", flags: 1 });
+    const member: any = thread.fetchMember("100000000000000002");
+    eq(fake.last.method, "GET", "fetchMember is a GET");
+    check(fake.last.url.endsWith(
+      "/channels/920000000000000291/thread-members/100000000000000002"),
+      "on the thread's member route");
+    check(member instanceof ThreadMember, "the answer is a ThreadMember");
+    eq(member.userId, "100000000000000002", "carrying the user id");
+    eq(member.flags, 1, "and its flags");
+  });
+  await area("scheduled-event-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000231", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "old name", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's setName writes only the name through the event's edit, and
+    // answers the event.
+    answered(fake, { id: "940000000000000231", guild_id: "900000000000000001",
+      name: "new name", status: 1 });
+    const after: any = event.setName("new name", "renamed");
+    eq(fake.last.method, "PATCH", "setName patches");
+    eq(fake.body(), { name: "new name" }, "with just the name");
+    eq(fake.header(-1, "x-audit-log-reason"), "renamed", "and its reason");
+    eq(after.name, "new name", "the event reads back the new name");
+  });
+  await area("thread-owner", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000292", type: 11, name: "topic", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000003",
+    });
+
+    // discord.js asks the member route for the thread's owner id, so the answer is
+    // the same ThreadMember fetchMember returns.
+    answered(fake, { id: "920000000000000292", user_id: "100000000000000003",
+      join_timestamp: "2024-01-01T00:00:00Z", flags: 0 });
+    const owner: any = thread.fetchOwner();
+    check(fake.last.url.endsWith(
+      "/channels/920000000000000292/thread-members/100000000000000003"),
+      "the owner is read from the member route");
+    eq(owner.userId, "100000000000000003", "and comes back as that member");
+  });
+  await area("event-description", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000232", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "old",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js writes a description through the event's edit, and nothing else.
+    answered(fake, { id: "940000000000000232", guild_id: "900000000000000001",
+      name: "party", description: "new words", status: 1 });
+    event.setDescription("new words", "clearer");
+    eq(fake.last.method, "PATCH", "the description is patched");
+    eq(fake.body(), { description: "new words" }, "with only the description");
+    eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
+  });
+  await area("event-start-time", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000233", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // A Date, a number or an ISO string all reach Discord as an ISO instant.
+    answered(fake, { id: "940000000000000233", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-04-01T18:00:00.000Z", status: 1 });
+    event.setScheduledStartTime("2024-04-01T18:00:00Z", "moved");
+    eq(fake.last.method, "PATCH", "the start is patched");
+    eq(fake.body(), { scheduled_start_time: "2024-04-01T18:00:00.000Z" },
+      "as the API's own ISO field");
+    eq(fake.header(-1, "x-audit-log-reason"), "moved", "with its reason");
+  });
+  await area("event-end-time", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000234", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z",
+      scheduled_end_time: "2024-03-01T20:00:00Z",
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+
+    // discord.js's own note on this setter: null resets the end time, and that
+    // reset is a documented call rather than an accident.
+    answered(fake, { id: "940000000000000234", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-03-01T18:00:00Z",
+      scheduled_end_time: null, status: 1 });
+    event.setScheduledEndTime(null, "no end");
+    eq(fake.last.method, "PATCH", "the end is patched");
+    eq(fake.body(), { scheduled_end_time: null }, "as an emptied end");
+    // The reason reaches Discord percent-encoded, which is what every
+    // audit-log reason looks like on the wire.
+    eq(fake.header(-1, "x-audit-log-reason"), "no%20end", "with its reason, encoded");
+  });
+  await area("welcome-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000021", name: "Welcome", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+
+    // discord.js writes the screen through the guild's own route and answers
+    // with the stored screen, reason in the audit log header.
+    answered(fake, { description: "say hi", enabled: true, welcome_channels: [] });
+    const screen: any = guild.editWelcomeScreen(
+      { enabled: true, description: "say hi" }, "opening");
+    eq(fake.last.method, "PATCH", "the screen is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000021/welcome-screen"),
+      "on the guild's welcome-screen route");
+    eq(fake.body(), { enabled: true, description: "say hi" }, "with what was asked");
+    eq(fake.header(-1, "x-audit-log-reason"), "opening", "and its reason");
+    eq(screen.description, "say hi", "the screen reads back what was stored");
+    eq(screen.enabled, true, "and says it is on");
+  });
+}

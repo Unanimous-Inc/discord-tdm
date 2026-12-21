@@ -31,6 +31,12 @@ import * as gateway from "./cases/095-gateway.tdm";
 import * as collectors from "./cases/105-collectors.tdm";
 import * as example from "./cases/100-example.tdm";
 import * as structures from "./cases/110-structures.tdm";
+import * as messages from "./cases/111-messages.tdm";
+import * as channels from "./cases/112-channels.tdm";
+import * as guildSettings from "./cases/113-guild-settings.tdm";
+import * as setters from "./cases/114-setters.tdm";
+import * as edits from "./cases/116-edits.tdm";
+import * as payloads from "./cases/117-payloads.tdm";
 import * as cache from "./cases/115-cache.tdm";
 import * as strings from "./cases/120-strings-resolver.tdm";
 import * as flows from "./cases/125-flows.tdm";
@@ -74,6 +80,12 @@ const names: string[] = [
   "tests/cases/100-example.tdm",
   "tests/cases/105-collectors.tdm",
   "tests/cases/110-structures.tdm",
+  "tests/cases/111-messages.tdm",
+  "tests/cases/112-channels.tdm",
+  "tests/cases/113-guild-settings.tdm",
+  "tests/cases/114-setters.tdm",
+  "tests/cases/116-edits.tdm",
+  "tests/cases/117-payloads.tdm",
   "tests/cases/115-cache.tdm",
   "tests/cases/120-strings-resolver.tdm",
   "tests/cases/125-flows.tdm",
@@ -118,6 +130,12 @@ const runners: (() => any)[] = [
   example.run,
   collectors.run,
   structures.run,
+  messages.run,
+  channels.run,
+  guildSettings.run,
+  setters.run,
+  edits.run,
+  payloads.run,
   cache.run,
   strings.run,
   flows.run,

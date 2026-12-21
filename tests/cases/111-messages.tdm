@@ -1,0 +1,465 @@
+// Messages and what hangs off them: the plumbing, the long tail of fields,
+// reactions, attachments and stickers, driven through the fake transport so
+// every assertion is about what would have left the process.
+//
+// One of the files 110-structures was split into, so a lane adding an area
+// edits one file instead of every open branch. Each area builds its own
+// transport and shares nothing but the fixtures below.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/111-messages.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  Webhook,
+  GuildScheduledEvent,
+  Attachment,
+  Invite,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("message-plumbing", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+
+    answered(fake, messageData("920000000000000001", { content: "edited" }));
+    const message = new Message(wire.client, messageData("920000000000000001"));
+    const edited: any = message.edit({ content: "edited" });
+    eq(fake.last.method, "PATCH", "edit is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000001",
+      "edit goes to the message route");
+    eq(fake.body(), { content: "edited" }, "edit sends the content");
+    eq(edited.content, "edited", "edit returns the new message");
+
+    // Stripping the attachments a message carries, as discord.js does it:
+    // an edit whose only field is an empty attachment list.
+    answered(fake, messageData("920000000000000001", { attachments: [] }));
+    const stripped: any = message.removeAttachments();
+    eq(fake.last.method, "PATCH", "removeAttachments is a PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/920000000000000001",
+      "on the message route");
+    eq(fake.body(), { attachments: [] }, "and sends an empty attachment list");
+    eq(stripped.attachments.length, 0, "the answer is the message without them");
+
+    answered(fake, messageData("920000000000000002"));
+    const reply: any = message.reply("hi");
+    eq(fake.body().content, "hi", "reply sends the content");
+    eq(fake.body().message_reference.message_id, "920000000000000001",
+      "reply references the message it answers");
+    eq(fake.body().message_reference.fail_if_not_exists, true,
+      "and a missing target is an error by default, as in discord.js");
+    answered(fake, messageData("920000000000000002"));
+    message.reply({ content: "hi", failIfNotExists: false });
+    eq(fake.body().message_reference.fail_if_not_exists, false,
+      "failIfNotExists: false asks for a plain message instead");
+    check(fake.body().failIfNotExists === undefined,
+      "and the option itself does not reach the body");
+
+    answered(fake, {});
+    message.react("👍");
+    eq(fake.last.method, "PUT", "react is a PUT");
+    // Escaped, not raw: Discord wants the emoji as its UTF-8 bytes in percent
+    // form, and an unencoded one is a 400.
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000001/reactions/%F0%9F%91%8D/@me",
+      "react puts the escaped emoji in the url, on behalf of the bot");
+
+    answered(fake, {});
+    const pinned: any = message.pin();
+    eq(fake.last.method, "PUT", "pin is a PUT");
+    check(fake.last.url.endsWith("/pins/920000000000000001"), "pin goes to the pins route");
+    eq(pinned.id, "920000000000000001", "pin answers the message, as discord.js does");
+
+    answered(fake, {});
+    const unpinned: any = message.unpin();
+    eq(fake.last.method, "DELETE", "unpin is a DELETE");
+    eq(unpinned.id, "920000000000000001", "and so does unpin");
+
+    answered(fake, {});
+    message.delete();
+    eq(fake.last.method, "DELETE", "delete is a DELETE");
+    eq(fake.last.body, null, "a delete has no body");
+
+    // A reply knows the message it answers, as a structure; a message that is
+    // not a reply says so instead of answering null.
+    const replyMessage = new Message(wire.client, messageData("920000000000000003", {
+      message_reference: { message_id: "920000000000000001",
+        channel_id: "910000000000000001" },
+    }));
+    answered(fake, messageData("920000000000000001", { content: "original" }));
+    const answer: any = replyMessage.fetchReference();
+    check(fake.last.url.endsWith("/messages/920000000000000001"),
+      "fetchReference asks for the message the reply names");
+    eq(answer instanceof Message, true, "and answers it as a Message");
+    let notAReply: string = "";
+    try {
+      message.fetchReference();
+    } catch (e) {
+      notAReply = String(e);
+    }
+    check(notAReply.indexOf("not a reply") > 0, "and a message that is not one is refused");
+
+    answered(fake, {});
+    const posted: any = message.crosspost();
+    eq(fake.last.method, "POST", "crosspost is a POST");
+    eq(posted.id, "920000000000000001", "and answers the message, as discord.js does");
+
+    // Suppressing embeds is a flag set and cleared, the way discord.js does
+    // it. Adding the bit instead turned an already-suppressed message's 4 into
+    // 8 - IsCrossposted - and there was no way to stop suppressing at all.
+    answered(fake, messageData("920000000000000001", { flags: 4 }));
+    const quiet = new Message(wire.client, messageData("920000000000000001", { flags: 4 }));
+    quiet.suppressEmbeds();
+    eq(fake.body(), { flags: 4 }, "suppressing an already-suppressed message keeps the flag");
+    answered(fake, messageData("920000000000000001", { flags: 4 }));
+    quiet.suppressEmbeds(false);
+    eq(fake.body(), { flags: 0 }, "suppressEmbeds(false) clears it");
+    answered(fake, messageData("920000000000000001"));
+    const loud = new Message(wire.client, messageData("920000000000000001"));
+    loud.suppressEmbeds();
+    eq(fake.body(), { flags: 4 }, "and an unsuppressed one gains it");
+  });
+
+  // A reaction addressed by structure has to use the identifier form, not the
+  // display form: `<:wave:5>` in a route is a 400, "wave:5" is the emoji.
+  // The structures nothing constructed: each is a documented claim whose
+  // constructor had never run, and each reads a payload with optional fields in
+  // it. They are exercised through the guild methods that are supposed to
+  // return them, not built by hand - a class nothing produces is not a feature.
+  await area("long-tail", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+    const guild: any = new Guild(client, { id: "900000000000000001", name: "g", roles: [] });
+    client.guilds.set(guild.id, guild);
+
+    answered(fake, {
+      audit_log_entries: [
+        { id: "1", action_type: 20, user_id: "7", target_id: "8",
+          reason: "spam", changes: [{ key: "name" }], options: { channel_id: "9" } },
+        { id: "2", action: 10 },
+      ],
+      users: [userData({ id: "7" })],
+      webhooks: [{ id: "5" }],
+      integrations: [],
+    });
+    const logs: any = guild.fetchAuditLogs({ limit: 10, actionType: 20 });
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/audit-logs?limit=10&action_type=20",
+      "the options become the query");
+    eq(logs.entries.size, 2, "one entry per audit log entry");
+    const entry: any = logs.entries.get("1");
+    check(entry instanceof AuditLogEntry, "and they are structures");
+    eq(entry.action, 20, "the action type");
+    eq(entry.userId, "7", "who did it");
+    eq(entry.targetId, "8", "what it was done to");
+    eq(entry.reason, "spam", "the reason");
+    eq(entry.changes.length, 1, "the changes");
+    eq(entry.options.channel_id, "9", "the options");
+    const bare: any = logs.entries.get("2");
+    eq(bare.userId, "", "an entry with no user reads empty, not undefined");
+    eq(bare.reason, "", "and so does a missing reason");
+    eq(bare.changes, [], "and missing changes");
+    eq(bare.options, null, "options stay null");
+    eq(logs.users.get("7").username, "arti", "the users come resolved");
+    eq(logs.users.get("7") === client.users.get("7"), true,
+      "and they are the cached objects");
+    eq(logs.webhooks.length, 1, "webhooks pass through as sent");
+
+    answered(fake, [
+      { id: "3", guild_id: guild.id, name: "no slurs", creator_id: "7",
+        event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["x"] },
+        actions: [{ type: 1 }], enabled: true, exempt_roles: [], exempt_channels: [] },
+    ]);
+    const rules: any = guild.fetchAutoModerationRules();
+    eq(rules.size, 1, "rules are a collection keyed by id");
+    const rule: any = rules.get("3");
+    check(rule instanceof AutoModerationRule, "of structures");
+    eq(rule.name, "no slurs", "the name");
+    eq(rule.triggerMetadata.keyword_filter[0], "x", "the trigger metadata");
+    eq(rule.enabled, true, "whether it is on");
+
+    answered(fake, { name: null, enabled: null, actions: null });
+    rule.fetch();
+    eq(rule.name, "no slurs", "a rule answer with nulls keeps what it had");
+    eq(rule.enabled, true, "including whether it is on");
+    eq(rule.actions.length, 1, "and its actions");
+
+    answered(fake, { description: "Welcome!", welcome_channels: [
+      { channel_id: "9", description: "rules", emoji_id: null, emoji_name: "📜" },
+    ] });
+    const screen: any = guild.fetchWelcomeScreen();
+    check(screen instanceof WelcomeScreen, "the welcome screen is a structure");
+    eq(screen.description, "Welcome!", "with its description");
+    eq(screen.welcomeChannels[0].emoji_name, "📜", "and its channels");
+
+    answered(fake, { enabled: true, channel_id: "9" });
+    const widget: any = guild.fetchWidget();
+    check(widget instanceof Widget, "the widget is a structure");
+    eq(widget.enabled, true, "enabled");
+    eq(widget.channelId, "9", "pointing at a channel");
+    fake.reset();
+    fake.answer(200, "null");
+    eq(guild.fetchWidget(), null, "a guild with the widget off answers null, not a crash");
+
+    answered(fake, [
+      { code: "abc", name: "The Guild", creator_id: "7",
+        created_at: "2024-01-01T00:00:00+00:00", usage_count: 3,
+        serialized_source_guild: { name: "The Guild" } },
+    ]);
+    const templates: any = guild.fetchTemplates();
+    eq(templates.length, 1, "templates are a list");
+    check(templates[0] instanceof Template, "of structures");
+    eq(templates[0].url, "https://discord.new/abc", "whose url is the template code");
+    eq(templates[0].usageCount, 3, "usage_count");
+    check(templates[0].createdAt > 0, "and a creation timestamp");
+
+    // The application id arrives with READY, so a cache-less client has to be
+    // told it before it can read its own commands.
+    client.applicationId = "2";
+    answered(fake, [
+      { id: "10", application_id: "2", name: "ping", description: "Pong",
+        type: 1, version: "1" },
+    ]);
+    const commands: any = client.fetchCommands();
+    eq(fake.last.url, "https://discord.com/api/v10/applications/2/commands",
+      "fetchCommands reads the registered global commands");
+    eq(commands.length, 1, "one per command");
+    check(commands[0] instanceof ApplicationCommand, "as a structure");
+    eq(commands[0].name, "ping", "with its name");
+    eq(commands[0].options, [], "and no options where there are none");
+    answered(fake, []);
+    eq(client.fetchGuildCommands(guild.id).length, 0, "and the guild-scoped list too");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/applications/2/guilds/900000000000000001/commands",
+      "from the guild route");
+  });
+
+  await area("reactions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const client = wire.client;
+    const unicode: any = new Emoji({ id: null, name: "wave" });
+    const custom: any = new Emoji({ id: "5", name: "wave", animated: false });
+    const animated: any = new Emoji({ id: "6", name: "party", animated: true });
+
+    eq(unicode.identifier, "wave", "a unicode emoji identifies as its name");
+    eq(custom.identifier, "wave:5", "a custom one as name:id");
+    eq(String(custom), "<:wave:5>", "while toString stays the display form");
+    eq(String(animated), "<a:party:6>", "and an animated one says so");
+
+    const message: any = new Message(client, messageData("920000000000000051", {
+      reactions: [
+        { count: 1, me: false, emoji: { id: null, name: "wave" } },
+        { count: 2, me: false, emoji: { id: "5", name: "wave" } },
+      ],
+    }));
+    fake.reset();
+    fake.answer(200, "[]");
+    message.reactions[0].users.fetch();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000051/reactions/wave", "a unicode reaction lists by name");
+    fake.reset();
+    fake.answer(200, "[]");
+    message.reactions[1].users.fetch();
+    eq(fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+      "920000000000000051/reactions/wave%3A5",
+      "a custom one by name:id, escaped - never as its mention");
+
+    answered(fake, {});
+    message.react(custom);
+    check(fake.last.url.endsWith("/reactions/wave%3A5/@me"),
+      "react takes a structure and addresses it the same way");
+    answered(fake, {});
+    message.removeReaction(unicode);
+    check(fake.last.url.endsWith("/reactions/wave/@me"), "and so does removeReaction");
+  });
+
+  // What a message carries besides text. A moderator bot reads an attachment's
+  // url and a sticker's name, and sends a file back; none of that had a test,
+  // which is why the row said "read from the payload, never uploaded".
+  await area("attachments", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    const message: any = new Message(wire.client, messageData("920000000000000061", {
+      attachments: [
+        { id: "940000000000000001", filename: "log.txt", size: 12,
+          url: "https://cdn.discordapp.com/attachments/1/2/log.txt",
+          proxy_url: "https://media.discordapp.net/attachments/1/2/log.txt",
+          content_type: "text/plain", description: "the log", ephemeral: true },
+        { id: "940000000000000002", name: "old.png", size: 3,
+          url: "https://cdn.discordapp.com/attachments/1/2/old.png",
+          proxy_url: "https://media.discordapp.net/attachments/1/2/old.png",
+          height: 64, width: 128 },
+      ],
+    }));
+    eq(message.attachments.length, 2, "both attachments are read");
+    const first: any = message.attachments[0];
+    eq(first.name, "log.txt", "the filename is the name");
+    eq(first.contentType, "text/plain", "content_type is the type");
+    eq(first.description, "the log", "and the description is kept");
+    eq(first.size, 12, "size");
+    eq(first.ephemeral, true, "an ephemeral attachment says so");
+    check(first.url.indexOf("/log.txt") > 0, "url is the download link");
+    check(first.proxyURL.indexOf("media.discordapp.net") > 0, "proxyURL the media one");
+    eq(first.height, null, "a file with no dimensions has none, not zero");
+    const second: any = message.attachments[1];
+    eq(second.name, "old.png", "an older payload calls it name instead of filename");
+    eq(second.height, 64, "height");
+    eq(second.width, 128, "width");
+    eq(second.ephemeral, false, "and it is not ephemeral");
+    eq(second.spoiler, false, "a plain filename is not a spoiler");
+    const hidden: any = new Attachment({ id: "940000000000000003",
+      filename: "SPOILER_ending.png", size: 1, url: "u", proxy_url: "p" });
+    eq(hidden.spoiler, true, "SPOILER_ in the filename is how Discord marks one");
+    eq(hidden.contentType, "", "a missing type is empty, not undefined");
+
+    // Sending a file: multipart, with the payload in its own part.
+    answered(fake, messageData("920000000000000062"));
+    const sent: any = channel.send({
+      content: "here it is", files: [{ name: "a.png", data: "BYTES" }],
+    });
+    eq(sent.id, "920000000000000062", "the upload answers a Message");
+    check(fake.last.headers["content-type"].indexOf("multipart/form-data") === 0,
+      "an upload is multipart");
+    check(fake.last.body.indexOf('name="payload_json"') > 0, "the payload has its part");
+    check(fake.last.body.indexOf('filename="a.png"') > 0, "and the file its name");
+    check(fake.last.body.indexOf("BYTES") > 0, "with the bytes");
+
+    // No files is a JSON request, not an empty multipart one.
+    answered(fake, messageData("920000000000000063"));
+    channel.send({ content: "no file", files: [] });
+    eq(fake.last.headers["content-type"], "application/json",
+      "an empty file list sends JSON");
+  });
+
+  await area("stickers", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = wire.client._addChannel(channelData("910000000000000001"));
+
+    const message: any = new Message(wire.client, messageData("920000000000000064", {
+      sticker_items: [{ id: "5", name: "wave", format_type: 1 }],
+    }));
+    eq(message.stickers.length, 1, "the sticker is read off the message");
+    const sticker: any = message.stickers[0];
+    eq(sticker.name, "wave", "its name");
+    eq(sticker.format, 1, "format_type rather than format");
+    eq(sticker.type, 1, "a message sticker with no type is a standard one");
+    eq(sticker.available, true, "and is available unless told otherwise");
+    eq(sticker.url, "https://cdn.discordapp.com/stickers/5.png", "and a png url");
+    eq(String(sticker), "wave", "a sticker stringifies as its name");
+
+    const guildSticker: any = new Sticker({ id: "6", name: "g", format_type: 2,
+      description: "ours", tags: "wave", type: 2, guild_id: "900000000000000001" });
+    eq(guildSticker.description, "ours", "a guild sticker keeps its description");
+    eq(guildSticker.tags, "wave", "and its tags");
+    eq(guildSticker.guildId, "900000000000000001", "and knows its guild");
+    eq(guildSticker.type, 2, "the type it was given is kept");
+
+    answered(fake, messageData("920000000000000065"));
+    channel.send({ content: "look", stickers: ["5"] });
+    eq(fake.body().sticker_ids, ["5"], "sending a sticker sends sticker_ids");
+  });
+
+  await area("end-poll", () => {
+    const wire: any = wired();
+    const CHANNEL = "910000000000000101";
+    const MESSAGE = "920000000000000101";
+    wire.fake.answer(200, JSON.stringify(messageData(MESSAGE, {
+      channel_id: CHANNEL, guild_id: null, content: "",
+      poll: { question: { text: "Tea or coffee?" },
+        answers: [ { answer_id: 1, poll_media: { text: "Tea" },
+          answer_count: 4 }, { answer_id: 2, poll_media: { text: "Coffee" },
+          answer_count: 6 } ],
+        expiry: "2024-05-01T10:00:00.000000+00:00", allow_multiselect: false,
+        layout_type: 1, results: { is_finalized: true, answer_counts: [] } },
+    })));
+
+    const client = wire.client;
+    const channel: any = new TextChannel(client, {
+      id: CHANNEL, type: 0, name: "polls", guild_id: null, position: 0,
+      topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    client.channels.set(channel.id, channel);
+
+    const ended: any = channel.endPoll(MESSAGE);
+    eq(wire.fake.last.method, "POST", "asked with POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/polls/" + MESSAGE + "/expire",
+      "on the message's poll route");
+    eq(wire.fake.body(), null, "and takes no body");
+    check(ended instanceof Message, "the answer is the message");
+    eq(ended.id, MESSAGE, "the message that owns the poll");
+    eq(channel.messages.get(MESSAGE) === ended, true,
+      "which is cached on the channel");
+    eq(ended.channelId, CHANNEL, "in the channel that ended it");
+  });
+
+
+  // A thread's members, as the reference hands them over: `thread.members.add`,
+  // `.remove`, `.fetch` and `.fetchMe`. This tree had `join` and `leave` for the
+  // bot itself and no way to add anyone else.
+}

@@ -1,0 +1,772 @@
+// The rest of the edit surface: webhooks, stages, auto moderation, commands
+// and rules, driven through the fake transport so every assertion is about
+// what would have left the process.
+//
+// One of the files 110-structures was split into, so a lane adding an area
+// edits one file instead of every open branch. Each area builds its own
+// transport and shares nothing but the fixtures below.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/116-edits.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
+  ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
+  Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  Webhook,
+  GuildScheduledEvent,
+  Attachment,
+  Invite,
+} from "../../src/structures.tdm";
+import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn userData(extra: any = null): any {
+  const out: any = {
+    id: "1174109840999087000", username: "arti", discriminator: "0",
+    global_name: "Arti", avatar: "a_1234567890abcdef", bot: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: "900000000000000001",
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, channel_id: "910000000000000001", guild_id: "900000000000000001",
+    content: "hello", author: userData(), timestamp: "2024-01-01T12:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, mentions: [],
+    mention_roles: [], attachments: [], embeds: [], reactions: [], pinned: false,
+    type: 0, flags: 0, components: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("vanity-data", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000022", name: "Vanity", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+    eq(guild.vanityURLUses, null, "the use count is unknown before the read");
+
+    // discord.js reads the vanity route, keeps the code and the uses on the
+    // guild, and hands the payload back to the caller.
+    answered(fake, { code: "capy", uses: 42 });
+    const data: any = guild.fetchVanityData();
+    eq(fake.last.method, "GET", "the vanity read is a GET");
+    check(fake.last.url.endsWith("/guilds/900000000000000022/vanity-url"),
+      "on the guild's vanity route");
+    eq(data.code, "capy", "the payload comes back to the caller");
+    eq(guild.vanityURLCode, "capy", "the guild keeps the code");
+    eq(guild.vanityURLUses, 42, "and the number of uses behind it");
+  });
+  await area("thread-invitable", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const priv = new ThreadChannel(wire.client, {
+      id: "920000000000000293", type: 12, name: "private", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+
+    // discord.js writes `invitable` through the thread's edit, and only for a
+    // private thread.
+    answered(fake, { id: "920000000000000293", type: 12, name: "private",
+      guild_id: "900000000000000001", thread_metadata: { archived: false, locked: false } });
+    priv.setInvitable(false, "closing the door");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { invitable: false }, "with just invitable");
+    eq(fake.header(-1, "x-audit-log-reason"), "closing%20the%20door", "and its reason");
+
+    const pub: any = new ThreadChannel(wire.client, {
+      id: "920000000000000294", type: 11, name: "public", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001",
+    });
+    fake.reset();
+    let refused = false;
+    try { pub.setInvitable(true); } catch (e) { refused = true; }
+    check(refused, "a public thread refuses to be made invitable");
+    eq(fake.count, 0, "and nothing was sent");
+  });
+  await area("thread-pin", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000295", type: 11, name: "pinned soon", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", flags: 0,
+    });
+
+    // discord.js's `pin` adds ChannelFlags.Pinned to the thread's flags word.
+    answered(fake, { id: "920000000000000295", type: 11, name: "pinned soon",
+      guild_id: "900000000000000001", flags: 2 });
+    thread.pin("keep it");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { flags: 2 }, "with the pinned flag added");
+    eq(thread.flags, 2, "and the thread knows it");
+  });
+  await area("thread-unpin", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000296", type: 11, name: "pinned", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", flags: 2,
+    });
+
+    // discord.js's `unpin` clears that bit and leaves the rest of the word alone.
+    answered(fake, { id: "920000000000000296", type: 11, name: "pinned",
+      guild_id: "900000000000000001", flags: 0 });
+    thread.unpin("let it go");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { flags: 0 }, "with the pinned bit cleared");
+    eq(thread.flags, 0, "and the thread knows it");
+  });
+  await area("thread-applied-tags", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const thread = new ThreadChannel(wire.client, {
+      id: "920000000000000297", type: 11, name: "tagged", guild_id: "900000000000000001",
+      parent_id: "910000000000000001", position: 0, permission_overwrites: [],
+      last_message_id: null, owner_id: "100000000000000001", applied_tags: ["a"],
+    });
+    eq(thread.appliedTags, ["a"], "the tags it arrived with are read");
+
+    // discord.js sends the tag ids as `applied_tags` through the same edit.
+    answered(fake, { id: "920000000000000297", type: 11, name: "tagged",
+      guild_id: "900000000000000001", applied_tags: ["b", "c"] });
+    thread.setAppliedTags(["b", "c"], "retagged");
+    eq(fake.last.method, "PATCH", "the thread is patched");
+    eq(fake.body(), { applied_tags: ["b", "c"] }, "with the tag ids");
+    eq(thread.appliedTags, ["b", "c"], "and the thread reads them back");
+  });
+  await area("member-flags", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const member: any = new GuildMember(wire.client, "900000000000000001", {
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z", flags: 0,
+    });
+
+    // discord.js writes a member's guild flags through the member edit, and
+    // sends nothing else.
+    answered(fake, { user: userData(), roles: [], joined_at: "2024-01-01T00:00:00Z",
+      flags: 4 });
+    member.setFlags(4, "marked");
+    eq(fake.last.method, "PATCH", "the member is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000001/members/1174109840999087000"),
+      "on the member's route");
+    eq(fake.body(), { flags: 4 }, "with just the flags");
+    eq(fake.header(-1, "x-audit-log-reason"), "marked", "and its reason");
+    eq(member.flags, 4, "the member reads them back");
+  });
+  await area("widget-settings", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000023", name: "Widget", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+    wire.client.guilds.set(guild.id, guild);
+
+    // discord.js reads the widget settings route, keeps both fields on the
+    // guild, and answers the switch plus the channel object when it is cached.
+    answered(fake, { enabled: true, channel_id: null });
+    const settings: any = guild.fetchWidgetSettings();
+    eq(fake.last.method, "GET", "the settings are read");
+    check(fake.last.url.endsWith("/guilds/900000000000000023/widget-settings"),
+      "on the widget-settings route");
+    eq(settings.enabled, true, "the switch comes back on");
+    eq(settings.channel, null, "and an unset channel is null");
+    eq(guild.widgetEnabled, true, "the guild remembers the switch");
+    eq(guild.widgetChannelId, "", "and the empty channel id");
+  });
+  await area("invite-created-at", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, {
+      code: "capy", guild: { id: "900000000000000001", name: "a guild" },
+      channel: { id: "910000000000000001", name: "general", type: 0 },
+      created_at: "2024-01-01T00:00:00Z", max_age: 0,
+    });
+
+    // discord.js answers an invite's creation as a Date, derived from the
+    // payload's created_at when Discord sends one.
+    eq(invite.createdAt.toISOString(), "2024-01-01T00:00:00.000Z",
+      "the invite answers when it was made");
+
+    // An invite payload without created_at takes it from the channel's snowflake.
+    const derived: any = new Invite(wire.client, {
+      code: "nc", guild: { id: "900000000000000001" },
+      channel: { id: "910000000000000001", name: "general", type: 0 },
+    });
+    eq(derived.createdAt.toISOString(),
+      new Date(derived.createdTimestamp).toISOString(),
+      "and without one it falls back to the snowflake");
+  });
+  await area("webhook-channel", () => {
+    const wire: any = wired();
+    const hook: any = new Webhook(wire.client, {
+      id: "880000000000000001", type: 1, name: "poster",
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // discord.js resolves the channel from the cache, and answers null when it
+    // is not there rather than an undefined that reads as a missing field.
+    eq(hook.channel, null, "an uncached channel is null");
+    const channel: any = wire.client._addChannel({
+      id: "910000000000000001", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+    eq(hook.channel, channel, "and the cached one is the channel itself");
+    eq(hook.channel.name, "general", "which reads as a channel");
+  });
+  await area("channel-url", () => {
+    const wire: any = wired();
+    const channel: any = new TextChannel(wire.client, {
+      id: "910000000000000002", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+    eq(channel.url, "https://discord.com/channels/900000000000000001/910000000000000002",
+      "a guild channel links through its guild");
+
+    // A DM has no guild to put in the path, and discord.js writes @me there.
+    const dm: any = new DMChannel(wire.client, {
+      id: "910000000000000003", type: 1, recipients: [userData()],
+    });
+    eq(dm.url, "https://discord.com/channels/@me/910000000000000003",
+      "and a DM links as @me");
+  });
+  await area("invite-strings", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, {
+      code: "capy", guild: { id: "900000000000000001", name: "a guild" },
+      channel: { id: "910000000000000001", name: "general", type: 0 },
+      created_at: "2024-01-01T00:00:00Z", max_age: 0,
+    });
+
+    // discord.js renders an invite as its link, and compares it as its code.
+    eq(invite.toString(), invite.url, "the string form is the link");
+    eq(invite.toString(), "https://discord.gg/capy", "which is the invite url");
+    eq(invite.valueOf(), "capy", "and the value form is the code");
+  });
+  await area("webhook-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const hook: any = new Webhook(wire.client, {
+      id: "880000000000000002", type: 1, name: "poster", token: "tok",
+      channel_id: "910000000000000001", guild_id: "900000000000000001",
+    });
+
+    // A name edit stays on the token route and sends only the name.
+    answered(fake, { id: "880000000000000002", type: 1, name: "renamed",
+      channel_id: "910000000000000001" });
+    hook.edit({ name: "renamed" }, "typo");
+    eq(fake.last.method, "PATCH", "the webhook is patched");
+    check(fake.last.url.endsWith("/webhooks/880000000000000002/tok"),
+      "on the token route");
+    eq(fake.body(), { name: "renamed" }, "with the new name");
+    eq(fake.header(-1, "x-audit-log-reason"), "typo", "and its reason");
+    eq(hook.name, "renamed", "and the webhook reads its name back");
+
+    // Moving a webhook is a channel edit: `channel` reaches Discord as
+    // `channel_id`, and the token must not be in the path for it.
+    answered(fake, { id: "880000000000000002", type: 1, name: "renamed",
+      channel_id: "910000000000000009" });
+    hook.edit({ channel: "910000000000000009" });
+    check(fake.last.url.endsWith("/webhooks/880000000000000002"),
+      "the token leaves the path when a channel is given");
+    eq(fake.body(), { name: "renamed", channel_id: "910000000000000009" },
+      "the channel reaches Discord as channel_id, with the name resent");
+    eq(hook.channelId, "910000000000000009", "and the webhook knows its new channel");
+  });
+  await area("stage-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: false, created_by: "1",
+    });
+
+    // discord.js renames the privacy level to the API's own field before it
+    // sends, and answers the instance as stored.
+    answered(fake, { id: "940000000000000001", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask away", privacy_level: 1 });
+    stage.edit({ topic: "Ask away", privacyLevel: 1 });
+    eq(fake.last.method, "PATCH", "the instance is patched");
+    check(fake.last.url.endsWith("/stage-instances/910000000000000001"),
+      "on the channel's stage instance");
+    eq(fake.body(), { topic: "Ask away", privacy_level: 1 },
+      "with privacy_level, not the caller's key");
+    eq(stage.topic, "Ask away", "the instance reads its new topic");
+    eq(stage.privacyLevel, 1, "and its new privacy level");
+  });
+  await area("automod-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000001", guild_id: "900000000000000001", name: "old rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["a"] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // discord.js renames every field before it sends: the event type, the
+    // trigger metadata's inner keys, each action's metadata, and both exempt
+    // lists. The reason goes on the audit-log header, not in the body.
+    answered(fake, { id: "950000000000000001", guild_id: "900000000000000001",
+      name: "new rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["b"] },
+      actions: [{ type: 1, metadata: { duration_seconds: 60 } }], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.edit({
+      name: "new rule",
+      triggerMetadata: { keywordFilter: ["b"] },
+      actions: [{ type: 1, metadata: { durationSeconds: 60 } }],
+      enabled: true,
+      exemptRoles: [],
+      reason: "tighten it",
+    });
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    check(fake.last.url.endsWith("/guilds/900000000000000001/auto-moderation/rules/950000000000000001"),
+      "on the rule's route");
+    eq(fake.body(), {
+      name: "new rule",
+      trigger_metadata: { keyword_filter: ["b"] },
+      actions: [{ type: 1, metadata: { duration_seconds: 60 } }],
+      enabled: true,
+      exempt_roles: [],
+    }, "with the API's own field names, and only what was given");
+    eq(fake.header(-1, "x-audit-log-reason"), "tighten%20it",
+      "the reason on the header");
+    eq(rule.name, "new rule", "the rule reads its name back");
+  });
+  await area("command-edit", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000001", application_id: "970000000000000001",
+      name: "old", description: "old words", options: [], type: 1,
+      version: "1",
+    });
+
+    // discord.js renames the command's fields and each option's, recursively.
+    answered(fake, { id: "960000000000000001", application_id: "970000000000000001",
+      name: "new", description: "new words", type: 1, version: "2" });
+    command.edit({
+      name: "new",
+      description: "new words",
+      options: [{ type: 3, name: "who", description: "who",
+        channelTypes: [0], minValue: 1 }],
+      defaultMemberPermissions: "8",
+      dmPermission: false,
+    });
+    eq(fake.last.method, "PATCH", "the command is patched");
+    check(fake.last.url.endsWith("/applications/970000000000000001/commands/960000000000000001"),
+      "on the application's command route");
+    eq(fake.body(), {
+      name: "new",
+      description: "new words",
+      options: [{ type: 3, name: "who", description: "who",
+        channel_types: [0], min_value: 1 }],
+      default_member_permissions: "8",
+      dm_permission: false,
+    }, "with the API's own field names, top level and inside the options");
+    eq(command.name, "new", "the command reads its name back");
+  });
+  await area("event-location", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000235", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+      entity_metadata: { location: "the old place" },
+    });
+    eq(event.entityMetadata.location, "the old place", "the place it arrived with");
+
+    // discord.js sends the location inside entity_metadata, and nothing else.
+    answered(fake, { id: "940000000000000235", guild_id: "900000000000000001",
+      name: "party", scheduled_start_time: "2024-03-01T18:00:00Z", status: 1,
+      entity_metadata: { location: "Earth" } });
+    event.setLocation("Earth", "moved");
+    eq(fake.last.method, "PATCH", "the event is patched");
+    eq(fake.body(), { entity_metadata: { location: "Earth" } },
+      "with the location inside entity_metadata");
+    eq(fake.header(-1, "x-audit-log-reason"), "moved", "and its reason");
+  });
+  await area("message-edit-files", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const message: any = new Message(wire.client, messageData("920000000000000064"));
+
+    // discord.js sends an edited message through the same payload builder as a
+    // new one, so a file edit is multipart with the payload in its own part.
+    answered(fake, messageData("920000000000000064"));
+    message.edit({ content: "new caption", files: [{ name: "b.png", data: "MORE" }] });
+    eq(fake.last.method, "PATCH", "the edit is a PATCH");
+    check(fake.last.headers["content-type"].indexOf("multipart/form-data") === 0,
+      "an edit with a file is multipart");
+    check(fake.last.body.indexOf('name="payload_json"') > 0,
+      "the payload has its part");
+    check(fake.last.body.indexOf('filename="b.png"') > 0, "the file has its name");
+    check(fake.last.body.indexOf("MORE") > 0, "and its bytes");
+  });
+  await area("channel-edit-names", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const channel: any = new TextChannel(wire.client, {
+      id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", position: 0, permission_overwrites: [],
+    });
+
+    // discord.js renames the fields a caller passes: rateLimitPerUser reaches
+    // Discord as rate_limit_per_user, and the parent as parent_id.
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", rate_limit_per_user: 10 });
+    channel.edit({ rateLimitPerUser: 10, topic: "slow" });
+    eq(fake.last.method, "PATCH", "the channel is patched");
+    eq(fake.body(), { rate_limit_per_user: 10, topic: "slow" },
+      "with the API's own field names");
+
+    // A key already in the API's spelling is passed through, so the tree's own
+    // setters keep working unchanged.
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", rate_limit_per_user: 5 });
+    channel.edit({ rate_limit_per_user: 5 });
+    eq(fake.body(), { rate_limit_per_user: 5 }, "and a snake_case key is untouched");
+
+    answered(fake, { id: "910000000000000004", type: 0, name: "general",
+      guild_id: "900000000000000001", parent_id: "910000000000000001" });
+    channel.edit({ parentId: "910000000000000001" });
+    eq(fake.body(), { parent_id: "910000000000000001" },
+      "a camelCase parent reaches Discord as parent_id");
+  });
+  await area("emoji-created", () => {
+    const custom: any = new Emoji({
+      id: "980000000000000001", name: "capy", animated: false,
+    });
+    eq(typeof custom.createdTimestamp, "number", "a custom emoji has a snowflake");
+    eq(custom.createdAt.toISOString(),
+      new Date(SnowflakeUtil.timestamp("980000000000000001")).toISOString(),
+      "and answers the date that snowflake names");
+
+    // A unicode emoji is not a snowflake, and discord.js answers null for both
+    // the number and the date rather than inventing one.
+    const unicode: any = new Emoji({ id: null, name: "🐹" });
+    eq(unicode.createdTimestamp, null, "a unicode emoji has no timestamp");
+    eq(unicode.createdAt, null, "and no date");
+  });
+  await area("event-cover", () => {
+    const wire: any = wired();
+    const event = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000236", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "party", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+      image: "coverhash",
+    });
+
+    // discord.js builds the cover from the event's id and the hash it carries.
+    eq(event.coverImageURL(),
+      "https://cdn.discordapp.com/guild-events/940000000000000236/coverhash.png",
+      "the cover is the event's CDN path");
+    eq(event.coverImageURL({ size: 512 }),
+      "https://cdn.discordapp.com/guild-events/940000000000000236/coverhash.png?size=512",
+      "and the size is a query on it");
+
+    // An event without a cover has no url, and discord.js answers null for it
+    // rather than a link that 404s.
+    const bare = new GuildScheduledEvent(wire.client, {
+      id: "940000000000000237", guild_id: "900000000000000001",
+      channel_id: null, creator_id: "1", name: "bare", description: "",
+      scheduled_start_time: "2024-03-01T18:00:00Z", scheduled_end_time: null,
+      privacy_level: 2, status: 1, entity_type: 3, user_count: 0,
+    });
+    eq(bare.coverImageURL(), null, "an event with no cover answers null");
+  });
+  await area("rule-set-name", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000002", guild_id: "900000000000000001", name: "old",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // discord.js's setName is the edit with one field, and the reason with it.
+    answered(fake, { id: "950000000000000002", guild_id: "900000000000000001",
+      name: "renamed", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setName("renamed", "clearer");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { name: "renamed" }, "with only the name");
+    eq(fake.header(-1, "x-audit-log-reason"), "clearer", "and its reason");
+    eq(rule.name, "renamed", "the rule reads its name back");
+  });
+  await area("rule-set-enabled", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000003", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: false,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // `setEnabled()` with no argument turns the rule on, which is the default
+    // the reference gives the parameter.
+    answered(fake, { id: "950000000000000003", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEnabled();
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { enabled: true }, "and the default turns it on");
+    eq(rule.enabled, true, "the rule reads itself as enabled");
+
+    answered(fake, { id: "950000000000000003", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: false,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setEnabled(false, "off for now");
+    eq(fake.body(), { enabled: false }, "and false turns it off");
+    eq(fake.header(-1, "x-audit-log-reason"), "off%20for%20now", "with its reason");
+  });
+  await area("rule-set-actions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000004", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // The new action list replaces the old one, renamed by the edit underneath.
+    answered(fake, { id: "950000000000000004", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: [], exempt_channels: [] });
+    rule.setActions([{ type: 2, metadata: { durationSeconds: 600 } }], "timeout");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { actions: [{ type: 2, metadata: { duration_seconds: 600 } }] },
+      "with the new actions, renamed for the wire");
+    eq(fake.header(-1, "x-audit-log-reason"), "timeout", "and its reason");
+  });
+  await area("rule-metadata-setters", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000005", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["bad"], presets: [1] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // Setting one key keeps the others: discord.js spreads the metadata that is
+    // already on the rule, and never clears a sibling.
+    answered(fake, { id: "950000000000000005", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["worse"], presets: [1] },
+      actions: [], enabled: true, exempt_roles: [], exempt_channels: [] });
+    rule.setKeywordFilter(["worse"], "wider");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { trigger_metadata: { keyword_filter: ["worse"], presets: [1] } },
+      "the new keywords, renamed, with the presets kept");
+    eq(fake.header(-1, "x-audit-log-reason"), "wider", "and its reason");
+
+    // A second rule, so the assertion stands on a metadata this test set itself
+    // rather than on what the previous answer patched back.
+    const fresh: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000006", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["x"], presets: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+    answered(fake, { id: "950000000000000006", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: ["x"], mention_total_limit: 3 },
+      actions: [], enabled: true, exempt_roles: [], exempt_channels: [] });
+    fresh.setMentionTotalLimit(3);
+    eq(fake.body(),
+      { trigger_metadata: { keyword_filter: ["x"], presets: [],
+        mention_total_limit: 3 } },
+      "and a limit set the same way keeps the keywords and the presets");
+  });
+  await area("rule-set-exempt", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const rule: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000007", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: [], exempt_channels: [], creator_id: "1",
+    });
+
+    // One list at a time: setting the exempt channels must not touch the roles,
+    // which is the difference between a setter and a replace-everything edit.
+    answered(fake, { id: "950000000000000007", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: ["900000000000000002"], exempt_channels: [] });
+    rule.setExemptRoles(["900000000000000002"], "mods");
+    eq(fake.last.method, "PATCH", "the rule is patched");
+    eq(fake.body(), { exempt_roles: ["900000000000000002"] },
+      "with just the exempt roles");
+    eq(fake.header(-1, "x-audit-log-reason"), "mods", "and its reason");
+
+    const fresh: any = new AutoModerationRule(wire.client, {
+      id: "950000000000000008", guild_id: "900000000000000001", name: "rule",
+      event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: [] },
+      actions: [{ type: 1, metadata: {} }], enabled: true,
+      exempt_roles: ["900000000000000002"], exempt_channels: [], creator_id: "1",
+    });
+    answered(fake, { id: "950000000000000008", guild_id: "900000000000000001",
+      name: "rule", event_type: 1, trigger_type: 1,
+      trigger_metadata: { keyword_filter: [] }, actions: [], enabled: true,
+      exempt_roles: ["900000000000000002"],
+      exempt_channels: ["910000000000000005"] });
+    fresh.setExemptChannels(["910000000000000005"]);
+    eq(fake.body(), { exempt_channels: ["910000000000000005"] },
+      "and the channels are their own field");
+  });
+  await area("command-set-text", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000002", application_id: "970000000000000001",
+      name: "old", description: "old words", options: [], type: 1, version: "1",
+    });
+
+    // One field at a time: renaming a command does not resend its description,
+    // which is what keeps an edit from clearing what the caller did not mention.
+    answered(fake, { id: "960000000000000002", application_id: "970000000000000001",
+      name: "new", description: "old words", type: 1, version: "2" });
+    command.setName("new");
+    eq(fake.last.method, "PATCH", "the command is patched");
+    eq(fake.body(), { name: "new" }, "with just the name");
+    eq(command.name, "new", "and the command reads it back");
+
+    answered(fake, { id: "960000000000000002", application_id: "970000000000000001",
+      name: "new", description: "new words", type: 1, version: "3" });
+    command.setDescription("new words");
+    eq(fake.body(), { description: "new words" }, "and the description its own field");
+  });
+  await area("command-set-localizations", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // The localisations reach Discord as name_localizations / description_
+    // localizations, and only the one that was set is sent.
+    answered(fake, { id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setNameLocalizations({ de: "capy-de" });
+    eq(fake.body(), { name_localizations: { de: "capy-de" } },
+      "the names travel as name_localizations");
+
+    answered(fake, { id: "960000000000000003", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "3" });
+    command.setDescriptionLocalizations({ de: "ein bot" });
+    eq(fake.body(), { description_localizations: { de: "ein bot" } },
+      "and the descriptions as their own field");
+  });
+  await area("command-set-permissions", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // The permission string reaches Discord as default_member_permissions.
+    answered(fake, { id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setDefaultMemberPermissions("8");
+    eq(fake.body(), { default_member_permissions: "8" },
+      "the permissions travel under the API's name");
+
+    // `setDMPermission()` with no argument allows DMs, which is its default.
+    answered(fake, { id: "960000000000000004", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "3" });
+    command.setDMPermission();
+    eq(fake.body(), { dm_permission: true }, "and the DM permission is its own field");
+  });
+  await area("command-set-options", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const command: any = new ApplicationCommand(wire.client, {
+      id: "960000000000000005", application_id: "970000000000000001",
+      name: "capy", description: "a bot", options: [], type: 1, version: "1",
+    });
+
+    // A subcommand's own options are renamed too, one level down, which is what
+    // makes this more than a wrapper over a raw edit.
+    answered(fake, { id: "960000000000000005", application_id: "970000000000000001",
+      name: "capy", description: "a bot", type: 1, version: "2" });
+    command.setOptions([{ type: 1, name: "sub", description: "a subcommand",
+      options: [{ type: 3, name: "who", description: "who", channelTypes: [0] }] }]);
+    eq(fake.body(), { options: [{ type: 1, name: "sub", description: "a subcommand",
+      options: [{ type: 3, name: "who", description: "who", channel_types: [0] }] }] },
+      "the options travel renamed, including the nested ones");
+  });
+  await area("stage-set-topic", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const stage: any = new StageInstance(wire.client, {
+      id: "940000000000000002", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask anything",
+      privacy_level: 2, send_start_notification: false, created_by: "1",
+    });
+
+    // discord.js's setTopic is the edit with one field.
+    answered(fake, { id: "940000000000000002", guild_id: "900000000000000001",
+      channel_id: "910000000000000001", topic: "Ask away", privacy_level: 2 });
+    stage.setTopic("Ask away");
+    eq(fake.last.method, "PATCH", "the instance is patched");
+    eq(fake.body(), { topic: "Ask away" }, "with just the topic");
+    eq(stage.topic, "Ask away", "and the instance reads it back");
+  });
+}
