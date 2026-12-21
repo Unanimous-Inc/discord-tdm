@@ -10,6 +10,16 @@ import { PermissionsBitField } from "./permissions.tdm";
 import { Builder, CommandDefinition } from "./builders.tdm";
 import { Shards, Shard, auto } from "./shards.tdm";
 import { Gateway } from "./gateway.tdm";
+
+// The one fetch option this layer can honour: `signal`, the cancellation
+// `rest.request` reads. The reference's other fetch options describe a cache
+// (`force`, `cache`) this tree does not keep.
+fn fetchOptions(options: any): any {
+  if (options === null) { return null; }
+  const signal: any = optional(options, "signal", null);
+  if (signal === null) { return null; }
+  return { signal: signal };
+}
 import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
@@ -439,13 +449,13 @@ export class Client extends Emitter {
     return out;
   }
 
-  fetchUser(id: string): User {
-    const data = this.rest.get(Routes.user(id));
+  fetchUser(id: string, options: any = null): User {
+    const data = this.rest.get(Routes.user(id), fetchOptions(options));
     return this._resolveUser(data);
   }
 
-  fetchGuild(id: string): Guild {
-    const data = this.rest.get(Routes.guild(id));
+  fetchGuild(id: string, options: any = null): Guild {
+    const data = this.rest.get(Routes.guild(id), fetchOptions(options));
     const cached: any = this.guilds.get(id);
     if (cached === undefined) {
       const guild = new Guild(this, data);
@@ -456,8 +466,8 @@ export class Client extends Emitter {
     return cached;
   }
 
-  fetchChannel(id: string): any {
-    const data = this.rest.get(Routes.channel(id));
+  fetchChannel(id: string, options: any = null): any {
+    const data = this.rest.get(Routes.channel(id), fetchOptions(options));
     const cached: any = this.channels.get(id);
     if (cached !== undefined) { cached._patch(data); return cached; }
     return this._addChannel(data);
@@ -1162,9 +1172,9 @@ export class Client extends Emitter {
     return out;
   }
 
-  fetchEntitlement(id: string): Entitlement {
+  fetchEntitlement(id: string, options: any = null): Entitlement {
     return new Entitlement(this, this.rest.get(
-      Routes.applicationEntitlement(this.applicationId, id)));
+      Routes.applicationEntitlement(this.applicationId, id), fetchOptions(options)));
   }
 
   // A test entitlement is the only one a bot can create, and it is how a paid

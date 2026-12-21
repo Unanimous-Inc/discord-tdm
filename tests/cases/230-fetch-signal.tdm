@@ -1,0 +1,143 @@
+// A fetch a caller can cancel.
+//
+// The REST layer takes a `signal` (the unit before this one), but nothing a
+// caller touches accepted one: every structure's own `fetch()` and every
+// `client.fetch*` helper took no arguments at all, so the cancellation existed
+// underneath and had no door.
+//
+//   const guild = await client.fetchGuild(id, { signal: controller.signal });
+//
+// A reporting command that gives up on a slow guild can now stop the request
+// instead of leaving it to finish into a cache nobody will read. The reference's
+// other fetch options (`force`, `cache`) describe a cache this tree does not
+// keep, so they are accepted and change nothing; `signal` is the one that
+// reaches the wire.
+//
+// The red before this change is a compile error -- `fetch` takes no arguments,
+// so a case that passes one cannot run at all.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, Message, GuildMember, User } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { RequestAbortedError } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "910000000000000001";
+const MESSAGE: string = "920000000000000001";
+const USER: string = "700000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: GUILD, name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  const message = new Message(client, {
+    id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD, content: "before",
+    author: { id: USER, username: "tandem", discriminator: "0000" },
+    timestamp: "2026-12-20T00:00:00.000000+00:00", edited_timestamp: null,
+    tts: false, mention_everyone: false, pinned: false, type: 0, flags: 0,
+    embeds: [], attachments: [], components: [],
+  });
+  const user = new User(client, {
+    id: USER, username: "tandem", discriminator: "0000", global_name: null,
+  });
+  const member = new GuildMember(client, GUILD, {
+    nick: null, roles: [], joined_at: "2026-01-01T00:00:00.000000+00:00",
+    deaf: false, mute: false, pending: false,
+    user: { id: USER, username: "tandem", discriminator: "0000" },
+  });
+  return {
+    client: client, fake: fake, guild: guild, message: message,
+    user: user, member: member,
+  };
+}
+
+fn signal(aborted: boolean = false): any {
+  return { aborted: aborted };
+}
+
+// A red run reports the request that should not have gone out rather than
+// dying on it.
+fn count(fake: any): number { return fake.count; }
+
+export async fn run(): void {
+  await area("fetch signal: a structure's own fetch", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      id: MESSAGE, channel_id: CHANNEL, guild_id: GUILD, content: "after",
+      author: { id: USER, username: "tandem", discriminator: "0000" },
+      timestamp: "2026-12-20T00:00:00.000000+00:00", edited_timestamp: null,
+      tts: false, mention_everyone: false, pinned: false, type: 0, flags: 0,
+      embeds: [], attachments: [], components: [],
+    }));
+    const live: any = signal(false);
+
+    wire.message.fetch({ signal: live });
+
+    eq(count(wire.fake), 1, "the fetch went out");
+    eq(wire.fake.at(0).signal, live, "with the caller's signal on it");
+    eq(wire.message.content, "after", "and the message was patched as before");
+
+    let refused: any = null;
+    try {
+      wire.message.fetch({ signal: signal(true) });
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof RequestAbortedError,
+      "an already-aborted signal cancels before anything is sent");
+    eq(count(wire.fake), 1, "so the request count did not move");
+  });
+
+  await area("fetch signal: the client's own helpers", () => {
+    const wire: any = wired();
+    const live: any = signal(false);
+
+    wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "renamed" }));
+    wire.client.fetchGuild(GUILD, { signal: live });
+    eq(count(wire.fake), 1, "fetchGuild sends the request");
+    eq(wire.fake.at(0).signal, live, "with the signal");
+    eq(wire.guild.name, "renamed", "and the cached guild is patched");
+
+    wire.fake.answer(200, JSON.stringify({
+      id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+      position: 0, permission_overwrites: [],
+    }));
+    wire.client.fetchChannel(CHANNEL, { signal: live });
+    eq(wire.fake.at(1).signal, live, "fetchChannel hands it on too");
+
+    let refused: any = null;
+    try {
+      wire.client.fetchUser(USER, { signal: signal(true) });
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof RequestAbortedError,
+      "and a cancelled fetchUser never opens a connection");
+    eq(count(wire.fake), 2, "so exactly the two earlier requests exist");
+  });
+
+  await area("fetch signal: no options is the same call it always was", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "tandem" }));
+
+    wire.guild.fetch();
+
+    eq(count(wire.fake), 1, "a fetch with no options still goes out");
+    check(wire.fake.at(0).signal === null, "with no signal on the request");
+    eq(wire.guild.name, "tandem", "and the guild patched");
+
+    wire.fake.answer(200, JSON.stringify({
+      id: USER, username: "tandem", discriminator: "0000", global_name: null,
+    }));
+    wire.member.fetch({ force: true });
+    eq(count(wire.fake), 2,
+      "an option the reference has and this tree does not still fetches");
+    check(wire.fake.at(1).signal === null, "and sends no signal");
+  });
+}
