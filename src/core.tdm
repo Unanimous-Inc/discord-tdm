@@ -717,6 +717,25 @@ export const SnowflakeUtil = {
 
 // ---- errors ---------------------------------------------------------------
 
+// Discord's validation failure names the field it refused inside `errors`, a map
+// keyed by the field path, sometimes nested and sometimes ending in `_errors`:
+//   { code: 50035, message: "Invalid Form Body",
+//     errors: { embeds: { "0": { title: { _errors: [ ... ] } } } } }
+// The first path into that map is what a caller can point at, so it is read here
+// once rather than walked by every handler.
+fn firstErrorField(errors: any, prefix: string): string {
+  if (errors === null || errors === undefined) { return prefix; }
+  for (const key of Object.keys(errors)) {
+    if (key === "_errors") { return prefix; }
+    const path: string = prefix === "" ? key : prefix + "." + key;
+    const value: any = errors[key];
+    if (value !== null && typeof value === "object") {
+      return firstErrorField(value, path);
+    }
+  }
+  return prefix;
+}
+
 export class DiscordAPIError {
   code: number = 0;
   status: number = 0;
@@ -724,6 +743,11 @@ export class DiscordAPIError {
   path: string = "";
   message: string = "";
   data: any = null;
+  // The body's own `errors` map, as Discord sent it, and the first field path it
+  // names ("content", "embeds.0.title") -- empty when the body names none, as a
+  // 404 or a permission refusal does.
+  errors: any = null;
+  field: string = "";
 
   constructor(data: any, status: number, method: string, path: string) {
     this.data = data;
@@ -733,6 +757,10 @@ export class DiscordAPIError {
     if (data !== null) {
       this.code = optional(data, "code", 0);
       this.message = optional(data, "message", "");
+      if (hasKey(data, "errors")) {
+        this.errors = data.errors;
+        this.field = firstErrorField(data.errors, "");
+      }
     }
   }
 
@@ -761,19 +789,24 @@ export class HTTPError {
 }
 
 export class RateLimitError {
+  // Milliseconds, rounded up, which is what a wait loop schedules on.
   retryAfter: number = 0;
+  // The `retry_after` Discord sent, in seconds as the float it sends (1.25, not
+  // 1250 and not 2): a caller that logs or reports the limit quotes this one.
+  retryAfterSeconds: number = 0;
   global: boolean = false;
   method: string = "";
   path: string = "";
   bucket: string = "";
 
   constructor(retryAfter: number, global: boolean, method: string, path: string,
-             bucket: string = "") {
+             bucket: string = "", retryAfterSeconds: number = 0) {
     this.retryAfter = retryAfter;
     this.global = global;
     this.method = method;
     this.path = path;
     this.bucket = bucket;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 
   toString(): string {

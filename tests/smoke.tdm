@@ -39,6 +39,7 @@ import * as moderation from "./cases/140-moderation.tdm";
 import * as events from "./cases/145-events.tdm";
 import * as welcome from "./cases/150-welcome-screen.tdm";
 import * as entitlements from "./cases/155-entitlements.tdm";
+import * as errorShape from "./cases/210-error-shape.tdm";
 import * as messageEditCache from "./cases/190-message-edit-cache.tdm";
 import * as threadWebhookCreate from "./cases/185-thread-webhook-create.tdm";
 import * as fetchRefresh from "./cases/160-fetch-refresh.tdm";
@@ -76,6 +77,7 @@ const names: string[] = [
   "tests/cases/180-webhook-thread.tdm",
   "tests/cases/185-thread-webhook-create.tdm",
   "tests/cases/190-message-edit-cache.tdm",
+  "tests/cases/210-error-shape.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -107,6 +109,7 @@ const runners: (() => any)[] = [
   webhookThread.run,
   threadWebhookCreate.run,
   messageEditCache.run,
+  errorShape.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
