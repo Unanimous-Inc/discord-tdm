@@ -43,6 +43,10 @@ export const Routes = {
     "/channels/" + id + "/messages/" + messageId + "/reactions/" +
       encodeSegment(emoji) + "/" + userId,
   channelPins: (id: string): string => "/channels/" + id + "/pins",
+  // A poll is ended by its message: the route names the channel and the message
+  // and takes no body.
+  expirePoll: (id: string, messageId: string): string =>
+    "/channels/" + id + "/polls/" + messageId + "/expire",
   channelPin: (id: string, messageId: string): string =>
     "/channels/" + id + "/pins/" + messageId,
   channelTyping: (id: string): string => "/channels/" + id + "/typing",
