@@ -2049,7 +2049,7 @@ export class Message {
       for (const st of data.sticker_items) { this.stickers.push(new Sticker(st)); }
     }
     if (hasKey(data, "poll") && data.poll !== null) {
-      this.poll = new Poll(data.poll, this.id, this.channelId);
+      this.poll = new Poll(client, data.poll, this.id, this.channelId);
     }
   }
 
@@ -3882,8 +3882,14 @@ export class Poll {
   // alone answers empty strings rather than undefined.
   messageId: string;
   channelId: string;
+  // The client, so a poll can end itself or re-read itself. discord.js keeps the
+  // message beside it and goes through the message's channel; this tree passes
+  // the client and the two ids, which is the same call with one less hop.
+  client: any;
 
-  constructor(data: any, messageId: string = "", channelId: string = "") {
+  constructor(client: any, data: any, messageId: string = "",
+              channelId: string = "") {
+    this.client = client;
     this.question = data.question?.text ?? "";
     this.answers = data.answers ?? [];
     // Discord sends the expiry as an ISO timestamp, not a number: storing it
@@ -3920,6 +3926,24 @@ export class Poll {
   get resultsFinalized(): boolean {
     if (this.results === null) { return false; }
     return this.results.is_finalized ?? false;
+  }
+
+  // Close the poll now. Discord answers the message it belongs to rather than
+  // the poll - the counts are final and the message carries them - so that is
+  // what comes back, the same shape `TextChannel#endPoll` already answered.
+  end(): Message {
+    const data: any = this.client.rest.post(
+      Routes.expirePoll(this.channelId, this.messageId));
+    return new Message(this.client, data);
+  }
+
+  // Re-read the poll from Discord. The route is the message's, because a poll is
+  // only reachable through the message that carries it, so the answer is that
+  // message's poll rather than a poll object of its own.
+  fetch(): any {
+    const data: any = this.client.rest.get(
+      Routes.channelMessage(this.channelId, this.messageId));
+    return new Message(this.client, data).poll;
   }
 }
 

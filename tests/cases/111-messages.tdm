@@ -575,10 +575,72 @@ export async fn run(): void {
     // A poll built from a payload alone - the shape a caller who only has the
     // JSON has - has no message to take the ids from, and answers empty strings
     // rather than a value that prints as "undefined".
-    const bare: any = new Poll({ question: { text: "Alone?" }, answers: [] });
+    const bare: any = new Poll(null, { question: { text: "Alone?" }, answers: [] });
     eq(bare.messageId, "", "a poll with no message has no message id");
     eq(bare.channelId, "", "and no channel id");
     eq(bare.expiresTimestamp, 0, "and no expiry");
+
+    // A poll can close itself and re-read itself through the message that
+    // carries it. Until now the only way to end one was `channel.endPoll`, and
+    // there was no way at all to ask Discord what the counts are now.
+    const endWire: any = wired();
+    const endMessage: any = new Message(endWire.client, messageData(
+      "920000000000000201", {
+        poll: {
+          question: { text: "End me?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 2 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: false, layout_type: 1,
+        },
+      }));
+    answered(endWire.fake, messageData("920000000000000201", { content: "" }));
+    const ended: any = endMessage.poll.end();
+    eq(endWire.fake.last.method, "POST", "ending a poll asks with POST");
+    eq(endWire.fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/polls/" +
+        "920000000000000201/expire",
+      "on the message's poll route, named by channel and message");
+    check(ended is Message, "and the answer is the message, not the poll");
+    eq(ended.id, "920000000000000201", "the message that owns the poll");
+
+    // `fetch` re-reads the message and answers its poll, so a caller who asks
+    // for new counts gets the poll and not a second message to hold.
+    const readWire: any = wired();
+    const held: any = new Message(readWire.client, messageData(
+      "920000000000000201", {
+        poll: {
+          question: { text: "Count?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 1 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: false, layout_type: 1,
+        },
+      }));
+    answered(readWire.fake, messageData("920000000000000201", {
+      poll: {
+        question: { text: "Count?" },
+        answers: [
+          { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 7 },
+        ],
+        expiry: "2024-05-01T10:00:00.000000+00:00",
+        allow_multiselect: false, layout_type: 1,
+        results: { is_finalized: true, answer_counts: [
+          { id: 1, count: 7, me_voted: false },
+        ] },
+      },
+    }));
+    const again: any = held.poll.fetch();
+    eq(readWire.fake.last.method, "GET", "fetching a poll asks with GET");
+    eq(readWire.fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000001/messages/" +
+        "920000000000000201",
+      "on the message route, because a poll is only reachable through it");
+    check(again is Poll, "the answer is the poll");
+    eq(again.answers[0].answer_count, 7, "with the counts Discord answers now");
+    eq(again.resultsFinalized, true, "and the flag beside them");
     eq(message.poll.resultsFinalized, false,
       "a poll whose counts are still moving is not finalised");
 
