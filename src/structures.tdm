@@ -16,6 +16,17 @@ import { WebhookType } from "./constants.tdm";
 
 export const CDN: string = "https://cdn.discordapp.com";
 
+// A structure's own `fetch` takes the caller's options and forwards the one
+// thing this layer can honour: `signal`, the cancellation `rest.request` reads.
+// The reference's other fetch options describe a cache (`force`, `cache`) this
+// tree does not keep, so passing them changes nothing here.
+fn fetchOptions(options: any): any {
+  if (options === null) { return null; }
+  const signal: any = optional(options, "signal", null);
+  if (signal === null) { return null; }
+  return { signal: signal };
+}
+
 // Two weeks: Discord refuses to bulk-delete a message older than this, and
 // the reference library filters those out client-side for the same reason.
 const BULK_DELETE_MAX_AGE_MS: number = 1209600000;
@@ -327,8 +338,8 @@ export class User {
     return this.client._addChannel(data);
   }
 
-  fetch(): User {
-    const data = this.client.rest.get(Routes.user(this.id));
+  fetch(options: any = null): User {
+    const data = this.client.rest.get(Routes.user(this.id), fetchOptions(options));
     this.client._patchUser(this, data);
     return this;
   }
@@ -915,8 +926,9 @@ export class GuildMember {
   // nickname and stop, which answered a freshly fetched member with the roles,
   // join date, timeout and flags it had when it was last seen -- and those are
   // the fields a permission check reads first.
-  fetch(): GuildMember {
-    const data = this.client.rest.get(Routes.guildMember(this.guildId, this.id));
+  fetch(options: any = null): GuildMember {
+    const data = this.client.rest.get(Routes.guildMember(this.guildId, this.id),
+      fetchOptions(options));
     this._patch(data);
     return this;
   }
@@ -1121,8 +1133,8 @@ export class Channel {
   delete(reason: string = ""): any {
     return this.client.rest.delete(Routes.channel(this.id), { reason: reason });
   }
-  fetch(): Channel {
-    const data = this.client.rest.get(Routes.channel(this.id));
+  fetch(options: any = null): Channel {
+    const data = this.client.rest.get(Routes.channel(this.id), fetchOptions(options));
     this._patch(data);
     return this;
   }
@@ -2106,8 +2118,9 @@ export class Message {
         emojiText(emoji), userId));
   }
 
-  fetch(): Message {
-    const data = this.client.rest.get(Routes.channelMessage(this.channelId, this.id));
+  fetch(options: any = null): Message {
+    const data = this.client.rest.get(Routes.channelMessage(this.channelId, this.id),
+      fetchOptions(options));
     this._patch(data);
     return this;
   }
@@ -2535,8 +2548,8 @@ export class Guild {
     return this._namedChannel(this.safetyAlertsChannelId);
   }
 
-  fetch(): Guild {
-    const data = this.client.rest.get(Routes.guild(this.id));
+  fetch(options: any = null): Guild {
+    const data = this.client.rest.get(Routes.guild(this.id), fetchOptions(options));
     this._patch(data);
     return this;
   }
@@ -3806,9 +3819,9 @@ export class GuildScheduledEvent {
     return url;
   }
 
-  fetch(): GuildScheduledEvent {
+  fetch(options: any = null): GuildScheduledEvent {
     const data = this.client.rest.get(
-      Routes.guildScheduledEvent(this.guildId, this.id));
+      Routes.guildScheduledEvent(this.guildId, this.id), fetchOptions(options));
     this.raw = data;
     this.name = data.name;
     this.status = data.status;
@@ -4026,9 +4039,9 @@ export class AutoModerationRule {
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
-  fetch(): AutoModerationRule {
+  fetch(options: any = null): AutoModerationRule {
     const data = this.client.rest.get(
-      Routes.guildAutoModerationRule(this.guildId, this.id));
+      Routes.guildAutoModerationRule(this.guildId, this.id), fetchOptions(options));
     this._patch(data);
     return this;
   }
@@ -4276,9 +4289,10 @@ export class Entitlement {
 
   toString(): string { return "Entitlement(" + this.id + ", " + this.skuId + ")"; }
 
-  fetch(): Entitlement {
+  fetch(options: any = null): Entitlement {
     this._patch(this.client.rest.get(
-      Routes.applicationEntitlement(this.applicationId, this.id)));
+      Routes.applicationEntitlement(this.applicationId, this.id),
+      fetchOptions(options)));
     return this;
   }
 
