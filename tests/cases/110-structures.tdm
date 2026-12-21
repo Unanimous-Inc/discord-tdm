@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
+  ThreadMember, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound, GuildPreview,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -4261,6 +4261,64 @@ export async fn run(): void {
       permission_overwrites: [], parent_id: null, last_message_id: null,
     });
     eq(loose.fetchActiveThreads().size, 0, "and answers an empty collection");
+  });
+
+
+  // A guild the bot has not joined: Discord answers a public preview to anyone,
+  // which is how a server list draws one. discord.js answers a structure, and
+  // `Guild#fetchPreview()` answered this tree's raw payload instead.
+  await area("guild-preview", () => {
+    const wire: any = wired();
+    const GUILD = "900000000000000071";
+    wire.fake.answer(200, JSON.stringify({
+      id: GUILD, name: "Previewed", icon: "a_iconhash", splash: null,
+      discovery_splash: "a_splashhash",
+      features: ["COMMUNITY", "NEWS"],
+      approximate_member_count: 4210, approximate_presence_count: 312,
+      description: "A server you have not joined",
+      emojis: [{ id: "1300000000000000001", name: "wave", animated: false }],
+      stickers: [{ id: "1400000000000000001", name: "pizza",
+        description: "hot", tags: "pizza", format_type: 1 }],
+    }));
+
+    const preview: any = wire.client.fetchGuildPreview(GUILD);
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/preview",
+      "on the guild's public preview route");
+    check(preview instanceof GuildPreview, "the preview is a structure");
+    eq(preview.name, "Previewed", "with its name");
+    eq(preview.description, "A server you have not joined", "its description");
+    eq(preview.approximateMemberCount, 4210, "how many members it has");
+    eq(preview.approximatePresenceCount, 312, "and how many are online");
+    eq(preview.features.join(","), "COMMUNITY,NEWS", "the features it has");
+    eq(preview.emojis.size, 1, "its emojis");
+    check(preview.emojis.get("1300000000000000001") instanceof Emoji,
+      "each one an emoji");
+    eq(preview.stickers.size, 1, "and its stickers");
+    eq(preview.stickers.get("1400000000000000001").name, "pizza",
+      "each one a sticker");
+    eq(preview.iconURL(),
+      "https://cdn.discordapp.com/icons/" + GUILD + "/a_iconhash.gif?size=128",
+      "an animated icon is a gif, with the size this tree's urls carry");
+    eq(preview.splashURL(), null, "a guild with no splash answers null");
+    eq(preview.discoverySplashURL(),
+      "https://cdn.discordapp.com/discovery-splashes/" + GUILD + "/a_splashhash.gif?size=128",
+      "and discovery splash hangs under its own path");
+    eq(String(preview), "Previewed", "a preview stringifies as its name");
+
+    // The guild asks for its own preview, and gets the same structure rather
+    // than the raw payload it used to answer.
+    const guild: any = new Guild(wire.client, { id: GUILD, name: "Previewed" });
+    wire.fake.answer(200, JSON.stringify({ id: GUILD, name: "Previewed",
+      features: [], emojis: [], stickers: [] }));
+    const own: any = guild.fetchPreview();
+    check(own instanceof GuildPreview, "the guild's own preview is a structure");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/preview",
+      "asked on the same route");
+    eq(own.name, "Previewed", "with the same name");
+    eq(own.iconURL(), null, "and no icon means no url");
   });
 
 }
