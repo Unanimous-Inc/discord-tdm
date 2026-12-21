@@ -152,6 +152,14 @@ case_files=$(ls tests/cases/*.tdm 2>/dev/null | wc -l | tr -d ' ')
 areas=$(grep -h -o 'await area(' tests/cases/*.tdm | wc -l | tr -d ' ')
 assertions=$(grep -h -o -E '\b(eq|check|throws)\(' tests/cases/*.tdm | wc -l | tr -d ' ')
 src_lines=$(cat src/*.tdm | wc -l | tr -d ' ')
+events=$(awk '/^export const Events/,/^};/' src/constants.tdm | grep -cE '^  [A-Za-z][A-Za-z0-9_]*:')
+coverage=$(./tools/coverage-count.sh 2>/dev/null)
+cov_rows=$(printf '%s\n' "$coverage" | awk '/^rows +[0-9]/ { print $2 }')
+cov_impl=$(printf '%s\n' "$coverage" | awk '/^implemented +[0-9]/ { print $2 }')
+cov_total=$(printf '%s\n' "$coverage" | awk '/^implemented +[0-9]/ { print $4 }')
+cov_full=$(printf '%s\n' "$coverage" | awk '/^tested +[0-9]/ { print $2 }')
+cov_partial=$(printf '%s\n' "$coverage" | awk '/^tested +[0-9]/ { print $4 }')
+cov_none=$(printf '%s\n' "$coverage" | awk '/^tested +[0-9]/ { print $6 }')
 
 echo "source"
 echo "  files              $(ls src/*.tdm | wc -l | tr -d ' ')"
@@ -163,12 +171,18 @@ echo "tests"
 echo "  case files         $case_files"
 echo "  case areas         $areas"
 echo "  assertions         $assertions"
+echo "  events in Events   $events"
 echo
 echo "reference: discord.js 14.28.1, from $REF"
 echo "  exported classes   $ref_classes"
 echo "  class members      $ref_members"
 echo "  classes present    $ref_present of $ref_classes"
 echo "  members missing    $ref_missing on the classes that do exist"
+echo
+echo "docs/coverage.md, from tools/coverage-count.sh"
+echo "  rows               $cov_rows"
+echo "  implemented        $cov_impl of $cov_total"
+echo "  tested             $cov_full full, $cov_partial partial, $cov_none not at all"
 echo
 echo "absent classes — a name discord.js exports, this tree does not:"
 printf '%s\n' "$counts" | awk '/^ABSENT_BEGIN$/{f=1;next} /^ABSENT_END$/{f=0} f'
@@ -178,21 +192,66 @@ printf '%s\n' "$counts" | awk '/^MISSING_BEGIN$/{f=1;next} /^MISSING_END$/{f=0} 
 
 if [ "${1:-}" = "--check" ]; then
   status=0
-  want() {
+
+  # Every derivable number states itself in README.md's parity table, one row
+  # per measure. The row's first cell is matched whole, so a measure cannot be
+  # found by a prefix of its own name.
+  row() {
     label=$1; actual=$2
-    stated=$(grep -o -E "$label[^0-9]*[0-9]+" README.md | head -1 | grep -o -E '[0-9]+$')
+    stated=$(awk -F'|' -v l="$label" '
+      { cell = $2; gsub(/^ +| +$/, "", cell); gsub(/`/, "", cell) }
+      cell == l { v = $3; gsub(/[^0-9]/, "", v); print v; exit }
+    ' README.md)
     if [ -z "$stated" ]; then
-      echo "README.md: no stated $label" >&2
+      echo "README.md: no row for '$label'" >&2
       status=1
     elif [ "$stated" != "$actual" ]; then
-      echo "README.md: says $label $stated, the tree says $actual" >&2
+      echo "README.md: '$label' says $stated, the tree says $actual" >&2
       status=1
     fi
   }
-  want "exported classes" "$tree_classes"
-  want "class members" "$tree_members"
-  want "case files" "$case_files"
-  want "case areas" "$areas"
-  [ "$status" -eq 0 ] && echo "README.md numbers match the tree"
+
+  row "exported classes in src/" "$tree_classes"
+  row "class members" "$tree_members"
+  row "case files under tests/cases/" "$case_files"
+  row "case areas" "$areas"
+  row "assertions" "$assertions"
+  row "events in Events" "$events"
+  row "reference classes" "$ref_classes"
+  row "reference class members" "$ref_members"
+  row "reference classes present here" "$ref_present"
+  row "reference members not here" "$ref_missing"
+
+  # docs/coverage.md's totals come from tools/coverage-count.sh, so the match is
+  # against the sentence that script's own output produces.
+  stated_cov=$(tr '\n' ' ' < docs/coverage.md | grep -o -E '[0-9]+ rows, [0-9]+ of [0-9]+ implemented, [0-9]+ full, [0-9]+ partial, [0-9]+ not at all' | head -1)
+  actual_cov="$cov_rows rows, $cov_impl of $cov_total implemented, $cov_full full, $cov_partial partial, $cov_none not at all"
+  if [ "$stated_cov" != "$actual_cov" ]; then
+    echo "docs/coverage.md: says '$stated_cov'" >&2
+    echo "docs/coverage.md: coverage-count.sh says '$actual_cov'" >&2
+    status=1
+  fi
+
+  # A matrix whose row ids repeat cannot be counted, and a repeated id is
+  # invisible to every check that asks "how many rows". Inside each section the
+  # ids are unique and consecutive from 1.
+  bad_ids=$(awk -F'|' '
+    {
+      id = $2; gsub(/^ +| +$/, "", id)
+      if (id !~ /^[A-G][0-9]+$/) { next }
+      prefix = substr(id, 1, 1)
+      n = substr(id, 2) + 0
+      if (id in seen) { printf "  %s is used twice\n", id; next }
+      seen[id] = 1
+      want = ++count[prefix]
+      if (n != want) { printf "  %s is out of order, expected %s%d\n", id, prefix, want; count[prefix] = n }
+    }
+  ' docs/coverage.md)
+  if [ -n "$bad_ids" ]; then
+    printf 'docs/coverage.md row ids:\n%s\n' "$bad_ids" >&2
+    status=1
+  fi
+
+  [ "$status" -eq 0 ] && echo "README.md and docs/coverage.md numbers match the tree"
   exit "$status"
 fi

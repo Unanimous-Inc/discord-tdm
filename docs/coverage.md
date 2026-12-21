@@ -15,7 +15,7 @@ the note says which.
 
 A row is a **claim**; the test behind it is the **evidence**. A row marked
 `tested` with no assertion under it is worse than a `no`, because the next
-reader budgets against it and believes it. Sixteen waves of this suite taught
+reader budgets against it and believes it. Every wave of this suite taught
 the same lesson from both directions: rows marked `no` that were covered hid
 real work, and rows marked `yes` that rested on a fixture happened to be right
 about a payload Discord sends differently — the audit that searched the `no`
@@ -41,7 +41,7 @@ were the other way: `whenLeave` handed a handler the raw payload while the
 README promises a `GuildMember`, and `StageChannel` never read `topic` from its
 payload. Both are fixed, and both have a test now.
 
-Rows fully tested went 13 -> 58 when the suite was split, the network path
+Rows fully tested more than quadrupled when the suite was split, the network path
 joined them when REST and the gateway became injectable, the guild-member
 permission math joined them after that, and the wave that drove User, Role,
 Guild, GuildMember, Message and the channel classes through the fake transport
@@ -207,19 +207,19 @@ nothing today.
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | yes | yes | yes | each through the guild fetcher that returns it, with a partial or null answer |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
 | G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
-| G15 | `Collection` | yes | yes | yes | 21 of 23 methods; `sort` by key and the `Raw` helpers are not covered |
+| G15 | `Collection` | yes | yes | yes | all but `sort` by key and the `Raw` helpers |
 | G16 | `BitField` / `Emitter` / `SnowflakeUtil` | yes | yes | yes | bits, listeners, snowflake round-trip |
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
 | G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | the loop, last-write timing, nested member and message caches, a client-wide lifetime against a collection's own (which wins, and what it leaves behind), and the guild identity a member follows |
 | G20 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429 from the body or the headers (including an empty body), a storm driven the documented way, same body on every retry, 400/non-json/multipart |
 | G21 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
-| G20 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
-| G21 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
-| G22 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
-| G23 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
-| G24 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
-| G25 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
+| G22 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
+| G23 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
+| G24 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
+| G25 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
+| G26 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
+| G27 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
 
 ## Known gaps the README already states
 
