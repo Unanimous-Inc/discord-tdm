@@ -1,0 +1,108 @@
+// A channel's invites are invites, on both routes.
+//
+// The reference answers an Invite from `createInvite` and a Collection keyed by
+// code from `fetchInvites`:
+//
+//   const invite = await channel.createInvite({ maxAge: 86400, maxUses: 10, reason: "raid" });
+//   const all    = await channel.fetchInvites();
+//   all.get(invite.code).uses;
+//
+// This tree answered both with Discord's raw JSON, while the guild-level fetcher
+// beside them already answered Invite structures -- so a bot auditing invite
+// growth had to carry the field names itself, and `all.get(code)` was undefined.
+//
+// `createInvite` also posted the options verbatim: the reference's option names
+// are camelCase (`maxAge`, `maxUses`) and Discord reads `max_age`, `max_uses`, so
+// a caller who named `maxAge` got a key Discord ignores and an invite that never
+// expired -- silently, with a 200 and an invite code back.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, Invite } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { Collection } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  return { client: client, fake: fake, channel: channel };
+}
+
+fn inviteData(code: string, uses: number): any {
+  return {
+    code: code, guild: { id: GUILD, name: "tandem" },
+    channel: { id: CHANNEL, name: "general", type: ChannelType.GuildText },
+    uses: uses, max_uses: 10, max_age: 86400, temporary: false,
+    created_at: "2026-12-20T00:00:00.000000+00:00", expires_at: null,
+  };
+}
+
+export async fn run(): void {
+  await area("channel invites: fetchInvites answers Invites by code", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      inviteData("alpha", 3), inviteData("bravo", 0),
+    ]));
+
+    const all: any = wire.channel.fetchInvites();
+
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/invites",
+      "one request on the channel's invite route");
+    // The three reads below only make sense on a Collection, and a red run has
+    // to report that rather than die indexing an array.
+    check(all instanceof Collection, "fetchInvites answers a Collection");
+    if (all instanceof Collection) {
+      eq(all.size, 2, "two invites");
+      check(all.get("alpha") instanceof Invite,
+        "keyed by code, as the reference keys them");
+      eq(all.get("alpha").uses, 3, "with the uses a bot audits");
+      eq(all.get("bravo").maxUses, 10, "and the limits Discord sent in snake_case");
+    }
+  });
+
+  await area("channel invites: createInvite maps the reference's names", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(inviteData("charlie", 0)));
+
+    const made: any = wire.channel.createInvite({
+      maxAge: 86400, maxUses: 10, temporary: true, unique: true, reason: "raid response",
+    });
+
+    const body: any = wire.fake.body(0);
+    eq(body.max_age, 86400, "maxAge reaches Discord as max_age");
+    eq(body.max_uses, 10, "maxUses as max_uses");
+    eq(body.temporary, true, "temporary as itself");
+    eq(body.unique, true, "unique as itself");
+    check(body.maxAge === undefined && body.maxUses === undefined,
+      "and the camelCase spellings never go on the wire");
+    eq(wire.fake.header(0, "x-audit-log-reason"), "raid%20response",
+      "the reason is on the audit-log header");
+    check(made instanceof Invite, "and the answer is the invite just created");
+    eq(made.code, "charlie", "with its code");
+  });
+
+  await area("channel invites: a caller who names nothing", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(inviteData("delta", 0)));
+
+    wire.channel.createInvite();
+
+    const body: any = wire.fake.body(0);
+    eq(Object.keys(body).length, 0, "an empty body, so Discord applies its defaults");
+    const headers: any = wire.fake.at(0).headers;
+    check(headers["x-audit-log-reason"] === undefined, "and no reason header");
+  });
+}

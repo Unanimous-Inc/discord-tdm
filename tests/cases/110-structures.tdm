@@ -1192,8 +1192,14 @@ export async fn run(): void {
     channel.typing();
     check(fake.last.url.endsWith("/typing"), "typing goes to the typing route");
 
-    answered(fake, { id: "940000000000000001", code: "abc" });
-    channel.createInvite({ max_age: 60 });
+    // A create that answers an Invite needs an answer shaped like Discord's:
+    // with `channel` and `created_at`, the structure reads the invite's own
+    // creation time rather than a snowflake it does not have.
+    answered(fake, {
+      code: "abc", channel: { id: "910000000000000001" },
+      created_at: "2026-12-20T00:00:00.000000+00:00", uses: 0,
+    });
+    channel.createInvite({ maxAge: 60 });
     eq(fake.body(), { max_age: 60 }, "createInvite sends the options");
   });
 

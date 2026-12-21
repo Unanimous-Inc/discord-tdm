@@ -1383,13 +1383,42 @@ export class TextChannel extends Channel {
     return out;
   }
 
-  fetchInvites(): any {
-    return this.client.rest.get(Routes.channelInvites(this.id));
+  // The reference answers invites from both routes: a Collection keyed by code,
+  // and the invite just created. The guild-level fetcher beside this one already
+  // answers Invites; only the channel's own two routes handed back JSON.
+  fetchInvites(): Collection {
+    const data: any = this.client.rest.get(Routes.channelInvites(this.id));
+    const out = new Collection();
+    for (const inv of data ?? []) {
+      const invite = new Invite(this.client, inv);
+      out.set(invite.code, invite);
+    }
+    return out;
   }
 
-  createInvite(options: any = null): any {
-    const body = options === null ? {} : options;
-    return this.client.rest.post(Routes.channelInvites(this.id), { body: body });
+  // discord.js's `InviteCreateOptions` is camelCase and the wire is snake:
+  // `maxAge` reaches Discord as `max_age` and `maxUses` as `max_uses`, with the
+  // audit-log reason as a header. The options used to be posted verbatim, so a
+  // caller who named `maxAge` sent a key Discord does not read and got an invite
+  // on the guild's defaults -- an invite that never expired, silently.
+  createInvite(options: any = null): Invite {
+    const body: any = {};
+    let reason: string = "";
+    if (options !== null) {
+      if (options.maxAge !== undefined) { body.max_age = options.maxAge; }
+      if (options.maxUses !== undefined) { body.max_uses = options.maxUses; }
+      if (options.temporary !== undefined) { body.temporary = options.temporary; }
+      if (options.unique !== undefined) { body.unique = options.unique; }
+      if (options.targetType !== undefined) { body.target_type = options.targetType; }
+      if (options.targetUser !== undefined) { body.target_user = options.targetUser; }
+      if (options.targetApplication !== undefined) {
+        body.target_application = options.targetApplication;
+      }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    const data: any = this.client.rest.post(Routes.channelInvites(this.id),
+      { body: body, reason: reason });
+    return new Invite(this.client, data);
   }
 
 
