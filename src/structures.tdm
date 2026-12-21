@@ -2949,9 +2949,25 @@ export class Webhook {
     this.avatar = optional(data, "avatar", null);
   }
 
+  // `threadId`, `threadName` and `appliedTags` are the reference's way for a
+  // webhook to post into a thread, or to start a forum post: the thread travels
+  // as the query's `thread_id`, and the name and tags as the body's
+  // `thread_name` and `applied_tags` because they are part of the message a
+  // forum creates. Sent without them, a bot that answered into a thread posted
+  // into the channel instead, and the answer appeared somewhere nobody was
+  // looking.
   send(options: any): any {
     const payload = messagePayload(options);
     let query = "wait=true";
+    if (options !== null && typeof options === "object" && !(options instanceof Builder) &&
+        !(options instanceof Embed) && !(options instanceof Row) &&
+        !(options instanceof Button) && !(options instanceof Menu)) {
+      if (hasKey(options, "threadId")) {
+        query = query + "&thread_id=" + String(options.threadId);
+      }
+      if (hasKey(options, "threadName")) { payload.thread_name = options.threadName; }
+      if (hasKey(options, "appliedTags")) { payload.applied_tags = options.appliedTags; }
+    }
     const files = messageFiles(options);
     if (files === undefined) {
       return this.client.rest.post(Routes.webhook(this.id, this.token),

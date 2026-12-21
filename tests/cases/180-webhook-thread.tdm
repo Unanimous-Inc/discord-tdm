@@ -1,0 +1,130 @@
+// A webhook posts where the caller said.
+//
+// The reference's `webhook.send()` takes `threadId`, `threadName` and
+// `appliedTags`: the thread goes on the query as `thread_id`, and the name and
+// tags go in the body as `thread_name` and `applied_tags`, because starting a
+// forum post is part of the message. This tree always posted to the webhook's
+// own channel and silently dropped all three, so an answer meant for a thread
+// landed in the channel and an answer meant for a forum thread could not be
+// made at all.
+//
+// The wire is the assertion here: the query the request carries, and the body
+// keys a forum reads.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Webhook } from "../../src/structures.tdm";
+
+const HOOK: string = "1800000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn hook(wire: any): any {
+  return new Webhook(wire.client, {
+    id: HOOK, token: "HOOK-TOKEN", channel_id: "1400000000000000001",
+    guild_id: "900000000000000001", name: "tandem", type: 1, avatar: null,
+  });
+}
+
+// A red run must report the missing key, not die on it: a Tandem runtime type
+// error stops the file and hides every area after it.
+fn size(value: any): number {
+  if (value === undefined || value === null) { return -1; }
+  return value.length;
+}
+
+fn messageData(id: string, channel: string): any {
+  return {
+    id: id, channel_id: channel,
+    author: { id: HOOK, username: "tandem", discriminator: "0000", bot: true },
+    content: "answered", timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+}
+
+export async fn run(): void {
+  await area("webhook send: into a thread", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000009",
+      "1400000000000000002")));
+
+    hook(wire).send({ content: "answered", threadId: "1400000000000000002" });
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "POST", "a POST");
+    const url: string = String(wire.fake.requests[0].url);
+    check(url.indexOf("/webhooks/" + HOOK + "/HOOK-TOKEN") >= 0,
+      "the webhook route: " + url);
+    check(url.indexOf("wait=true") >= 0, "and the reference's wait: " + url);
+    check(url.indexOf("thread_id=1400000000000000002") >= 0,
+      "the thread is on the query: " + url);
+    eq(wire.fake.body(0).content, "answered", "the content");
+    eq(wire.fake.header(0, "authorization"), "", "a webhook token needs no bot auth");
+  });
+
+  await area("webhook send: starting a forum post", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000010",
+      "1400000000000000003")));
+
+    hook(wire).send({
+      content: "a new thread", threadName: "help: login",
+      appliedTags: ["2000000000000000001"], threadId: "1400000000000000003",
+    });
+
+    const url: string = String(wire.fake.requests[0].url);
+    check(url.indexOf("thread_id=1400000000000000003") >= 0,
+      "the thread is on the query: " + url);
+    const body: any = wire.fake.body(0);
+    eq(body.thread_name, "help: login", "the forum thread's name");
+    eq(size(body.applied_tags), 1,
+      "the applied tags (a -1 here means the key never reached the wire): " +
+      String(size(body.applied_tags)));
+    if (size(body.applied_tags) === 1) {
+      eq(body.applied_tags[0], "2000000000000000001", "the tag the caller named");
+    }
+    eq(body.content, "a new thread", "the content");
+  });
+
+  await area("webhook send: nowhere in particular", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000011",
+      "1400000000000000001")));
+
+    hook(wire).send("plain");
+
+    const url: string = String(wire.fake.requests[0].url);
+    check(url.indexOf("thread_id") < 0, "no thread on the query: " + url);
+    const body: any = wire.fake.body(0);
+    eq(body.content, "plain", "the content");
+    eq(body.thread_name, undefined, "and no thread name");
+    eq(body.applied_tags, undefined, "and no tags");
+    // A call with no options of this kind must not arrive as an object full of
+    // nulls: two keys, content and nothing else.
+    eq(Object.keys(body).length, 1,
+      "the body is the message alone: " + Object.keys(body).join(", "));
+  });
+
+  await area("webhook send: a builder is not an options object", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000012",
+      "1400000000000000001")));
+
+    hook(wire).send({ embeds: [{ title: "from a plain object" }] });
+
+    const body: any = wire.fake.body(0);
+    eq(body.thread_name, undefined, "a plain message still carries no thread name");
+    eq(body.embeds.length, 1, "and the embed is there");
+    eq(Object.keys(body).length, 1,
+      "the body is the embed alone: " + Object.keys(body).join(", "));
+  });
+}
