@@ -1,0 +1,122 @@
+// The ban list is the list, and one ban is one ban.
+//
+// `guild.bans.fetch()` in the reference takes the paging options Discord takes
+// (`limit`, `after`, `before`) and answers a page; sent with none, the route
+// answers its default page and stops. This tree asked for no page at all and no
+// options were accepted, so a guild with more bans than one page reported the
+// first page as the whole list and nothing said the list was short.
+//
+// The reference also takes a user id -- `guild.bans.fetch(id)` -- and answers
+// that one ban rather than a collection of one. Both are asserted here, with the
+// reason Discord gives for each ban, because a moderation screen prints it.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild } from "../../src/structures.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: "900000000000000001", name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn banData(id: string, name: string, reason: string): any {
+  return {
+    user: { id: id, username: name, discriminator: "0", global_name: name, bot: false },
+    reason: reason,
+  };
+}
+
+export async fn run(): void {
+  await area("ban list: the page", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      banData("1174109840999087000", "spammer", "posted invite links"),
+      banData("1174109840999087001", "raider", "raid on 19 Dec"),
+    ]));
+
+    const bans: any = wire.guild.fetchBans();
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "GET", "a GET");
+    check(String(wire.fake.requests[0].url).endsWith("/guilds/900000000000000001/bans"),
+      "the ban list route: " + String(wire.fake.requests[0].url));
+    check(String(wire.fake.requests[0].url).indexOf("?") < 0,
+      "and no query when the caller named no page: " +
+      String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+
+    eq(bans.size, 2, "two bans: " + String(bans.size));
+    eq(bans.get("1174109840999087000").user.username, "spammer",
+      "the first ban's user");
+    eq(bans.get("1174109840999087000").reason, "posted invite links",
+      "the first ban's reason");
+    eq(bans.get("1174109840999087001").reason, "raid on 19 Dec",
+      "the second ban's reason");
+  });
+
+  await area("ban list: a page the caller named", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([
+      banData("1174109840999087002", "third", "third reason"),
+    ]));
+
+    const bans: any = wire.guild.fetchBans({ limit: 100, after: "1174109840999087001" });
+
+    const url: string = String(wire.fake.requests[0].url);
+    check(url.indexOf("limit=100") >= 0, "the limit is on the wire: " + url);
+    check(url.indexOf("after=1174109840999087001") >= 0,
+      "the cursor is on the wire: " + url);
+    eq(bans.size, 1, "the page's one ban");
+    eq(bans.get("1174109840999087002").reason, "third reason", "with its reason");
+  });
+
+  await area("ban list: a before cursor", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify([]));
+
+    wire.guild.fetchBans({ before: "1174109840999087003", limit: 10 });
+
+    const url: string = String(wire.fake.requests[0].url);
+    check(url.indexOf("before=1174109840999087003") >= 0,
+      "the before cursor is on the wire: " + url);
+    check(url.indexOf("limit=10") >= 0, "and the limit: " + url);
+  });
+
+  await area("ban list: one ban", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(
+      banData("1174109840999087000", "spammer", "posted invite links")));
+
+    const ban: any = wire.guild.fetchBans("1174109840999087000");
+
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/guilds/900000000000000001/bans/1174109840999087000"),
+      "the one ban's route: " + String(wire.fake.requests[0].url));
+    eq(ban.user.username, "spammer", "the banned user");
+    eq(ban.reason, "posted invite links", "and the reason");
+  });
+
+  await area("ban list: a user who is not banned", () => {
+    const wire: any = wired();
+    wire.fake.answer(404, JSON.stringify({ code: 10026, message: "Unknown Ban" }));
+
+    let refused: any = null;
+    try {
+      wire.guild.fetchBans("1174109840999087009");
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "404 raises DiscordAPIError");
+    eq(refused.code, 10026, "the reference's error code");
+    eq(refused.message, "Unknown Ban", "the reference's sentence");
+    eq(refused.status, 404, "the status");
+  });
+}
