@@ -9,10 +9,13 @@ import {
   channelLink, messageLink, hideLinkEmbed, formatEmoji,
   bold, underline, underscore, strikethrough, spoiler, quote, blockQuote,
   inlineCode, codeBlock, time, userMention, channelMention, roleMention,
+  escapeEscape, escapeStrikethrough, escapeSpoiler, escapeBulletedList,
+  escapeNumberedList, escapeHeading,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
   bitSum, hasKey, optional, present, encodeSegment,
 } from "../../src/core.tdm";
 import { camelEvent } from "../../src/client.tdm";
+import { HeadingLevel } from "../../src/constants.tdm";
 
 // The areas, for tests/smoke.tdm to run.
 export async fn run(): void {
@@ -366,6 +369,35 @@ export async fn run(): void {
     eq(bold("x"), Formatters.bold("x"), "the top-level name answers the namespace's string");
     eq(codeBlock("tdm", "a"), Formatters.codeBlock("tdm", "a"),
       "and so does codeBlock");
+  });
+
+  // The reference escapes one marker at a time as well as through
+  // escapeMarkdown: a caller that wants a literal tilde should not have to
+  // escape every asterisk in the sentence beside it. None of these names
+  // existed, so the call was `undefined` and the text went out unescaped.
+  await area("escape-markers", () => {
+    eq(escapeEscape("a\\b"), "a\\\\b", "a backslash escapes itself");
+    eq(escapeStrikethrough("a~~b"), "a\\~\\~b", "strikethrough");
+    eq(escapeSpoiler("a||b"), "a\\|\\|b", "spoiler");
+
+    // Only a marker at the start of a line, after any indent and followed by a
+    // space, is a list Discord reads; the same character mid-sentence is text.
+    eq(escapeBulletedList("* one"), "\\* one", "a bullet at the start of a line");
+    eq(escapeBulletedList("  - two"), "  \\- two", "an indented one");
+    eq(escapeBulletedList("one * two"), "one * two", "and not one mid-sentence");
+    eq(escapeNumberedList("1. one"), "1\\. one", "a numbered list");
+    eq(escapeNumberedList("  12. twelve"), "  12\\. twelve", "with an indent");
+    eq(escapeNumberedList("a 1. b"), "a 1. b", "and not a number mid-sentence");
+    eq(escapeHeading("# one"), "\\# one", "a heading");
+    eq(escapeHeading("## two"), "\\#\\# two", "two hashes");
+    eq(escapeHeading("- ### three"), "- \\#\\#\\# three", "a heading in a bullet");
+    eq(escapeHeading("text # not a heading"), "text # not a heading",
+      "and not a hash mid-sentence");
+
+    // The reference's heading levels are numbers a caller passes to heading().
+    eq(Formatters.heading("Title", HeadingLevel.Two), "## Title", "HeadingLevel.Two");
+    eq(Formatters.heading("Title", HeadingLevel.Three), "### Title",
+      "HeadingLevel.Three");
   });
 
   await area("colors-and-time", () => {
