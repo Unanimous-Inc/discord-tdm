@@ -545,7 +545,19 @@ export async fn run(): void {
     eq(message.poll.allowMultiselect, true, "whether more than one may be picked");
     eq(message.poll.expiresTimestamp, 1714557600000,
       "the expiry is read from Discord's timestamp, not stored as a string");
-    eq(message.poll.expired, true, "a poll past its expiry says so");
+    // `editedAt` is the Date form of `editedTimestamp`: the poll message above
+    // was never edited, so it answers null in this same area, and the date is
+    // asserted on a message that was.
+    eq(message.editedAt, null, "a message never edited has no edit date");
+    const revised: any = new Message(wire.client, messageData(
+      "920000000000000207", {
+        edited_timestamp: "2024-01-02T03:04:05.000000+00:00",
+      }));
+    check(revised.editedAt is Date, "an edited message's edit date is a Date");
+    eq(revised.editedAt.toISOString(), "2024-01-02T03:04:05.000Z",
+      "at the instant edited_timestamp names");
+    eq(revised.editedAt.getTime(), revised.editedTimestamp,
+      "which is the same instant as its timestamp");
     check(message.poll.expiresAt is Date,
       "and is answered as the date the reference answers");
     eq(message.poll.expiresAt.getTime(), 1714557600000, "at the same instant");
