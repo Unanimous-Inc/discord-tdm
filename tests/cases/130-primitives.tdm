@@ -142,7 +142,7 @@ export async fn run(): void {
   });
 
   await area("long-tail", () => {
-    const poll = new Poll({
+    const poll = new Poll(null, {
       question: { text: "Best engine?" },
       answers: [{ answer_id: 1, poll_media: { text: "Tandem" } }],
       expiry: Date.now() + 60000, allow_multiselect: true, layout_type: 1,
@@ -153,7 +153,7 @@ export async fn run(): void {
     eq(poll.allowMultiselect, true, "and whether it is multi-select");
     eq(poll.expired, false, "a poll in the future is not expired");
     eq(poll.answerCounts, [{ id: 1, count: 3 }], "and its counts");
-    eq(new Poll({ question: { text: "q" } }).answerCounts, [],
+    eq(new Poll(null, { question: { text: "q" } }).answerCounts, [],
       "a poll with no counts answers an empty array");
 
     const member = new ThreadMember({
