@@ -116,7 +116,7 @@ claim fails a command rather than misinforming a reader.
 | class members | 1394 |
 | case files under `tests/cases/` | 47 |
 | case areas | 386 |
-| assertions | 3165 |
+| assertions | 3170 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |

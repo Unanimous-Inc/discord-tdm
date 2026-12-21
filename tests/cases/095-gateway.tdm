@@ -153,8 +153,17 @@ export async fn run(): void {
   await area("lifecycle", () => {
     const client: any = new Client(0);
     eq(client.isReady(), false, "a fresh client is not ready");
+    // A client that has never been ready answers null for each, rather than the
+    // epoch: asserted here, before the timestamp is set, so a `new Date(0)`
+    // default cannot pass by only ever seeing a ready client.
+    eq(client.readyAt, null, "a fresh client has no ready date");
+    eq(client.uptime, null, "and no uptime");
     client.readyTimestamp = Date.now();
     eq(client.isReady(), true, "one that has seen READY is");
+    check(client.readyAt is Date, "a ready client's ready date is a Date");
+    eq(client.readyAt.getTime(), client.readyTimestamp,
+      "at the instant of the timestamp it keeps");
+    eq(client.uptime >= 0, true, "and uptime stays the number of milliseconds");
     client.destroy();
     eq(client.destroyed, true, "destroy marks the client destroyed");
     eq(client.isReady(), false, "and a destroyed client is not ready");
