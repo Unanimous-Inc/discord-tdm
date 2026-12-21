@@ -25,7 +25,7 @@ import {
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
   SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
-  SoundboardSound, GuildPreview, PresenceManager,
+  SoundboardSound, GuildPreview, PresenceManager, VoiceState,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1219,7 +1219,24 @@ export class Client extends Emitter {
     }
 
     if (event === "typingStart") { this._emitSafe(Events.TypingStart, data); return; }
-    if (event === "voiceStateUpdate") { this._emitSafe(Events.VoiceStateUpdate, data); return; }
+    // A voice state update answers a `VoiceState` - not the raw payload, which
+    // is what it used to answer - and keeps the guild's states in step: a frame
+    // whose `channel_id` is null is the member leaving voice, so the entry goes
+    // rather than staying behind as a state with no channel.
+    if (event === "voiceStateUpdate") {
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      const state = new VoiceState(this, guildId, data);
+      if (guild !== undefined && state.userId !== "") {
+        if (state.channelId === null) {
+          guild.voiceStates.cache.delete(state.userId);
+        } else {
+          guild.voiceStates.cache.set(state.userId, state);
+        }
+      }
+      this._emitSafe(Events.VoiceStateUpdate, state);
+      return;
+    }
 
     // Nothing above claimed this event, so it goes out as the payload Discord
     // sent. Every branch returns, and that matters: emitting the raw payload at

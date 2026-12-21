@@ -584,6 +584,15 @@ export class GuildMember {
     return guild.presences.cache.get(this.user.id) ?? null;
   }
 
+  // The member's voice state, out of the guild's cache: null is a member who is
+  // not in voice at all, which is what Discord answers rather than an empty
+  // state with no channel.
+  get voice(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.voiceStates.cache.get(this.user.id) ?? null;
+  }
+
   constructor(client: any, guildId: string, data: any) {
     this.client = client;
     this.raw = data;
@@ -3160,6 +3169,7 @@ export class Guild {
   members: Collection = new Collection();
   channels: Collection = new Collection();
   soundboardSounds: GuildSoundboardSoundManager;
+  voiceStates: VoiceStateManager;
   emojis: GuildEmojiManager;
   stickers: GuildStickerManager;
   presences: PresenceManager;
@@ -3216,6 +3226,17 @@ export class Guild {
     // cache *and* the routes, so a bot creates, edits and deletes a sound from
     // the guild it belongs to instead of from a sound it already holds.
     this.soundboardSounds = new GuildSoundboardSoundManager(client, this.id);
+    // The guild's voice states, keyed by the member they belong to: each one is
+    // what that member's own `voice` answers.
+    this.voiceStates = new VoiceStateManager(client, this.id);
+    if (hasKey(data, "voice_states")) {
+      for (const raw of data.voice_states) {
+        const state = new VoiceState(client, this.id, raw);
+        if (state.channelId !== "") {
+          this.voiceStates.cache.set(state.userId, state);
+        }
+      }
+    }
     // The guild's emojis and stickers are managers, as the reference answers
     // them: a cache the gateway fills plus the routes that change it.
     this.emojis = new GuildEmojiManager(client, this.id);
@@ -4405,6 +4426,188 @@ export class PresenceManager {
   get guild(): any {
     if (this.client === null || this.guildId === "") { return null; }
     return this.client.guilds.get(this.guildId) ?? null;
+  }
+}
+
+// Where a member is in voice: the channel, the four mute/deaf flags, the session
+// id and what a bot can do about them. The routes take a guild member, not a
+// voice state, so the write is a PATCH on the member with the fields Discord
+// reads there.
+export class VoiceState {
+  client: any;
+  raw: any;
+  guildId: string;
+  // Null is the answer for a member leaving voice, which is what Discord sends
+  // and what a handler checks; an empty string would compare unequal to null and
+  // equal to nothing else.
+  channelId: any;
+  userId: string;
+  sessionId: string;
+  deaf: boolean;
+  mute: boolean;
+  selfDeaf: boolean;
+  selfMute: boolean;
+  selfStream: boolean;
+  selfVideo: boolean;
+  suppress: boolean;
+  requestToSpeakTimestamp: any = null;
+  serverDeaf: boolean;
+  serverMute: boolean;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId === "" ? optional(data, "guild_id", "") : guildId;
+    this.channelId = data.channel_id === undefined || data.channel_id === null
+      ? null : data.channel_id;
+    this.userId = optional(data, "user_id", "");
+    this.sessionId = optional(data, "session_id", "");
+    this.deaf = optional(data, "deaf", false) === true;
+    this.mute = optional(data, "mute", false) === true;
+    this.selfDeaf = optional(data, "self_deaf", false) === true;
+    this.selfMute = optional(data, "self_mute", false) === true;
+    this.selfStream = optional(data, "self_stream", false) === true;
+    this.selfVideo = optional(data, "self_video", false) === true;
+    this.suppress = optional(data, "suppress", false) === true;
+    this.serverDeaf = optional(data, "deaf", false) === true;
+    this.serverMute = optional(data, "mute", false) === true;
+    // Discord sends `null` for a member who is not waiting to speak, and null is
+    // the answer the reference declares - a timestamp of 0 would put every member
+    // in the epoch.
+    this.requestToSpeakTimestamp =
+      data.request_to_speak_timestamp === undefined ||
+      data.request_to_speak_timestamp === null
+        ? null : parseTimestamp(data.request_to_speak_timestamp);
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  get member(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.members.get(this.userId) ?? null;
+  }
+
+  // The channel the member is in, out of the client's channel cache; a member in
+  // no channel - which is what a voice state with a null `channel_id` says - has
+  // none.
+  get channel(): any {
+    if (this.client === null || this.channelId === null) { return null; }
+    return this.client.channels.get(this.channelId) ?? null;
+  }
+
+  // Streaming is the screen share: Discord's `self_stream` means nothing outside
+  // a channel, so a state with no channel answers false even if the flag is set.
+  get streaming(): boolean {
+    return this.channelId !== null && this.selfStream === true;
+  }
+
+  // Every write is one PATCH on the member's own route, because that is where
+  // Discord reads `channel_id`, `mute` and `deaf` from.
+  edit(options: any, reason: string = ""): VoiceState {
+    if (this.client === null || this.guildId === "") { return this; }
+    const body: any = {};
+    if (options.channelId !== undefined) { body.channel_id = options.channelId; }
+    if (options.mute !== undefined) { body.mute = options.mute; }
+    if (options.deaf !== undefined) { body.deaf = options.deaf; }
+    if (options.suppress !== undefined) { body.suppress = options.suppress; }
+    if (options.requestToSpeakTimestamp !== undefined) {
+      body.request_to_speak_timestamp = options.requestToSpeakTimestamp;
+    }
+    const data: any = this.client.rest.patch(
+      Routes.guildMember(this.guildId, this.userId),
+      { body: body, reason: reason });
+    this._patch(data);
+    return this;
+  }
+
+  // Moving a member is one field of that PATCH; `null` moves them out of voice,
+  // which is what Discord's own `disconnect` does.
+  setChannel(channelId: any, reason: string = ""): VoiceState {
+    return this.edit({ channelId: channelId }, reason);
+  }
+
+  setMute(mute: boolean = true, reason: string = ""): VoiceState {
+    return this.edit({ mute: mute }, reason);
+  }
+
+  setDeaf(deaf: boolean = true, reason: string = ""): VoiceState {
+    return this.edit({ deaf: deaf }, reason);
+  }
+
+  setSuppressed(suppress: boolean = true, reason: string = ""): VoiceState {
+    return this.edit({ suppress: suppress }, reason);
+  }
+
+  // Asking to speak is a timestamp on the member's route: Discord reads `null`
+  // as "not asking".
+  setRequestToSpeak(request: boolean = true, reason: string = ""): VoiceState {
+    return this.edit({
+      requestToSpeakTimestamp: request ? new Date().toISOString() : null,
+    }, reason);
+  }
+
+  disconnect(reason: string = ""): VoiceState {
+    return this.setChannel(null, reason);
+  }
+
+  // A voice state has no route of its own, so fetching one is fetching the
+  // member whose state it is and reading the state back off the guild.
+  fetch(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.voiceStates.cache.get(this.userId) ?? null;
+  }
+
+  // A blank payload is not a voice state: a `VOICE_STATE_UPDATE` that carries
+  // only a channel id means the member is gone from that channel, and the guild
+  // cache drops the whole entry rather than keeping an empty one.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (hasKey(data, "channel_id")) {
+      this.channelId = data.channel_id === null ? null : data.channel_id;
+    }
+    if (present(data, "session_id")) { this.sessionId = data.session_id; }
+    if (hasKey(data, "self_stream")) { this.selfStream = data.self_stream === true; }
+    if (hasKey(data, "self_video")) { this.selfVideo = data.self_video === true; }
+    if (hasKey(data, "self_mute")) { this.selfMute = data.self_mute === true; }
+    if (hasKey(data, "self_deaf")) { this.selfDeaf = data.self_deaf === true; }
+    if (hasKey(data, "suppress")) { this.suppress = data.suppress === true; }
+  }
+}
+
+// Where a guild's voice states live, keyed by user id: a voice state has no
+// route of its own, so the cache is the whole of the manager apart from the
+// member lookup the reference's `fetch` performs.
+export class VoiceStateManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // One member's voice state, out of the cache. The reference resolves the
+  // caller's argument to a member first, so an id and a member answer alike.
+  fetch(member: any): any {
+    if (member === null || member === undefined) { return null; }
+    let userId: string = optional(member, "id", "");
+    if (kind member === "object" && hasKey(member, "user")) {
+      userId = optional(member.user, "id", userId);
+    }
+    if (userId === "") { return null; }
+    return this.cache.get(userId) ?? null;
   }
 }
 

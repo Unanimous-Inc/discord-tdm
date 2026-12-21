@@ -19,8 +19,9 @@ import { FakeRest, FakeSocket } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import { Shard } from "../../src/shards.tdm";
 import { Events } from "../../src/constants.tdm";
-import { SoundboardSound, User, GuildEmoji, Presence, PresenceManager }
-  from "../../src/structures.tdm";
+import { SoundboardSound, User, Guild, GuildEmoji, Presence, PresenceManager,
+  VoiceState, VoiceStateManager } from "../../src/structures.tdm";
+import { hasKey } from "../../src/core.tdm";
 
 const GUILD = "900000000000000001";
 const CHANNEL = "800000000000000001";
@@ -516,6 +517,107 @@ export async fn run(): void {
     eq(bare.guild, null, "a client-less presence answers null for its guild");
     eq(bare.user, null, "and for its user");
     eq(bare.status, "online", "while its own status still resolves");
+  });
+
+  // A voice state update used to be handed on as the raw payload: `state.member`,
+  // `state.channel` and `state.streaming` were undefined, nothing was cached, and
+  // a bot watching who is in a channel had snake_case JSON. The frame that says
+  // the member left is a `null` channel, which is not the same thing as a state
+  // with no channel staying in the cache.
+  await area("voice-state-update", async () => {
+    const bot: any = wired();
+    bot._dispatch("GUILD_CREATE", { id: GUILD, name: "g", roles: [],
+      channels: [{ id: CHANNEL, type: 2, name: "voice", guild_id: GUILD,
+        position: 0, permission_overwrites: [] }],
+      members: [{ user: { id: USER, username: "bo" }, roles: [],
+        joined_at: "2024-01-01T00:00:00.000000+00:00" }] });
+    const guild: any = bot.guilds.get(GUILD);
+    check(guild.voiceStates is VoiceStateManager,
+      "a guild's voice states are a manager, as the reference answers them");
+    eq(guild.voiceStates.guild === guild, true, "which answers its guild");
+
+    let seen: any = null;
+    let during: any = null;
+    bot.on(Events.VoiceStateUpdate, (state: any) => {
+      seen = state;
+      during = guild.members.get(USER).voice;
+    });
+    bot._dispatch("VOICE_STATE_UPDATE", { guild_id: GUILD, channel_id: CHANNEL,
+      user_id: USER, session_id: "s1", deaf: false, mute: true,
+      self_deaf: false, self_mute: true, self_stream: true, self_video: false,
+      suppress: false });
+
+    check(seen is VoiceState, "the event answers a VoiceState");
+    eq(seen.channelId, CHANNEL, "with the channel the frame named");
+    eq(seen.sessionId, "s1", "and its session id");
+    eq(seen.serverMute, true, "its server mute, which Discord sends as `mute`");
+    eq(seen.selfMute, true, "and its own self-mute beside it");
+    eq(seen.selfDeaf, false, "with a flag sent false staying false");
+    eq(seen.requestToSpeakTimestamp, null,
+      "and null for a member not asking to speak");
+
+    // The three ways back, and the member reading the state the handler got.
+    eq(seen.guild === guild, true, "the state answers its guild");
+    eq(seen.member === guild.members.get(USER), true,
+      "its member is the object the guild cache holds");
+    eq(seen.channel === bot.channels.get(CHANNEL), true,
+      "and its channel is the object the channel cache holds");
+    eq(during === seen, true,
+      "a handler inside the event reads the state the event carries");
+    eq(guild.members.get(USER).voice === seen, true,
+      "and the member reads it back afterwards");
+    eq(seen.streaming, true, "streaming is true when the flag is set in a channel");
+
+    // A frame with a null channel is the member leaving voice: the event still
+    // fires with a state, and the guild's cache no longer holds one for them.
+    bot._dispatch("VOICE_STATE_UPDATE", { guild_id: GUILD, channel_id: null,
+      user_id: USER, session_id: "s1", deaf: false, mute: false,
+      self_deaf: false, self_mute: false, self_stream: false, self_video: false,
+      suppress: false });
+    eq(seen.channelId, null,
+      "leaving voice answers a null channel id, the reference's own answer");
+    eq(seen.channel, null, "and no channel object");
+    eq(seen.streaming, false, "so nothing is streaming outside a channel");
+    eq(guild.voiceStates.cache.has(USER), false,
+      "and the guild's cache no longer holds a state for them");
+    eq(guild.members.get(USER).voice, null, "which the member reads as null");
+
+    // A state with no client answers what its payload says and null for
+    // everything that needs a cache, the same rule a presence follows.
+    const bare: any = new VoiceState(null, GUILD,
+      { channel_id: CHANNEL, user_id: USER, mute: false, deaf: false });
+    eq(bare.guild, null, "a client-less state answers null for its guild");
+    eq(bare.member, null, "and for its member");
+    eq(bare.channelId, CHANNEL, "while its own channel id still resolves");
+
+    // Every write is one PATCH on the member's own route, because that is where
+    // Discord reads the voice fields from.
+    const wire: any = new Client(0);
+    const fake: any = new FakeRest();
+    wire.rest.withTransport(fake);
+    const guild2: any = new Guild(wire, { id: GUILD, name: "g",
+      owner_id: "1", member_count: 1, roles: [],
+      members: [{ user: { id: USER, username: "bo" }, roles: [],
+        joined_at: "2024-01-01T00:00:00.000000+00:00" }] });
+    wire.guilds.set(GUILD, guild2);
+    const state2: any = new VoiceState(wire, GUILD,
+      { channel_id: CHANNEL, user_id: USER, mute: false, deaf: false });
+    fake.answer(200, JSON.stringify({ nick: "bo" }));
+    state2.setMute(true, "quiet");
+    eq(fake.last.method, "PATCH", "muting asks with PATCH");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/members/" +
+        "600000000000000001", "on the member's own route");
+    eq(fake.body().mute, true, "with the mute Discord reads");
+    eq(fake.header(fake.count - 1, "x-audit-log-reason"), "quiet",
+      "and the reason on the audit-log header");
+
+    fake.answer(200, JSON.stringify({ nick: "bo" }));
+    state2.disconnect("bye");
+    eq(hasKey(fake.body(), "channel_id"), true,
+      "disconnecting names the channel field");
+    eq(fake.body().channel_id, null,
+      "as null, which is what moving someone out of voice is");
   });
 
   await area("guild-emoji-events", async () => {
