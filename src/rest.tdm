@@ -241,7 +241,10 @@ export class REST {
       auth = optional(options, "auth", true);
       const query = optional(options, "query", "");
       if (query !== "") { url = url + "?" + query; }
-      if (hasKey(options, "reason")) {
+      // A reason the caller named, and only that: every edit path defaults the
+      // argument to "", and an empty header is an audit entry with an empty
+      // reason rather than no reason at all.
+      if (hasKey(options, "reason") && String(options.reason) !== "") {
         headers["x-audit-log-reason"] = http.urlEncode(String(options.reason));
       }
       if (hasKey(options, "headers")) {
