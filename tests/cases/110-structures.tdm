@@ -11,7 +11,7 @@ import {
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
   AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
-  ThreadMember,
+  ThreadMember, PrimaryGuild,
   Webhook,
   GuildScheduledEvent,
   Attachment,
@@ -3964,6 +3964,54 @@ export async fn run(): void {
       "a presence whose only activity has no assets answers null");
     eq(bare.smallImageURL, null, "for the small image too");
   });
+
+  // The tag and badge a user shows for the guild they are known by. discord.js
+  // draws both from `user.primaryGuild` and `user.guildTagBadgeURL()`; neither
+  // existed here, so a member list had no tag to draw and no badge beside it.
+  await area("guild-tag-badge", () => {
+    const wire: any = wired();
+    const tagged: any = new User(wire.client, {
+      id: "1800000000000000061", username: "tagged",
+      primary_guild: { identity_guild_id: "900000000000000061",
+        identity_enabled: true, tag: "TDM", badge: "a_badgehash" },
+    });
+    check(tagged.primaryGuild instanceof PrimaryGuild,
+      "the primary guild is a structure");
+    eq(tagged.primaryGuild.identityGuildId, "900000000000000061",
+      "the guild it names");
+    eq(tagged.primaryGuild.tag, "TDM", "the tag the user shows");
+    eq(tagged.primaryGuild.identityEnabled, true, "and whether it is displayed");
+    eq(tagged.guildTagBadgeURL(),
+      "https://cdn.discordapp.com/guild-tag-badges/900000000000000061/a_badgehash.webp",
+      "the badge is served from the guild tag path in the cdn's default webp");
+    eq(tagged.guildTagBadgeURL({ size: 64 }),
+      "https://cdn.discordapp.com/guild-tag-badges/900000000000000061/a_badgehash.webp?size=64",
+      "and a size is a query on that url");
+
+    // A user who has chosen no guild carries none, and answers null rather than
+    // a path with an empty guild id in it.
+    const plain: any = new User(wire.client, {
+      id: "1800000000000000062", username: "plain" });
+    eq(plain.primaryGuild, null, "a payload with no primary guild carries none");
+    eq(plain.guildTagBadgeURL(), null, "and answers no badge");
+
+    const cleared: any = new User(wire.client, {
+      id: "1800000000000000063", username: "cleared", primary_guild: null });
+    eq(cleared.primaryGuild, null, "an explicit null says the user has none");
+    eq(cleared.guildTagBadgeURL(), null, "so there is no badge either");
+
+    // A guild the user is known by that has no badge still carries the tag; the
+    // badge is the part that is missing.
+    const badgeless: any = new User(wire.client, {
+      id: "1800000000000000064", username: "badgeless",
+      primary_guild: { identity_guild_id: "900000000000000064",
+        identity_enabled: true, tag: "TDM" },
+    });
+    eq(badgeless.primaryGuild.tag, "TDM", "the tag survives");
+    eq(badgeless.primaryGuild.badge, "", "with no badge hash");
+    eq(badgeless.guildTagBadgeURL(), null, "so the url answers null");
+  });
+
 }
 
 
