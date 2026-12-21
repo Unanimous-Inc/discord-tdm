@@ -3173,6 +3173,7 @@ export class Guild {
   emojis: GuildEmojiManager;
   stickers: GuildStickerManager;
   presences: PresenceManager;
+  bans: GuildBanManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3247,6 +3248,7 @@ export class Guild {
       }
     }
     this.presences = new PresenceManager(client, this.id);
+    this.bans = new GuildBanManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -5859,6 +5861,136 @@ export class GuildSoundboardSoundManager {
 // What a guild looks like before anyone joins it: the public preview a bot
 // shows in a server list. discord.js answers it as a structure of its own, and
 // `Guild#fetchPreview()` answers that structure rather than the raw payload.
+// A ban as the API answers it: the user, the guild they are banned from, and the
+// reason if one was recorded. A ban has no route of its own - it is the pair of
+// the guild and the user - so `fetch` reads the guild's own manager rather than a
+// route this class would have to invent.
+export class GuildBan {
+  client: any;
+  raw: any;
+  guildId: string;
+  user: User;
+  reason: string;
+
+  constructor(client: any, guildId: string, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.reason = optional(data, "reason", "");
+    // The user object the client already holds when there is one, so a caller
+    // comparing `ban.user === client.users.get(id)` gets true; a ban listing
+    // names a user this client may never have seen, which is why the fallback
+    // builds one from the payload rather than answering null.
+    const known: any = client === null ? undefined : client.users.get(optional(data.user, "id", ""));
+    this.user = known === undefined ? new User(client, data.user) : known;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // A ban is fetched by naming the user on the guild's ban routes, which is what
+  // the guild's manager does; a ban with no client has no guild to ask.
+  fetch(): any {
+    const guild: any = this.guild;
+    if (guild === null) { return null; }
+    return guild.bans.fetch(this.user.id, { force: true });
+  }
+}
+
+// Where a guild's bans live. The cache is keyed by user id, and every write is a
+// single route pair: PUT to ban, DELETE to lift it, both on the member's own
+// place in the guild's ban list.
+export class GuildBanManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  get guild(): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // An id, a user or a member answers the same because they all carry one; the
+  // reference resolves the caller's argument the same way.
+  _resolveId(user: any): string {
+    if (user === null || user === undefined) { return ""; }
+    if (kind user === "string") { return user; }
+    const id: string = optional(user, "id", "");
+    if (id !== "") { return id; }
+    if (kind user === "object" && hasKey(user, "user")) {
+      return optional(user.user, "id", "");
+    }
+    return "";
+  }
+
+  // Banning is one PUT carrying the audit-log reason as a header and, if the
+  // caller asked for it, the seconds of message history to delete. The reference
+  // answers nothing, so nothing is what this answers.
+  create(user: any, options: any = null): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const userId: string = this._resolveId(user);
+    if (userId === "") { return null; }
+    const body: any = {};
+    if (options !== null && options.deleteMessageSeconds !== undefined) {
+      body.delete_message_seconds = options.deleteMessageSeconds;
+    }
+    // Nothing is cached here: the guild answers no ban object, so a ban in the
+    // cache would be one this tree invented out of the request it just sent.
+    this.client.rest.put(Routes.guildBan(this.guildId, userId), {
+      body: body,
+      reason: options === null ? "" : optional(options, "reason", ""),
+    });
+    return null;
+  }
+
+  // Lifting a ban is one DELETE on the same route, with its own reason.
+  remove(user: any, reason: string = ""): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const userId: string = this._resolveId(user);
+    if (userId === "") { return null; }
+    this.client.rest.delete(Routes.guildBan(this.guildId, userId), { reason: reason });
+    this.cache.delete(userId);
+    return null;
+  }
+
+  // A named user answers one ban, out of the cache unless the caller forces it.
+  // No user answers the guild's ban list, which fills the cache with every ban
+  // the guild answered.
+  fetch(user: any = null, options: any = null): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const force: boolean = options !== null && options.force === true;
+    const userId: string = this._resolveId(user);
+    if (userId !== "") {
+      if (!force) {
+        const known: any = this.cache.get(userId);
+        if (known !== undefined) { return known; }
+      }
+      const data: any = this.client.rest.get(Routes.guildBan(this.guildId, userId));
+      const ban: any = new GuildBan(this.client, this.guildId, data);
+      this.cache.set(userId, ban);
+      return ban;
+    }
+    const query: string = options !== null && options.limit !== undefined
+      ? "limit=" + String(options.limit) : "";
+    const data: any = this.client.rest.get(Routes.guildBans(this.guildId),
+      query === "" ? null : { query: query });
+    const out: Collection = new Collection();
+    for (const entry of data) {
+      const ban: any = new GuildBan(this.client, this.guildId, entry);
+      this.cache.set(ban.user.id, ban);
+      out.set(ban.user.id, ban);
+    }
+    return out;
+  }
+}
+
 export class GuildPreview {
   id: string;
   name: string;
