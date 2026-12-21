@@ -896,7 +896,10 @@ export const Formatters = {
   time: (timestamp: number, style: string = "f"): string =>
     "<t:" + Math.floor(timestamp / 1000) + ":" + style + ">",
   bold: (text: string): string => "**" + text + "**",
-  italic: (text: string): string => "*" + text + "*",
+  // The reference marks italic with underscores, and the two markers are not
+  // interchangeable in what surrounds them: `*x*` closing against a bold
+  // neighbour or a literal asterisk in the sentence renders as something else.
+  italic: (text: string): string => "_" + text + "_",
   underline: (text: string): string => "__" + text + "__",
   strikethrough: (text: string): string => "~~" + text + "~~",
   spoiler: (text: string): string => "||" + text + "||",
