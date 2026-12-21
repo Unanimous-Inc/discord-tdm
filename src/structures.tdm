@@ -2494,6 +2494,7 @@ export class Guild {
   roles: Collection = new Collection();
   members: Collection = new Collection();
   channels: Collection = new Collection();
+  soundboardSounds: Collection = new Collection();
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -2539,6 +2540,15 @@ export class Guild {
     if (hasKey(data, "channels")) {
       for (const c of data.channels) {
         this.channels.set(c.id, client._addChannel(c));
+      }
+    }
+    // A guild payload carries its sounds under `soundboard_sounds`, keyed by
+    // `sound_id` and not `id` - the one difference from every other collection
+    // here. A guild with none sends no key at all, so the cache stays empty
+    // rather than holding a null.
+    if (hasKey(data, "soundboard_sounds")) {
+      for (const snd of data.soundboard_sounds) {
+        this.soundboardSounds.set(snd.sound_id, new SoundboardSound(snd));
       }
     }
   }
