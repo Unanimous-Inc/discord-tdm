@@ -3443,16 +3443,39 @@ export class Webhook {
   }
 
 
-  fetchMessage(messageId: string, threadId: string = ""): any {
+  // A webhook's own messages answer `Message`, as `send` does: what comes back
+  // is the message Discord holds, so `(await hook.fetchMessage(id)).edit(...)`
+  // works and the object is the one the channel's cache carries. The routes take
+  // the webhook's token instead of the bot's, which is the whole reason a
+  // webhook client is useful on a machine with no bot token.
+  fetchMessage(messageId: string, threadId: string = ""): Message {
     let query = "";
     if (threadId !== "") { query = "thread_id=" + threadId; }
-    return this.client.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
+    const data: any = this.client.rest.get(
+      Routes.webhookMessage(this.id, this.token, messageId),
       { auth: false, query: query });
+    const msg = new Message(this.client, data);
+    this._cacheMessage(msg);
+    return msg;
   }
 
-  editMessage(messageId: string, options: any): any {
-    return this.client.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+  editMessage(messageId: string, options: any): Message {
+    const data: any = this.client.rest.patch(
+      Routes.webhookMessage(this.id, this.token, messageId),
       { body: messagePayload(options), auth: false });
+    const msg = new Message(this.client, data);
+    this._cacheMessage(msg);
+    return msg;
+  }
+
+  // The same rule `Webhook#send` follows: a message a webhook posted is a real
+  // message in a real channel, so a client that knows that channel holds it.
+  _cacheMessage(msg: Message): void {
+    if (this.channelId === "" || this.channelId === undefined) { return; }
+    const where: any = this.client.channels.get(this.channelId);
+    if (where !== undefined && where !== null && where.messages !== undefined) {
+      where.messages.set(msg.id, msg);
+    }
   }
 
   deleteMessage(messageId: string): any {
