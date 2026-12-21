@@ -1,0 +1,111 @@
+// A webhook send answers the message it posted.
+//
+// The reference's `webhook.send()` answers a `Message` when Discord answers one
+// (which `wait=true` asks for), so a caller can edit or delete what it just sent:
+//
+//   const sent = await hook.send("build 42 finished");
+//   await sent.edit("build 42 finished, 3 minutes");
+//
+// This tree answered the API's raw JSON: the fields were there and none of the
+// methods were, so `sent.edit(...)` on a webhook message was undefined. A 204 --
+// what a webhook answers when it was told not to wait -- has no message in it and
+// still answers null.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, Message, Webhook } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+const HOOK: string = "1800000000000000001";
+
+fn wired(withChannel: boolean = true): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  if (withChannel) {
+    const channel = new TextChannel(client, {
+      id: CHANNEL, guild_id: GUILD, name: "builds", type: ChannelType.GuildText,
+      position: 0, permission_overwrites: [],
+    });
+    client.channels.set(channel.id, channel);
+  }
+  const hook = new Webhook(client, {
+    id: HOOK, token: "HOOK-TOKEN", channel_id: CHANNEL, guild_id: GUILD,
+    name: "builds", type: 1, avatar: null,
+  });
+  return { client: client, fake: fake, hook: hook };
+}
+
+fn messageData(id: string, content: string): any {
+  return {
+    id: id, channel_id: CHANNEL, guild_id: GUILD,
+    author: { id: HOOK, username: "builds", discriminator: "0000", bot: true },
+    content: content, timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+}
+
+export async fn run(): void {
+  await area("webhook send: the message it posted", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000020",
+      "build 42 finished")));
+
+    const sent: any = wire.hook.send("build 42 finished");
+
+    check(sent instanceof Message, "the send answers a Message");
+    eq(sent.id, "1300000000000000020", "with the message's id");
+    eq(sent.content, "build 42 finished", "and its content");
+    eq(sent.channelId, CHANNEL, "and the channel it landed in");
+    // The cache too, when the client knows that channel: it is a real message.
+    const where: any = wire.client.channels.get(CHANNEL);
+    check(where.messages.get(sent.id) === sent, "the message is in its channel");
+    check(wire.fake.requests.length === 1, "one request");
+    check(String(wire.fake.requests[0].url).indexOf("wait=true") >= 0,
+      "and the wait that asks for the message back");
+  });
+
+  await area("webhook send: a 204 has no message in it", () => {
+    const wire: any = wired();
+    wire.fake.answer(204, "");
+
+    const sent: any = wire.hook.send("posted, not waited for");
+
+    eq(sent, null, "a 204 answers null rather than half a message");
+    eq(wire.fake.requests.length, 1, "one request");
+  });
+
+  await area("webhook send: a channel the client does not know", () => {
+    const wire: any = wired(false);
+    wire.fake.answer(200, JSON.stringify(messageData("1300000000000000021",
+      "elsewhere")));
+
+    const sent: any = wire.hook.send("elsewhere");
+
+    check(sent instanceof Message, "the message is still answered");
+    eq(sent.content, "elsewhere", "with its content");
+  });
+
+  await area("webhook send: a refusal", () => {
+    const wire: any = wired();
+    wire.fake.answer(404, JSON.stringify({ code: 10015,
+      message: "Unknown Webhook" }));
+
+    let refused: any = null;
+    try {
+      wire.hook.send("nowhere");
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "404 raises DiscordAPIError");
+    eq(refused.code, 10015, "the reference's error code");
+    eq(refused.message, "Unknown Webhook", "the reference's sentence");
+  });
+}

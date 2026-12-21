@@ -3022,12 +3022,29 @@ export class Webhook {
       if (hasKey(options, "appliedTags")) { payload.applied_tags = options.appliedTags; }
     }
     const files = messageFiles(options);
+    let data: any;
     if (files === undefined) {
-      return this.client.rest.post(Routes.webhook(this.id, this.token),
+      data = this.client.rest.post(Routes.webhook(this.id, this.token),
         { body: payload, query: query, auth: false });
+    } else {
+      data = this.client.rest.post(Routes.webhook(this.id, this.token),
+        { body: payload, files: files, query: query, auth: false });
     }
-    return this.client.rest.post(Routes.webhook(this.id, this.token),
-      { body: payload, files: files, query: query, auth: false });
+    // The reference answers the message the webhook posted, so a caller can edit
+    // or delete what it just sent (`const m = await hook.send(...)`). This
+    // returned the API's raw JSON, which has the fields but none of the methods.
+    // A 204 -- what a webhook answers when it was told not to wait -- has no
+    // message in it, and answers null.
+    if (data === null || data === undefined || data.id === undefined ||
+        data.channel_id === undefined || data.author === undefined) {
+      return null;
+    }
+    const msg = new Message(this.client, data);
+    const where: any = this.client.channels.get(data.channel_id);
+    if (where !== undefined && where !== null && where.messages !== undefined) {
+      where.messages.set(msg.id, msg);
+    }
+    return msg;
   }
 
 
