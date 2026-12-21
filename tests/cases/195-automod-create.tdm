@@ -1,0 +1,145 @@
+// A guild can make its first auto-moderation rule.
+//
+// The reference's `guild.autoModerationRules.create(options)` takes the rule in
+// camelCase and sends the API's names: `eventType` as `event_type`,
+// `triggerType` as `trigger_type`, the nested trigger metadata and each action's
+// metadata renamed too, `exemptRoles`/`exemptChannels` as `exempt_roles`/
+// `exempt_channels`, and the reason on the audit-log header.
+//
+// This tree could read a rule, change one and delete one, and had no create at
+// all: a moderation bot had to leave every guild's first rule to a human in the
+// dashboard. The create shares the rename table with the edit, so the two cannot
+// drift, and `enabled` is only sent when the caller named it -- the API's own
+// default for a new rule is false, and a create that quietly turned a rule on
+// would be a policy nobody asked for.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild } from "../../src/structures.tdm";
+import { DiscordAPIError } from "../../src/core.tdm";
+
+const GUILD: string = "900000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild = new Guild(client, { id: GUILD, name: "tandem" });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn ruleData(id: string, name: string, extra: any = null): any {
+  const out: any = {
+    id: id, guild_id: GUILD, name: name, creator_id: "1174109840999087000",
+    event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["bad"] },
+    actions: [{ type: 1, metadata: {} }], enabled: false,
+    exempt_roles: [], exempt_channels: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("auto-moderation create: the rule the caller described", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(ruleData("2100000000000000001",
+      "no invite links")));
+
+    const rule: any = wire.guild.createAutoModerationRule({
+      name: "no invite links", eventType: 1, triggerType: 1,
+      triggerMetadata: { keywordFilter: ["discord.gg/", "discord.com/invite"] },
+      actions: [{ type: 1, metadata: { customMessage: "invites are not allowed here" } }],
+      exemptRoles: ["800000000000000001"],
+      exemptChannels: ["1400000000000000001"],
+      reason: "invite spam in #general",
+    });
+
+    eq(wire.fake.requests.length, 1, "one request");
+    eq(wire.fake.requests[0].method, "POST", "a POST");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/guilds/" + GUILD + "/auto-moderation/rules"),
+      "the rule create route: " + String(wire.fake.requests[0].url));
+    eq(wire.fake.header(0, "authorization"), "Bot BOT-TOKEN", "the bot token");
+    eq(wire.fake.header(0, "x-audit-log-reason"),
+      "invite%20spam%20in%20%23general", "the audit log reason");
+
+    const body: any = wire.fake.body(0);
+    eq(body.name, "no invite links", "the name");
+    eq(body.event_type, 1, "the event type");
+    eq(body.trigger_type, 1, "the trigger type");
+    eq(body.trigger_metadata.keyword_filter.length, 2,
+      "the keywords: " + String(body.trigger_metadata === undefined
+        ? "absent" : body.trigger_metadata.keyword_filter.length));
+    eq(body.trigger_metadata.keyword_filter[1], "discord.com/invite",
+      "the second keyword");
+    eq(body.actions[0].metadata.custom_message,
+      "invites are not allowed here", "the action's message");
+    eq(body.exempt_roles[0], "800000000000000001", "the exempt role");
+    eq(body.exempt_channels[0], "1400000000000000001", "the exempt channel");
+    // The camelCase spellings must not reach the wire beside the snake ones.
+    eq(body.eventType, undefined, "no camelCase event type");
+    eq(body.triggerType, undefined, "no camelCase trigger type");
+    eq(body.exemptRoles, undefined, "no camelCase exempt roles");
+    eq(body.triggerMetadata, undefined, "and no camelCase trigger metadata");
+    // The rule the answer describes.
+    eq(rule.id, "2100000000000000001", "the new rule's id");
+    eq(rule.name, "no invite links", "the new rule's name");
+    eq(rule.enabled, false, "and the state the answer named");
+  });
+
+  await area("auto-moderation create: enabled only when the caller said so", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(ruleData("2100000000000000002",
+      "quiet", { enabled: true })));
+
+    wire.guild.createAutoModerationRule({
+      name: "quiet", eventType: 1, triggerType: 1,
+      triggerMetadata: { keywordFilter: ["spam"] }, actions: [{ type: 1 }],
+    });
+
+    const body: any = wire.fake.body(0);
+    // The API's own default for a new rule is false: sending nothing leaves the
+    // rule off, which is what a caller who said nothing asked for.
+    eq(body.enabled, undefined,
+      "no enabled on the wire: " + String(body.enabled));
+    eq(Object.keys(body).length, 5,
+      "name, event_type, trigger_type, trigger_metadata, actions: " +
+      Object.keys(body).join(", "));
+  });
+
+  await area("auto-moderation create: an explicit false is still sent", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(ruleData("2100000000000000003",
+      "off")));
+
+    wire.guild.createAutoModerationRule({
+      name: "off", eventType: 1, triggerType: 1, enabled: false,
+      triggerMetadata: { keywordFilter: ["spam"] }, actions: [{ type: 1 }],
+    });
+
+    eq(wire.fake.body(0).enabled, false, "the caller's own false");
+  });
+
+  await area("auto-moderation create: a refusal", () => {
+    const wire: any = wired();
+    wire.fake.answer(403, JSON.stringify({ code: 50013,
+      message: "Missing Permissions" }));
+
+    let refused: any = null;
+    try {
+      wire.guild.createAutoModerationRule({
+        name: "nowhere", eventType: 1, triggerType: 1,
+        triggerMetadata: { keywordFilter: ["spam"] }, actions: [{ type: 1 }],
+      });
+    } catch (e) {
+      refused = e;
+    }
+    check(refused instanceof DiscordAPIError, "403 raises DiscordAPIError");
+    eq(refused.code, 50013, "the reference's error code");
+    eq(refused.message, "Missing Permissions", "the reference's sentence");
+  });
+}

@@ -2844,6 +2844,23 @@ export class Guild {
     }
     return out;
   }
+  // The route the reference's `guild.autoModerationRules.create()` takes: the
+  // same rename table as a rule edit, a POST to the guild's rules, and the reason
+  // on the audit-log header. There was no way to create a rule from this tree at
+  // all -- a moderation bot could read and change the rules it found and had to
+  // leave a guild's first rule to a human in the dashboard.
+  createAutoModerationRule(options: any): AutoModerationRule {
+    const body: any = autoModerationRuleBody(options);
+    // `triggerType` is the one field only a create names: the reference's edit
+    // options do not carry it, because the API will not change what a rule
+    // watches once it exists.
+    if (options.triggerType !== undefined) { body.trigger_type = options.triggerType; }
+    const data: any = this.client.rest.post(
+      Routes.guildAutoModerationRules(this.id),
+      { body: body, reason: options.reason !== undefined ? options.reason : "" });
+    return new AutoModerationRule(this.client, data);
+  }
+
   fetchAutoModerationRules(): Collection {
     const data: any = this.client.rest.get(Routes.guildAutoModerationRules(this.id));
     const out: Collection = new Collection();
@@ -3674,6 +3691,64 @@ fn metadataWith(current: any, key: string, value: any): any {
 }
 
 
+// The reference renames every field of a rule create and edit to the API's own
+// spelling, nested trigger metadata and each action's metadata included, so the
+// two calls share one table rather than drifting apart. `enabled` is only sent
+// when the caller named it: the API's own default for a new rule is false, and a
+// create that quietly turned a rule on would be a policy nobody asked for.
+export fn autoModerationRuleBody(options: any): any {
+  const body: any = {};
+  if (options.name !== undefined) { body.name = options.name; }
+  if (options.eventType !== undefined) { body.event_type = options.eventType; }
+  if (options.triggerMetadata !== undefined) {
+    const meta: any = {};
+    if (options.triggerMetadata.keywordFilter !== undefined) {
+      meta.keyword_filter = options.triggerMetadata.keywordFilter;
+    }
+    if (options.triggerMetadata.regexPatterns !== undefined) {
+      meta.regex_patterns = options.triggerMetadata.regexPatterns;
+    }
+    if (options.triggerMetadata.presets !== undefined) {
+      meta.presets = options.triggerMetadata.presets;
+    }
+    if (options.triggerMetadata.allowList !== undefined) {
+      meta.allow_list = options.triggerMetadata.allowList;
+    }
+    if (options.triggerMetadata.mentionTotalLimit !== undefined) {
+      meta.mention_total_limit = options.triggerMetadata.mentionTotalLimit;
+    }
+    if (options.triggerMetadata.mentionRaidProtectionEnabled !== undefined) {
+      meta.mention_raid_protection_enabled =
+        options.triggerMetadata.mentionRaidProtectionEnabled;
+    }
+    body.trigger_metadata = meta;
+  }
+  if (options.actions !== undefined) {
+    const actions: any[] = [];
+    for (const action of options.actions) {
+      const entry: any = { type: action.type };
+      if (action.metadata !== undefined) {
+        const meta: any = {};
+        if (action.metadata.durationSeconds !== undefined) {
+          meta.duration_seconds = action.metadata.durationSeconds;
+        }
+        if (action.metadata.customMessage !== undefined) {
+          meta.custom_message = action.metadata.customMessage;
+        }
+        entry.metadata = meta;
+      }
+      actions.push(entry);
+    }
+    body.actions = actions;
+  }
+  if (options.enabled !== undefined) { body.enabled = options.enabled; }
+  if (options.exemptRoles !== undefined) { body.exempt_roles = options.exemptRoles; }
+  if (options.exemptChannels !== undefined) {
+    body.exempt_channels = options.exemptChannels;
+  }
+  return body;
+}
+
 export class AutoModerationRule {
   client: any;
   raw: any;
@@ -3720,55 +3795,7 @@ export class AutoModerationRule {
   // including the nested trigger metadata and each action's metadata, and sends
   // the reason as the audit-log header. A passthrough sent none of the renames.
   edit(options: any): AutoModerationRule {
-    const body: any = {};
-    if (options.name !== undefined) { body.name = options.name; }
-    if (options.eventType !== undefined) { body.event_type = options.eventType; }
-    if (options.triggerMetadata !== undefined) {
-      const meta: any = {};
-      if (options.triggerMetadata.keywordFilter !== undefined) {
-        meta.keyword_filter = options.triggerMetadata.keywordFilter;
-      }
-      if (options.triggerMetadata.regexPatterns !== undefined) {
-        meta.regex_patterns = options.triggerMetadata.regexPatterns;
-      }
-      if (options.triggerMetadata.presets !== undefined) {
-        meta.presets = options.triggerMetadata.presets;
-      }
-      if (options.triggerMetadata.allowList !== undefined) {
-        meta.allow_list = options.triggerMetadata.allowList;
-      }
-      if (options.triggerMetadata.mentionTotalLimit !== undefined) {
-        meta.mention_total_limit = options.triggerMetadata.mentionTotalLimit;
-      }
-      if (options.triggerMetadata.mentionRaidProtectionEnabled !== undefined) {
-        meta.mention_raid_protection_enabled =
-          options.triggerMetadata.mentionRaidProtectionEnabled;
-      }
-      body.trigger_metadata = meta;
-    }
-    if (options.actions !== undefined) {
-      const actions: any[] = [];
-      for (const action of options.actions) {
-        const entry: any = { type: action.type };
-        if (action.metadata !== undefined) {
-          const meta: any = {};
-          if (action.metadata.durationSeconds !== undefined) {
-            meta.duration_seconds = action.metadata.durationSeconds;
-          }
-          if (action.metadata.customMessage !== undefined) {
-            meta.custom_message = action.metadata.customMessage;
-          }
-          entry.metadata = meta;
-        }
-        actions.push(entry);
-      }
-      body.actions = actions;
-    }
-    if (options.enabled !== undefined) { body.enabled = options.enabled; }
-    if (options.exemptRoles !== undefined) { body.exempt_roles = options.exemptRoles; }
-    if (options.exemptChannels !== undefined) {
-      body.exempt_channels = options.exemptChannels;
-    }
+    const body: any = autoModerationRuleBody(options);
     const data: any = this.client.rest.patch(
       Routes.guildAutoModerationRule(this.guildId, this.id),
       { body: body, reason: options.reason !== undefined ? options.reason : "" });
