@@ -546,6 +546,60 @@ export async fn run(): void {
     eq(message.poll.expiryTimestamp, 1714557600000,
       "the expiry is read from Discord's timestamp, not stored as a string");
     eq(message.poll.expired, true, "a poll past its expiry says so");
+    eq(message.poll.resultsFinalized, false,
+      "a poll whose counts are still moving is not finalised");
+
+    // Discord flips that flag the other way when it closes the poll, and it
+    // omits `results` altogether until there are counts to give: both are read
+    // off the same field, so one unpinned direction would be read from nothing.
+    const closed: any = new Message(wire.client, messageData(
+      "920000000000000203", {
+        poll: {
+          question: { text: "Done?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 9 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: false, layout_type: 1,
+          results: {
+            is_finalized: true,
+            answer_counts: [{ id: 1, count: 9, me_voted: false }],
+          },
+        },
+      }));
+    eq(closed.poll.resultsFinalized, true, "a closed poll's counts are final");
+
+    const unscored: any = new Message(wire.client, messageData(
+      "920000000000000204", {
+        poll: {
+          question: { text: "Silent?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Maybe" }, answer_count: 0 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: false, layout_type: 1,
+        },
+      }));
+    eq(unscored.poll.resultsFinalized, false,
+      "a poll sent without results at all has not been finalised");
+
+    // Closed with nothing to count: `is_finalized` and `answer_counts` arrive in
+    // the same object, so a getter that keys off the count instead of the flag
+    // passes the closed-with-votes case above and answers wrong here.
+    const closedEmpty: any = new Message(wire.client, messageData(
+      "920000000000000205", {
+        poll: {
+          question: { text: "Nobody voted?" },
+          answers: [
+            { answer_id: 1, poll_media: { text: "Yes" }, answer_count: 0 },
+          ],
+          expiry: "2024-05-01T10:00:00.000000+00:00",
+          allow_multiselect: false, layout_type: 1,
+          results: { is_finalized: true, answer_counts: [] },
+        },
+      }));
+    eq(closedEmpty.poll.resultsFinalized, true,
+      "a poll closed before anyone voted is still finalised");
 
     // A message without one carries null, not an empty poll.
     const plain: any = new Message(wire.client, messageData(
