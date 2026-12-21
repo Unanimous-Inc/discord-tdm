@@ -1,0 +1,176 @@
+// A setter's reason reaches the audit log.
+//
+// Every mutating setter in the reference takes a trailing `reason`:
+//
+//   await channel.setTopic("closed for the night", "raid in #general");
+//
+// and discord.js hands it to `GuildChannel#edit`'s `reason` option, which goes
+// out as the `X-Audit-Log-Reason` header. Discord stores it on the entry a human
+// reads: without it the log says who renamed the channel and nothing about why.
+//
+// This tree's setters took no reason at all and passed none, so a moderation
+// bot's own actions arrived in the audit log unexplained -- and the edit path
+// underneath them already accepted one, so the reason was there to be carried.
+//
+// The audit-log reason a caller does not name must stay off the wire: a channel
+// edit with no reason has to answer no header, not an empty one.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, VoiceChannel, ThreadChannel, Role } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+const VOICE: string = "1400000000000000002";
+const THREAD: string = "1400000000000000003";
+const ROLE: string = "1200000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const text = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [], topic: "", rate_limit_per_user: 0,
+  });
+  const voice = new VoiceChannel(client, {
+    id: VOICE, guild_id: GUILD, name: "lounge", type: ChannelType.GuildVoice,
+    position: 1, permission_overwrites: [], bitrate: 64000, user_limit: 0,
+  });
+  const thread = new ThreadChannel(client, {
+    id: THREAD, guild_id: GUILD, name: "build 42", type: ChannelType.PublicThread,
+    position: 0, permission_overwrites: [], parent_id: CHANNEL,
+    thread_metadata: { archived: false, locked: false, auto_archive_duration: 1440 },
+  });
+  const role = new Role(client, GUILD, {
+    id: ROLE, name: "Moderator", color: 0, hoist: false, position: 2,
+    permissions: "0", managed: false, mentionable: false,
+  });
+  return { client: client, fake: fake, text: text, voice: voice, thread: thread, role: role };
+}
+
+// The answer to a channel edit is the channel, and to a role edit the role. A
+// 204 here would leave `_patch` with nothing, which is not the shape Discord
+// sends for these routes.
+fn answerChannel(fake: any, id: string, name: string, type: number): void {
+  fake.answer(200, JSON.stringify({
+    id: id, guild_id: GUILD, name: name, type: type, position: 0,
+    permission_overwrites: [],
+  }));
+}
+
+fn answerRole(fake: any): void {
+  fake.answer(200, JSON.stringify({
+    id: ROLE, name: "Moderator", color: 0, hoist: false, position: 2,
+    permissions: "0", managed: false, mentionable: false,
+  }));
+}
+
+// A red run reports the header that did not arrive rather than dying on it.
+fn reasonAt(fake: any, index: number): string {
+  return fake.header(index, "x-audit-log-reason");
+}
+
+export async fn run(): void {
+  await area("setter reason: a text channel", () => {
+    const wire: any = wired();
+
+    answerChannel(wire.fake, CHANNEL, "announcements", ChannelType.GuildText);
+    wire.text.setName("announcements", "renaming for the season");
+    eq(reasonAt(wire.fake, 0), "renaming%20for%20the%20season",
+      "setName sends the reason Discord reads the audit entry from");
+
+    answerChannel(wire.fake, CHANNEL, "announcements", ChannelType.GuildText);
+    wire.text.setTopic("closed until Monday", "raid in #general");
+    eq(reasonAt(wire.fake, 1), "raid%20in%20%23general",
+      "setTopic sends it, the # of a channel name encoded");
+    eq(wire.fake.body(1).topic, "closed until Monday", "and the topic itself");
+
+    answerChannel(wire.fake, CHANNEL, "announcements", ChannelType.GuildText);
+    wire.text.setNSFW(true, "policy review");
+    eq(reasonAt(wire.fake, 2), "policy%20review", "setNSFW sends it");
+    eq(wire.fake.body(2).nsfw, true, "with the flag");
+
+    answerChannel(wire.fake, CHANNEL, "announcements", ChannelType.GuildText);
+    wire.text.setRateLimitPerUser(10, "slowing a busy channel");
+    eq(reasonAt(wire.fake, 3), "slowing%20a%20busy%20channel",
+      "setRateLimitPerUser sends it");
+    eq(wire.fake.body(3).rate_limit_per_user, 10, "with the seconds");
+
+    answerChannel(wire.fake, CHANNEL, "announcements", ChannelType.GuildText);
+    wire.text.setPosition(3, "reordering the sidebar");
+    eq(reasonAt(wire.fake, 4), "reordering%20the%20sidebar",
+      "setPosition sends it");
+    eq(wire.fake.body(4).position, 3, "with the position");
+  });
+
+  await area("setter reason: a voice channel and a thread", () => {
+    const wire: any = wired();
+
+    answerChannel(wire.fake, VOICE, "lounge", ChannelType.GuildVoice);
+    wire.voice.setBitrate(128000, "raising the cap");
+    eq(reasonAt(wire.fake, 0), "raising%20the%20cap", "setBitrate sends it");
+    eq(wire.fake.body(0).bitrate, 128000, "with the bitrate");
+
+    answerChannel(wire.fake, VOICE, "lounge", ChannelType.GuildVoice);
+    wire.voice.setUserLimit(5, "five seats");
+    eq(reasonAt(wire.fake, 1), "five%20seats", "setUserLimit sends it");
+    eq(wire.fake.body(1).user_limit, 5, "with the limit");
+
+    answerChannel(wire.fake, THREAD, "build 42", ChannelType.PublicThread);
+    wire.thread.setArchived(true, "the build is out");
+    eq(reasonAt(wire.fake, 2), "the%20build%20is%20out", "setArchived sends it");
+    eq(wire.fake.body(2).archived, true, "with the flag");
+
+    answerChannel(wire.fake, THREAD, "build 42", ChannelType.PublicThread);
+    wire.thread.setLocked(true, "the build is out");
+    eq(reasonAt(wire.fake, 3), "the%20build%20is%20out", "setLocked sends it");
+    eq(wire.fake.body(3).locked, true, "with the flag");
+
+    answerChannel(wire.fake, THREAD, "build 42", ChannelType.PublicThread);
+    wire.thread.setAutoArchiveDuration(4320, "a week of quiet");
+    eq(reasonAt(wire.fake, 4), "a%20week%20of%20quiet",
+      "setAutoArchiveDuration sends it");
+    eq(wire.fake.body(4).auto_archive_duration, 4320, "with the minutes");
+  });
+
+  await area("setter reason: a role", () => {
+    const wire: any = wired();
+
+    answerRole(wire.fake);
+    wire.role.setName("Moderator", "promoting the helpers");
+    eq(reasonAt(wire.fake, 0), "promoting%20the%20helpers",
+      "a role's setName sends it");
+
+    answerRole(wire.fake);
+    wire.role.setColor(0xff0000, "danger colour");
+    eq(reasonAt(wire.fake, 1), "danger%20colour", "so does setColor");
+    eq(wire.fake.body(1).color, 0xff0000, "with the resolved colour");
+
+    answerRole(wire.fake);
+    wire.role.setHoist(true, "a separate group in the list");
+    eq(reasonAt(wire.fake, 2), "a%20separate%20group%20in%20the%20list",
+      "and setHoist");
+
+    answerRole(wire.fake);
+    wire.role.setMentionable(true, "the ping goes out");
+    eq(reasonAt(wire.fake, 3), "the%20ping%20goes%20out", "and setMentionable");
+    eq(wire.fake.body(3).mentionable, true, "with the flag");
+  });
+
+  await area("setter reason: a caller who names none", () => {
+    const wire: any = wired();
+
+    answerChannel(wire.fake, CHANNEL, "general", ChannelType.GuildText);
+    wire.text.setTopic("just a topic");
+
+    const headers: any = wire.fake.at(0).headers;
+    check(headers["x-audit-log-reason"] === undefined,
+      "an edit with no reason sends no reason header");
+    eq(wire.fake.body(0).topic, "just a topic", "and the topic still goes out");
+  });
+}

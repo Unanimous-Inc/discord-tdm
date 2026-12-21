@@ -408,28 +408,46 @@ export class Role {
   }
 
 
-  setName(name: string): Role { return this.edit({ name: name }); }
-  setColor(color: any): Role { return this.edit({ color: color }); }
+  // Every setter takes the reference's `reason` and hands it to `edit`, which
+  // puts it on the `X-Audit-Log-Reason` header. Without it an audit entry says
+  // who changed a role or a channel and nothing about why, which is the only
+  // part a human reads the log for.
+  setName(name: string, reason: string = ""): Role {
+    return this.edit({ name: name }, reason);
+  }
+  setColor(color: any, reason: string = ""): Role {
+    return this.edit({ color: color }, reason);
+  }
 
   // The gradient form of setColor: a role can carry two or three colours and
   // Discord blends them. discord.js calls setColors, which edits with `colors`.
-  setColors(colors: any): Role { return this.edit({ colors: colors }); }
+  setColors(colors: any, reason: string = ""): Role {
+    return this.edit({ colors: colors }, reason);
+  }
 
 
-  setPermissions(bits: any): Role { return this.edit({ permissions: bits }); }
-  setHoist(hoist: boolean = true): Role { return this.edit({ hoist: hoist }); }
+  setPermissions(bits: any, reason: string = ""): Role {
+    return this.edit({ permissions: bits }, reason);
+  }
+  setHoist(hoist: boolean = true, reason: string = ""): Role {
+    return this.edit({ hoist: hoist }, reason);
+  }
 
 
   // A role's own picture, which Discord shows in place of the unicode emoji.
-  setIcon(icon: any): Role { return this.edit({ icon: icon }); }
+  setIcon(icon: any, reason: string = ""): Role {
+    return this.edit({ icon: icon }, reason);
+  }
 
 
 
   // The emoji a role shows in the member list, as discord.js takes it.
-  setUnicodeEmoji(emoji: any): Role { return this.edit({ unicodeEmoji: emoji }); }
+  setUnicodeEmoji(emoji: any, reason: string = ""): Role {
+    return this.edit({ unicodeEmoji: emoji }, reason);
+  }
 
-  setMentionable(mentionable: boolean = true): Role {
-    return this.edit({ mentionable: mentionable });
+  setMentionable(mentionable: boolean = true, reason: string = ""): Role {
+    return this.edit({ mentionable: mentionable }, reason);
   }
   // A role's icon is a hash, and its url is the role-icon CDN path; a role with
   // no icon answers null rather than a link that 404s, as discord.js does.
@@ -442,7 +460,9 @@ export class Role {
     return cdnIcon("role-icons", this.id, this.icon, size);
   }
 
-  setPosition(position: number): Role { return this.edit({ position: position }); }
+  setPosition(position: number, reason: string = ""): Role {
+    return this.edit({ position: position }, reason);
+  }
   delete(reason: string = ""): any {
     return this.client.rest.delete(Routes.guildRole(this.guildId, this.id),
       { reason: reason });
@@ -929,7 +949,9 @@ export class Channel {
     }
     if (present(data, "nsfw")) { this.nsfw = data.nsfw; }
   }
-  setName(name: string): Channel { return this.edit({ name: name }); }
+  setName(name: string, reason: string = ""): Channel {
+    return this.edit({ name: name }, reason);
+  }
   // discord.js's channel link: a guild channel carries its guild, and a DM has
   // no guild, so it is addressed as @me. The tree has no guildId for a DM, and
   // an empty segment would be a link that opens nowhere.
@@ -938,7 +960,9 @@ export class Channel {
     return "https://discord.com/channels/" + guild + "/" + this.id;
   }
 
-  setPosition(position: number): Channel { return this.edit({ position: position }); }
+  setPosition(position: number, reason: string = ""): Channel {
+    return this.edit({ position: position }, reason);
+  }
   // lockPermissions defaults to true in discord.js: a channel moved into a
   // category inherits that category's overwrites unless the caller says
   // otherwise, and the silent alternative left a moved channel readable by
@@ -946,7 +970,9 @@ export class Channel {
   setParent(channelId: string | null, lockPermissions: boolean = true): Channel {
     return this.edit({ parent_id: channelId, lock_permissions: lockPermissions });
   }
-  setNSFW(nsfw: boolean = true): Channel { return this.edit({ nsfw: nsfw }); }
+  setNSFW(nsfw: boolean = true, reason: string = ""): Channel {
+    return this.edit({ nsfw: nsfw }, reason);
+  }
   // The reference's `permissionOverwrites.edit(id, options)` takes permissions by
   // name -- `{ ViewChannel: false }` -- and turns them into the two bitfields the
   // API reads. Here only `allow` and `deny` were read, so a caller who named a
@@ -1239,30 +1265,36 @@ export class TextChannel extends Channel {
 
   // discord.js's setName edits the channel with the new name and answers the
   // channel; the edit path here already carried a name, but nothing named it.
-  setName(name: string): TextChannel { this.edit({ name: name }); return this; }
+  setName(name: string, reason: string = ""): TextChannel {
+    this.edit({ name: name }, reason);
+    return this;
+  }
 
 
 
   // Marking a channel age-restricted, as discord.js's setNSFW does: the same edit
   // with the flag, and the channel back.
-  setNSFW(nsfw: boolean = true): TextChannel { this.edit({ nsfw: nsfw }); return this; }
+  setNSFW(nsfw: boolean = true, reason: string = ""): TextChannel {
+    this.edit({ nsfw: nsfw }, reason);
+    return this;
+  }
 
 
 
   // How long an inactive thread in this channel survives, in minutes. discord.js
   // sets it with the API's own name for the field.
-  setDefaultAutoArchiveDuration(minutes: number): TextChannel {
-    this.edit({ default_auto_archive_duration: minutes });
+  setDefaultAutoArchiveDuration(minutes: number, reason: string = ""): TextChannel {
+    this.edit({ default_auto_archive_duration: minutes }, reason);
     return this;
   }
 
 
-  setTopic(topic: string): TextChannel {
-    this.edit({ topic: topic });
+  setTopic(topic: string, reason: string = ""): TextChannel {
+    this.edit({ topic: topic }, reason);
     return this;
   }
-  setRateLimitPerUser(seconds: number): TextChannel {
-    this.edit({ rate_limit_per_user: seconds });
+  setRateLimitPerUser(seconds: number, reason: string = ""): TextChannel {
+    this.edit({ rate_limit_per_user: seconds }, reason);
     return this;
   }
 }
@@ -1305,18 +1337,18 @@ export class ThreadChannel extends TextChannel {
     }
   }
 
-  setArchived(archived: boolean = true): ThreadChannel {
-    this.edit({ archived: archived });
+  setArchived(archived: boolean = true, reason: string = ""): ThreadChannel {
+    this.edit({ archived: archived }, reason);
     this.archived = archived;
     return this;
   }
-  setLocked(locked: boolean = true): ThreadChannel {
-    this.edit({ locked: locked });
+  setLocked(locked: boolean = true, reason: string = ""): ThreadChannel {
+    this.edit({ locked: locked }, reason);
     this.locked = locked;
     return this;
   }
-  setAutoArchiveDuration(minutes: number): ThreadChannel {
-    this.edit({ auto_archive_duration: minutes });
+  setAutoArchiveDuration(minutes: number, reason: string = ""): ThreadChannel {
+    this.edit({ auto_archive_duration: minutes }, reason);
     return this;
   }
 
@@ -1433,8 +1465,8 @@ export class VoiceChannel extends Channel {
 
   // A voice channel's bitrate, which Discord caps by tier. discord.js sends the
   // number as the API's `bitrate` field.
-  setBitrate(bitrate: number): VoiceChannel {
-    this.edit({ bitrate: bitrate });
+  setBitrate(bitrate: number, reason: string = ""): VoiceChannel {
+    this.edit({ bitrate: bitrate }, reason);
     this.bitrate = bitrate;
     return this;
   }
@@ -1443,8 +1475,8 @@ export class VoiceChannel extends Channel {
 
   // How many people may sit in a voice channel at once; 0 means no limit, which is
   // the value Discord sends for a channel with no cap.
-  setUserLimit(userLimit: number): VoiceChannel {
-    this.edit({ user_limit: userLimit });
+  setUserLimit(userLimit: number, reason: string = ""): VoiceChannel {
+    this.edit({ user_limit: userLimit }, reason);
     this.userLimit = userLimit;
     return this;
   }
