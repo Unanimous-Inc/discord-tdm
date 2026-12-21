@@ -6,6 +6,7 @@ import { area, check, eq, show } from "../support/harness.tdm";
 import {
   Collection, BitField, Emitter, SnowflakeUtil, DiscordAPIError, HTTPError,
   RateLimitError, Formatters, escapeMarkdown, escapeCodeBlock, escapeInlineCode,
+  channelLink, messageLink, hideLinkEmbed, formatEmoji,
   resolveColor, parseEmoji, parseTimestamp, bitHas, bitOr, bitAnd, bitRemove,
   bitSum, hasKey, optional, present, encodeSegment,
 } from "../../src/core.tdm";
@@ -308,6 +309,32 @@ export async fn run(): void {
     eq(escapeMarkdown("a*b_c"), "a\\*b\\_c", "escapeMarkdown escapes the markers");
     eq(escapeCodeBlock("a```b"), "a\\`\\`\\`b", "escapeCodeBlock");
     eq(escapeInlineCode("a`b"), "a\\`b", "escapeInlineCode");
+  });
+
+  // The jump links and the emoji identifier: a moderation log posts a channel or
+  // a message as one clickable string, and the reference builds it with a named
+  // formatter the tree did not have.
+  await area("link-formatters", () => {
+    eq(channelLink("42"), "https://discord.com/channels/@me/42",
+      "a channel link in a direct message");
+    eq(channelLink("42", "7"), "https://discord.com/channels/7/42",
+      "and inside the guild it names");
+    eq(messageLink("42", "9"), "https://discord.com/channels/@me/42/9",
+      "a message link in a direct message");
+    eq(messageLink("42", "9", "7"), "https://discord.com/channels/7/42/9",
+      "and inside the guild it names");
+    eq(hideLinkEmbed("https://x.test"), "<https://x.test>",
+      "hideLinkEmbed stops a url from embedding");
+
+    eq(formatEmoji("42"), "<:_:42>", "an id alone has no name to show");
+    eq(formatEmoji("42", true), "<a:_:42>", "an animated one says so");
+    eq(formatEmoji({ id: "42", name: "zap" }), "<:zap:42>", "a named emoji");
+    eq(formatEmoji({ id: "42", name: "zap", animated: true }), "<a:zap:42>",
+      "and the object carries its own animation");
+
+    // The imported name and the namespace spelling are one implementation.
+    eq(channelLink("42", "7"), Formatters.channelLink("42", "7"),
+      "the import answers the namespace's string");
   });
 
   await area("colors-and-time", () => {

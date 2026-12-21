@@ -918,12 +918,51 @@ export const Formatters = {
     title === ""
       ? "[" + content + "](" + url + ")"
       : "[" + content + "](" + url + " \"" + title + "\")",
+  // The jump links the reference formats: a channel or a message in this
+  // conversation, or inside a guild when one is named. A bot pasting a moderation
+  // log needs these as one clickable string, and there was no name that built one.
+  channelLink: (channelId: string, guildId: string = ""): string =>
+    guildId === ""
+      ? "https://discord.com/channels/@me/" + channelId
+      : "https://discord.com/channels/" + guildId + "/" + channelId,
+  messageLink: (channelId: string, messageId: string, guildId: string = ""): string =>
+    guildId === ""
+      ? "https://discord.com/channels/@me/" + channelId + "/" + messageId
+      : "https://discord.com/channels/" + guildId + "/" + channelId + "/" + messageId,
+  hideLinkEmbed: (url: string): string => "<" + url + ">",
+  // The reference takes either an id or a { id, name, animated } object; an id
+  // alone has no name to show, so the emoji renders as the placeholder "_".
+  formatEmoji: (emoji: any, animated: boolean = false): string => {
+    let id: string = "";
+    let name: string = "";
+    let motion: boolean = animated;
+    if (typeof emoji === "string") { id = emoji; }
+    else {
+      id = emoji.id;
+      name = emoji.name === undefined ? "" : emoji.name;
+      if (emoji.animated !== undefined) { motion = emoji.animated; }
+    }
+    // A named emoji is `<:name:id>`; an id alone has no name, and the
+    // reference shows it as the placeholder `_` rather than an empty slot.
+    const shown: string = name === "" ? "_" : name;
+    return "<" + (motion ? "a" : "") + ":" + shown + ":" + id + ">";
+  },
 };
 
-// discord.js re-exports this one too, so both spellings take the reference's
-// arguments.
+// discord.js re-exports the formatters by name, so both spellings take the
+// reference's arguments.
 export fn hyperlink(content: string, url: string, title: string = ""): string {
   return Formatters.hyperlink(content, url, title);
+}
+export fn channelLink(channelId: string, guildId: string = ""): string {
+  return Formatters.channelLink(channelId, guildId);
+}
+export fn messageLink(channelId: string, messageId: string, guildId: string = ""): string {
+  return Formatters.messageLink(channelId, messageId, guildId);
+}
+export fn hideLinkEmbed(url: string): string { return Formatters.hideLinkEmbed(url); }
+export fn formatEmoji(emoji: any, animated: boolean = false): string {
+  return Formatters.formatEmoji(emoji, animated);
 }
 
 export fn escapeMarkdown(text: string): string {
