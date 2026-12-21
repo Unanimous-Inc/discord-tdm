@@ -4263,6 +4263,44 @@ export async fn run(): void {
     eq(loose.fetchActiveThreads().size, 0, "and answers an empty collection");
   });
 
+
+  // Ending a poll is a POST with no body: the channel and the message name it,
+  // and Discord answers the message so the caller can show the closed poll.
+  await area("end-poll", () => {
+    const wire: any = wired();
+    const CHANNEL = "910000000000000101";
+    const MESSAGE = "920000000000000101";
+    wire.fake.answer(200, JSON.stringify(messageData(MESSAGE, {
+      channel_id: CHANNEL, guild_id: null, content: "",
+      poll: { question: { text: "Tea or coffee?" },
+        answers: [ { answer_id: 1, poll_media: { text: "Tea" },
+          answer_count: 4 }, { answer_id: 2, poll_media: { text: "Coffee" },
+          answer_count: 6 } ],
+        expiry: "2024-05-01T10:00:00.000000+00:00", allow_multiselect: false,
+        layout_type: 1, results: { is_finalized: true, answer_counts: [] } },
+    })));
+
+    const client = wire.client;
+    const channel: any = new TextChannel(client, {
+      id: CHANNEL, type: 0, name: "polls", guild_id: null, position: 0,
+      topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    client.channels.set(channel.id, channel);
+
+    const ended: any = channel.endPoll(MESSAGE);
+    eq(wire.fake.last.method, "POST", "asked with POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/polls/" + MESSAGE + "/expire",
+      "on the message's poll route");
+    eq(wire.fake.body(), null, "and takes no body");
+    check(ended instanceof Message, "the answer is the message");
+    eq(ended.id, MESSAGE, "the message that owns the poll");
+    eq(channel.messages.get(MESSAGE) === ended, true,
+      "which is cached on the channel");
+    eq(ended.channelId, CHANNEL, "in the channel that ended it");
+  });
+
 }
 
 
