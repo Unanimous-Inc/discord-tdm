@@ -3,6 +3,7 @@
 import { Emitter, optional } from "./core.tdm";
 
 const GATEWAY_URL: string = "wss://gateway.discord.gg/?v=10&encoding=json";
+const RESUME_WINDOW_MS: number = 300000;
 
 // The one place the gateway touches a socket. A test hands in an object with
 // these five calls instead of opening a connection, so identify, resume,
@@ -37,6 +38,9 @@ export class Gateway extends Emitter {
   sequence: number | null = null;
   sessionId: string = "";
   resumeUrl: string = "";
+  // When the socket drops Discord keeps the session resumable for five
+  // minutes; past that the only answer is a fresh identify.
+  resumeDeadline: number = 0;
   heartbeatMs: number = 0;
   generation: number = 0;
   running: boolean = false;
@@ -100,9 +104,24 @@ export class Gateway extends Emitter {
   }
 
   // One coroutine per connection; `gen` stops it when the socket is replaced.
+  // The first beat lands at a random point inside the interval rather than a
+  // full interval after HELLO, so shards do not beat in lockstep; `random` lets
+  // a test pin the draw.
+  random: any = null;
+
+  private roll(): number {
+    if (this.random !== null) { return this.random(); }
+    return Math.random();
+  }
+
   async heartbeat(gen: number): void {
+    let first: boolean = true;
     while (this.generation === gen && this.socket.isOpen(this.sock)) {
-      await delay(this.heartbeatMs);
+      const wait: number = first
+        ? Math.floor(this.heartbeatMs * this.roll())
+        : this.heartbeatMs;
+      first = false;
+      await delay(wait);
       if (this.generation !== gen || !this.socket.isOpen(this.sock)) { return; }
       if (!this.acked) {
         // No ACK since the last beat: the connection is a zombie.
@@ -118,12 +137,18 @@ export class Gateway extends Emitter {
 
   private handle(payload: any): void {
     const seq = optional(payload, "s", null);
-    if (seq !== null) { this.sequence = seq; }
+    // Discord numbers a session's dispatches in ascending order; a stale or
+    // replayed frame must not rewind the sequence the next beat and resume quote.
+    if (seq !== null && (this.sequence === null || seq > this.sequence)) {
+      this.sequence = seq;
+    }
     if (payload.op === 0) {
       const t: string = optional(payload, "t", "");
       if (t === "READY") {
         this.sessionId = payload.d.session_id;
-        this.resumeUrl = payload.d.resume_gateway_url;
+        this.resumeUrl = optional(payload.d, "resume_gateway_url", "");
+        this.resumeDeadline = 0;
+        if (seq !== null) { this.sequence = seq; }
         this.connected = true;
         this.attempt = 0;
         this.resuming = false;
@@ -132,6 +157,7 @@ export class Gateway extends Emitter {
         // A resume is accepted: the session, the sequence and the caches are
         // all still good, so this is a return to connected, not a fresh start.
         this.resuming = false;
+        this.resumeDeadline = 0;
         this.connected = true;
         this.attempt = 0;
         this.emit("resumed", { replayed: this.replayed });
@@ -152,7 +178,15 @@ export class Gateway extends Emitter {
     while (this.running) {
       this.generation++;
       const gen = this.generation;
-      const url = this.sessionId === ""
+      if (this.sessionId !== "" && this.resumeDeadline > 0 &&
+          Date.now() > this.resumeDeadline) {
+        this.emit("debug", "the resume window has passed, identifying again");
+        this.sessionId = "";
+        this.resumeUrl = "";
+        this.sequence = null;
+        this.resumeDeadline = 0;
+      }
+      const url = this.sessionId === "" || this.resumeUrl === ""
         ? GATEWAY_URL
         : this.resumeUrl + "/?v=10&encoding=json";
 
@@ -200,6 +234,8 @@ export class Gateway extends Emitter {
             : "invalid session, identifying again");
           if (!resumable) {
             this.sessionId = "";
+            this.resumeUrl = "";
+            this.sequence = null;
             this.connected = false;
           }
           this.resuming = false;
@@ -209,6 +245,9 @@ export class Gateway extends Emitter {
         this.handle(payload);
       }
 
+      if (this.running && this.sessionId !== "" && this.resumeDeadline === 0) {
+        this.resumeDeadline = Date.now() + RESUME_WINDOW_MS;
+      }
       this.generation++; // stop this connection's heartbeat
       this.connected = false;
       if (this.socket.isOpen(this.sock)) {
