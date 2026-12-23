@@ -127,10 +127,10 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 122 |
-| class members | 1646 |
+| class members | 1647 |
 | case files under `tests/cases/` | 51 |
-| case areas | 432 |
-| assertions | 3665 |
+| case areas | 433 |
+| assertions | 3677 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
