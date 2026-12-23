@@ -39,14 +39,24 @@ if [ -z "$bin" ]; then
   # both slower and a different program each round.
   bin=$(mktemp /tmp/tdm-prof-bin.XXXXXX)
   rm -f "$bin"
-  if ! flock -w 1800 /tmp/capy-heavy.lock bash -c \
-      "timeout 900 \"$tandem_bin\" build benchmarks/prof.tdm -o \"$bin\"" >/dev/null 2>&1; then
+  if ! with_lock "timeout 900 \"$tandem_bin\" build benchmarks/prof.tdm -o \"$bin\"" >/dev/null 2>&1; then
     echo "prof.sh: the benchmark did not compile" >&2
     rm -f "$bin"
     exit 1
   fi
   trap 'rm -f "$out" "$bin"' EXIT
 fi
+
+with_lock() {
+  # The lock wraps the whole command, not a step inside it. OUTER_LOCK=1 means
+  # the caller already holds /tmp/capy-heavy.lock for a sequence of blocks, and
+  # taking it again here would deadlock against that holder.
+  if [ "${OUTER_LOCK:-0}" = "1" ]; then
+    bash -c "$1"
+  else
+    flock -w 1800 /tmp/capy-heavy.lock bash -c "$1"
+  fi
+}
 
 pressure() {
   # avg10 of cpu pressure, as a percentage
@@ -67,9 +77,7 @@ for i in $(seq 1 "$runs"); do
   done
   before_load=$(cut -d' ' -f1-3 /proc/loadavg)
   before_press=$(pressure)
-  flock -w 1800 /tmp/capy-heavy.lock bash -c \
-    "timeout 900 \"$bin\" $rounds $iters" \
-    >>"$out" 2>/dev/null
+  with_lock "timeout 900 \"$bin\" $rounds $iters" >>"$out" 2>/dev/null
   rc=$?
   after_load=$(cut -d' ' -f1-3 /proc/loadavg)
   after_press=$(pressure)
