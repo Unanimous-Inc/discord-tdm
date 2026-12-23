@@ -69,6 +69,7 @@ import * as dmDelivery from "./cases/260-dm-delivery.tdm";
 import * as dmPipeline from "./cases/265-dm-pipeline.tdm";
 import * as threadForum from "./cases/270-thread-forum.tdm";
 import * as webhookRoutes from "./cases/275-webhook-routes.tdm";
+import * as voiceRtp from "./cases/280-voice-rtp.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -122,6 +123,7 @@ const names: string[] = [
   "tests/cases/265-dm-pipeline.tdm",
   "tests/cases/270-thread-forum.tdm",
   "tests/cases/275-webhook-routes.tdm",
+  "tests/cases/280-voice-rtp.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -176,6 +178,7 @@ const runners: (() => any)[] = [
   dmPipeline.run,
   threadForum.run,
   webhookRoutes.run,
+  voiceRtp.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

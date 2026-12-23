@@ -16,7 +16,9 @@ carries `bitrate`, `userLimit`, `rtcRegion` and `videoQualityMode` with the
 setters Discord accepts, `VoiceRegion` and `fetchVoiceRegions()` read the region
 list, and `voiceStateUpdate` arrives as a `VoiceState` and is cached per guild.
 Voice *audio* — joining a voice connection, sending or receiving Opus — is not
-implemented and there is no call that pretends to be.
+implemented and there is no call that pretends to be. What can be measured
+without a token — the Opus round trip and the RTP packet layout — is in
+[`voice/`](voice/README.md); see [Known gaps](#known-gaps).
 
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
@@ -146,9 +148,9 @@ claim fails a command rather than misinforming a reader.
 | --- | --- |
 | exported classes in `src/` | 123 |
 | class members | 1662 |
-| case files under `tests/cases/` | 51 |
-| case areas | 436 |
-| assertions | 3697 |
+| case files under `tests/cases/` | 52 |
+| case areas | 445 |
+| assertions | 3752 |
 
 | events in `Events` | 85 |
 | reference classes | 206 |
@@ -1062,12 +1064,24 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/main.tdm` | A runnable bot: token from `DISCORD_TOKEN`, two example commands, signal shutdown |
 | `src/namespace.tdm` | Fills `Discord`'s static members (`Discord.Bot`, `Discord.Intents`, `Discord.slash`, …) |
 | `src/index.tdm` | Public re-exports |
+| `voice/` | RTP framing for voice, the offline Opus and RTP tools, their fixture, and the two FFI acceptance programs — [`voice/README.md`](voice/README.md) |
 
 ## Known gaps
 
 - Voice **audio** is excluded: there is no voice connection, no UDP voice
   socket and no Opus, so a bot cannot join a channel and speak. Voice channels,
   their settings and voice state are modelled — see the note at the top.
+- **Why voice audio is excluded, and what is proved anyway.** The offline half
+  is in `voice/`: the Opus round trip measured against libopus and ffmpeg, and
+  the RTP packet layout Discord puts around the cipher, with the numbers and the
+  commands that produced them in [`voice/README.md`](voice/README.md). The live
+  half is not built, and the reason is DAVE: a Discord call is an MLS group, an
+  unencrypted client is not a participant in it, and DAVE is `libdave`, which a
+  Tandem program can reach only through FFI — and the runtime has no
+  foreign-function door yet. That door is what stands between this repository
+  and a bot that can join a call. The live path is unproven because a test-bot
+  token is not available to join one with, so nothing here claims a channel
+  join, a handshake or encrypted audio.
 - Sharding runs each shard as its own OS process by default (`ShardingManager`
   forks the bot again with `SHARD_ID`/`SHARD_COUNT` set); `.coroutines()` runs
   the shards in one process instead. The fork/exec path itself has no offline

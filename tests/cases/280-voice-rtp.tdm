@@ -1,0 +1,144 @@
+// The packet layout around Discord's voice cipher: header, nonce, wire framing.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/260-voice-rtp.tdm
+//
+// Every expected byte here comes from voice/fixtures/rtp-packets.json, which
+// voice/tools/rtp_fixture.py made and verified with libsodium, then re-checked
+// with OpenSSL through node (AES-256-GCM) and with Go's x/crypto
+// (XChaCha20-Poly1305). The fixture's own documentation is in that tool.
+//
+// What this proves: a Tandem program computes the same header, the same nonce
+// and the same datagram as three independent implementations of Discord's
+// transport. What it does not prove, and cannot until the runtime grows a
+// foreign-function door, is the cipher: `rtp.tdm` has no AEAD, so the
+// ciphertext in these assertions is a constant read from the fixture rather
+// than something this program produced.
+
+import { area, check, eq } from "../support/harness.tdm";
+import {
+  AES_GCM, XCHACHA, PAYLOAD_TYPE, HEADER_BYTES, TAG_BYTES, TAIL_BYTES,
+  keyBytes, nonceBytes, header, nonce, packet, parse, be16, be32, hex, unhex,
+  sameBytes, nextSequence, nextTimestamp, check as checkFields,
+} from "../../voice/rtp.tdm";
+
+const fixture: any = JSON.parse(fs.readFile("voice/fixtures/rtp-packets.json"));
+
+fn caught(body: () => void): boolean {
+  try {
+    body();
+    return false;
+  } catch (e) {
+    return true;
+  }
+}
+
+export async fn run(): void {
+  await area("the fixture is the shape this test assumes", () => {
+    check(fixture.packets.length > 0, "the fixture has packets");
+    check(fixture.profile.payload_type === PAYLOAD_TYPE, "the profile names payload type 120");
+    eq(fixture.profile.modes.length, 2, "two encryption modes");
+    check(fixture.profile.modes.includes(AES_GCM), "the profile lists AES-256-GCM");
+    check(fixture.profile.modes.includes(XCHACHA), "the profile lists XChaCha20-Poly1305");
+    const modes: string[] = [];
+    for (const p of fixture.packets) {
+      if (!modes.includes(p.mode)) { modes.push(p.mode); }
+    }
+    eq(modes.length, 2, "the packets cover both modes");
+  });
+
+  await area("mode widths", () => {
+    eq(nonceBytes(AES_GCM), 12, "AES-256-GCM nonce is 12 bytes");
+    eq(nonceBytes(XCHACHA), 24, "XChaCha20-Poly1305 nonce is 24 bytes");
+    eq(keyBytes(AES_GCM), 32, "AES-256-GCM key is 32 bytes");
+    eq(keyBytes(XCHACHA), 32, "XChaCha20-Poly1305 key is 32 bytes");
+    check(caught(() => { nonceBytes("xsalsa20_poly1305"); }), "an old xsalsa mode is refused, not guessed");
+  });
+
+  await area("big-endian packing", () => {
+    eq(hex(be16(0)), "0000", "be16 of 0");
+    eq(hex(be16(0x1234)), "1234", "be16 of 0x1234");
+    eq(hex(be16(65535)), "ffff", "be16 of 65535");
+    eq(hex(be32(0)), "00000000", "be32 of 0");
+    eq(hex(be32(0xdeadbeef)), "deadbeef", "be32 of 0xdeadbeef");
+    eq(hex(be32(4294967295)), "ffffffff", "be32 of 2^32-1");
+    eq(hex(be32(4294967280)), "fffffff0", "be32 near the counter ceiling");
+  });
+
+  await area("header, nonce and wire bytes match the reference", () => {
+    for (const p of fixture.packets) {
+      const label: string = p.mode + " seq " + String(p.sequence) + " counter " + String(p.counter);
+      eq(hex(header(p.sequence, p.timestamp, p.ssrc)), p.header_hex, label + ": header");
+      eq(hex(nonce(p.mode, p.counter)), p.nonce_hex, label + ": nonce");
+      eq(hex(packet(p.mode, p.sequence, p.timestamp, p.ssrc, p.counter,
+        unhex(p.ciphertext_hex))), p.wire_hex, label + ": whole datagram");
+    }
+  });
+
+  await area("the header says what it is", () => {
+    const bytes: number[] = header(1, 960, 1);
+    eq(bytes.length, HEADER_BYTES, "12 bytes");
+    eq(bytes[0], 0x80, "version 2, no padding, no extension, no CSRC");
+    eq(bytes[1], 0x78, "marker clear, payload type 120");
+    for (const p of fixture.packets) {
+      const bytes: number[] = unhex(p.header_hex);
+      eq(bytes.length, HEADER_BYTES, "fixture header is 12 bytes");
+      eq(bytes[0], 0x80, "fixture header version 2");
+      eq(bytes[1], 0x78, "fixture header payload type 120");
+      eq(p.wire_hex.length, (HEADER_BYTES + unhex(p.ciphertext_hex).length + TAIL_BYTES) * 2,
+        "the datagram is header + body + counter");
+      check(unhex(p.ciphertext_hex).length >= TAG_BYTES + 1, "the body carries a tag and a frame");
+    }
+  });
+
+  await area("a parsed datagram gives its fields back", () => {
+    for (const p of fixture.packets) {
+      const wire: number[] = unhex(p.wire_hex);
+      const got: any = parse(wire);
+      check(got.ok, "parse accepts the fixture datagram");
+      eq(got.sequence, p.sequence, "sequence survives the round trip");
+      eq(got.timestamp, p.timestamp, "timestamp survives the round trip");
+      eq(got.ssrc, p.ssrc, "ssrc survives the round trip");
+      eq(got.counter, p.counter, "the counter off the tail is the one that was sent");
+      eq(hex(got.body), p.ciphertext_hex, "the body is the ciphertext and its tag");
+      check(sameBytes(got.body, unhex(p.ciphertext_hex)), "sameBytes agrees with the hex");
+    }
+  });
+
+  await area("a malformed datagram is an answer, not an exception", () => {
+    const good: number[] = unhex(fixture.packets[0].wire_hex);
+    const short: number[] = [];
+    for (let i = 0; i < HEADER_BYTES + TAG_BYTES + TAIL_BYTES; i++) { short.push(good[i]); }
+    eq(parse(short).ok, false, "a 32-byte datagram is too short");
+    const wrongVersion: number[] = [];
+    for (const b of good) { wrongVersion.push(b); }
+    wrongVersion[0] = 0x40;
+    eq(parse(wrongVersion).ok, false, "version 1 is refused");
+    const wrongType: number[] = [];
+    for (const b of good) { wrongType.push(b); }
+    wrongType[1] = 0x6f;
+    eq(parse(wrongType).ok, false, "payload type 111 is refused");
+    const empty: number[] = [];
+    eq(parse(empty).ok, false, "an empty datagram is refused");
+  });
+
+  await area("the fields that go on the wire are range checked", () => {
+    check(caught(() => { checkFields(AES_GCM, 65536, 0, 1, 1); }), "sequence 65536 is refused");
+    check(caught(() => { checkFields(AES_GCM, 0, -1, 1, 1); }), "a negative timestamp is refused");
+    check(caught(() => { checkFields(AES_GCM, 0, 0, 4294967296, 1); }), "ssrc 2^32 is refused");
+    check(caught(() => { checkFields(AES_GCM, 0, 0, 1, 0); }), "counter 0 is refused: it is never a nonce");
+    check(caught(() => { checkFields(AES_GCM, 0, 0, 1, 4294967296); }), "counter 2^32 is refused");
+    check(caught(() => { nonce(AES_GCM, 0); }), "a zero nonce cannot be built");
+    check(caught(() => { hex([256]); }), "256 is not a byte");
+    check(caught(() => { hex([1.5]); }), "1.5 is not a byte");
+    check(caught(() => { unhex("abc"); }), "odd-length hex is refused");
+    check(caught(() => { packet(AES_GCM, 0, 0, 1, 1, [1, 2, 3]); }), "a body shorter than the tag is refused");
+  });
+
+  await area("a sender's clock and sequence", () => {
+    eq(nextSequence(0), 1, "sequence advances by one");
+    eq(nextSequence(65535), 0, "sequence wraps at 16 bits");
+    eq(nextTimestamp(0), 960, "timestamp advances 20 ms of 48 kHz samples");
+    eq(nextTimestamp(4294967280), 944, "timestamp wraps at 32 bits");
+    eq(nextTimestamp(0) / 48, 20, "960 samples is 20 ms");
+  });
+}

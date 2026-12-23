@@ -1,0 +1,103 @@
+// dave-frame.tdm - the smallest program that gets a DAVE frame out.
+//
+// NOT YET RUNNABLE: it has never compiled, and it does not pass until libdave
+// answers through the FFI door. The five calls below are `extern "C"` in
+// discord/libdave's `cpp/includes/dave/dave.h` (651 lines, read 2026-12-23):
+// daveEncryptorCreate, daveEncryptorAssignSsrcToCodec, daveEncryptorHasKeyRatchet,
+// daveEncryptorGetMaxCiphertextByteSize, daveEncryptorEncrypt - plus the destroy.
+//
+// What it can prove and what it cannot, stated before the code:
+//
+//   It CAN prove the encryptor path across the C boundary with no MLS group:
+//   create an encryptor, tell it SSRC 1 is Opus, encrypt one 16-byte frame, get
+//   a frame back. With no key ratchet the encryptor is in pass-through mode, so
+//   what comes back is DAVE's unencrypted frame - the marker and the frame
+//   itself, which is a real DAVE frame and not a stand-in for one.
+//
+//   It CANNOT prove encryption. A ratchet only comes from
+//   daveSessionGetKeyRatchet(session, userId), a session only joins a group
+//   through an MLS Welcome from a peer, and a peer needs a live voice channel -
+//   which needs a bot token this crew does not have. So the encrypted half of
+//   this path is unproven until someone runs it against a real call, and this
+//   file does not claim otherwise.
+//
+// The declarations follow the FFI lane's prototype of 2026-12-23; the opaque
+// `handle` and the `bytes` buffer are the two shapes it did not carry yet.
+
+extern "c" fn daveEncryptorCreate(): handle;
+extern "c" fn daveEncryptorDestroy(encryptor: handle): void;
+extern "c" fn daveEncryptorAssignSsrcToCodec(encryptor: handle, ssrc: u32, codec: i32): void;
+extern "c" fn daveEncryptorHasKeyRatchet(encryptor: handle): boolean;
+extern "c" fn daveEncryptorGetMaxCiphertextByteSize(encryptor: handle, mediaType: i32,
+    frameSize: u64): u64;
+extern "c" fn daveEncryptorEncrypt(encryptor: handle, mediaType: i32, ssrc: u32,
+    frame: bytes, frameLength: u64, out: bytes, capacity: u64,
+    bytesWritten: out u64): i32;
+
+const MEDIA_TYPE_AUDIO: i32 = 0;     // DAVE_MEDIA_TYPE_AUDIO
+const CODEC_OPUS: i32 = 1;           // DAVE_CODEC_OPUS
+const RESULT_SUCCESS: i32 = 0;       // DAVE_ENCRYPTOR_RESULT_CODE_SUCCESS
+const SSRC: u32 = 1;
+const FRAME_BYTES: u64 = 16;
+
+let passed: i32 = 0;
+let failed: i32 = 0;
+
+fn check(ok: boolean, label: string): void {
+  if (ok) { passed++; return; }
+  failed++;
+  println("FAIL: " + label);
+}
+
+export async fn run(): void {
+  let encryptor: handle = 0;
+  unsafe {
+    encryptor = daveEncryptorCreate();
+  }
+  check(encryptor !== 0, "daveEncryptorCreate returned a handle");
+
+  unsafe {
+    daveEncryptorAssignSsrcToCodec(encryptor, SSRC, CODEC_OPUS);
+  }
+
+  let hasRatchet: boolean = true;
+  unsafe {
+    hasRatchet = daveEncryptorHasKeyRatchet(encryptor);
+  }
+  // No session, no Welcome, no ratchet: this is the pass-through case, and it
+  // is the only way to reach the encryptor without a live call.
+  check(!hasRatchet, "with no MLS session there is no key ratchet");
+
+  const frame: bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  let capacity: u64 = 0;
+  unsafe {
+    capacity = daveEncryptorGetMaxCiphertextByteSize(encryptor, MEDIA_TYPE_AUDIO, FRAME_BYTES);
+  }
+  check(capacity >= FRAME_BYTES, "the output buffer can hold the frame and its overhead");
+
+  let out: bytes = [];
+  let written: u64 = 0;
+  let result: i32 = 1;
+  unsafe {
+    result = daveEncryptorEncrypt(encryptor, MEDIA_TYPE_AUDIO, SSRC, frame, FRAME_BYTES,
+      out, capacity, written);
+  }
+  check(result === RESULT_SUCCESS, "daveEncryptorEncrypt returned success");
+  // A DAVE frame carries a header: framing bytes ahead of the media. Pass-through
+  // keeps the media intact behind it, so the bytes written exceed the frame and
+  // the plaintext is still in there. Both are properties of the format, not
+  // guesses about a particular build.
+  check(written > FRAME_BYTES, "the DAVE frame is longer than the media inside it");
+  check(written <= capacity, "the DAVE frame fits the buffer the library asked for");
+
+  unsafe {
+    daveEncryptorDestroy(encryptor);
+  }
+
+  println("passed=" + String(passed) + " failed=" + String(failed));
+  println("unproven here: any frame encrypted with a key ratchet, which needs an MLS");
+  println("group and therefore a live call.");
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
