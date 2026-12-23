@@ -3,7 +3,20 @@
 A Discord bot library for [Tandem](../tandem): it gives a bot the shape
 discord.js taught everyone — guilds, channels, messages, interactions — in
 Tandem's own vocabulary, for people writing Tandem bots who would rather not
-carry TypeScript and a `node_modules` tree. Voice is out of scope.
+carry TypeScript and a `node_modules` tree.
+
+**Docs status:** documents discord-tdm against Tandem 4.12.1, checked against
+the tree at `40ac774`. `./tools/parity-count.sh --check` holds every number in
+[Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
+stale count fails a command rather than misinforming a reader.
+
+**Voice** means two different things here, so this page says which one it has.
+Voice *channels* are modelled and voice *state* is tracked: `VoiceChannel`
+carries `bitrate`, `userLimit`, `rtcRegion` and `videoQualityMode` with the
+setters Discord accepts, `VoiceRegion` and `fetchVoiceRegions()` read the region
+list, and `voiceStateUpdate` arrives as a `VoiceState` and is cached per guild.
+Voice *audio* — joining a voice connection, sending or receiving Opus — is not
+implemented and there is no call that pretends to be.
 
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
@@ -18,7 +31,8 @@ on any of them is the same one-line option.
 
 ## Requirements
 
-- The Tandem compiler: `../tandem/bin/tandem` (build it with `make` there).
+- The Tandem compiler, 4.12.1 or newer: `../tandem/bin/tandem` (build it with
+  `make` there, or install a release).
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
@@ -131,11 +145,12 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 114 |
-| class members | 1567 |
-| case files under `tests/cases/` | 47 |
-| case areas | 395 |
-| assertions | 3436 |
+| exported classes in `src/` | 122 |
+| class members | 1653 |
+| case files under `tests/cases/` | 49 |
+| case areas | 418 |
+| assertions | 3581 |
+
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -513,6 +528,31 @@ events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
 
+### Direct messages
+
+A DM is a channel with one recipient, and the door to it hangs off the person
+rather than the client: `user.createDM()` posts to Discord and answers the
+`DMChannel`, `user.dmChannel` answers the conversation the cache already holds
+(`null` when there is none), and `user.deleteDM()` closes it. A `GuildMember`
+answers both from the user behind them, so a bot that greets a new member never
+has to look the user up first.
+
+```tandem
+import { DMChannel, GuildMember } from "./src/index.tdm";
+
+const member: GuildMember = guild.members.get(id);
+const dm: DMChannel = member.createDM();     // POST, the channel comes back
+dm.send({ content: "welcome" });
+
+const open: any = member.dmChannel;          // null when no DM is cached
+if (open !== null) { member.deleteDM(); }    // DELETE, by the user's id
+```
+
+`DMChannel` extends `TextChannel`, so everything a text channel does — `send`,
+typing, pins, the message cache — works there unchanged, and `recipient` is the
+`User` at the other end. Cases 112 and 117 pin the four calls and the route each
+one takes.
+
 ### What a message carries
 
 A message's attachments, stickers and reactions are plain arrays, read in the
@@ -883,6 +923,58 @@ Dispatch itself does not pay for waiting collectors: with 1,000 registered, one
 INTERACTION_CREATE frame still costs 5.0 µs (it cost 199.7 µs before the
 per-message index — every frame scanned every collector).
 
+### Direct messages
+
+A DM is a channel like any other for reading: `user.createDM()` opens it, a
+`MESSAGE_CREATE` from one reaches `Events.MessageCreate` exactly as a guild
+message does, and `message.reply` and `message.react` work with no guild. What
+is different is writing to people on purpose, so that is what `DMSuite` adds: a
+gate, a queue and a typed failure.
+
+```tandem
+import { DMSuite, dmCommand, dmSettingsCommand } from "./src/index.tdm";
+
+const dms = new DMSuite(bot, { store: "./dm-gate.json" }).attach();
+
+bot.mount(dmCommand(dms), dmSettingsCommand(dms.gate));
+
+await dms.send(userId, embed().title("Your order shipped"));  // needs an opt-in
+const answer = await dms.conversation(userId).ask("Which size?");
+```
+
+- **The gate.** `send` is the unsolicited call and it needs an opt-in, recorded
+  per user in the `store` file so it survives a restart. `dmSettingsCommand`
+  gives people `/dm-settings opt-in` and `/dm-settings opt-out`, `optInButton`
+  does the same as a click, and `optOut` takes effect on the next attempt, not
+  on the next restart. A per-user cooldown (`cooldownMs`, a minute by default)
+  stops two features writing back to back. `replyTo` is the in-conversation
+  call and skips the gate, because the person wrote first.
+- **The queue.** One lane per recipient, so two features that both write to one
+  person land in the order they were asked. Each lane spends Discord's
+  five-messages-a-second budget itself, waits the reset when a response says
+  `x-ratelimit-remaining: 0`, repeats a 429 after exactly the `retry_after`
+  Discord named, and backs off on 5xx with jitter. A burst of ten at an empty
+  channel takes one window, not two.
+- **The failure.** Anything that does not land throws `DMDeliveryError`, whose
+  `kind` is what a caller switches on: `blocked` (50007 - DMs closed, or the
+  bot is blocked), `unknown-user`, `invalid`, `server`, `rate-limited`,
+  `not-opted-in`, `cooldown`. `retryable` says whether trying again could work,
+  and `toString()` is one line, never a stack.
+- **Inbound.** `attach` listens once, routes only DMs (a guild message is the
+  client's business), fetches a channel it has not cached to learn its type,
+  then runs middleware, message listeners and text commands - the same stages a
+  guild message goes through. `command("!order", handler, { cooldownMs })`
+  gives a DM command its own cooldown; a conversation in flight for that person
+  takes the message first, so a command never fires mid-flow.
+- **Group DMs.** Discord does not let a bot take part in one. A group channel
+  that arrives anyway is reported as a `group-dm` error rather than handled
+  halfway.
+
+`tests/live/dm-live.tdm` is the same suite against the real API: it opens a DM,
+waits for a reply through the gateway, sends ten at once and prints the elapsed
+time, and asks a blocked account for a message so the typed error can be seen.
+It needs a token and a recipient id and is not part of CI.
+
 ## An example bot
 
 `examples/ticket-bot.tdm` is a complete one: subcommands, a button, a select
@@ -941,12 +1033,15 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
+| `src/dm.tdm` | `DMSuite`: the gate, the per-recipient queue, typed delivery errors, conversations, `/dm` and `/dm-settings` |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
 | `src/index.tdm` | Public re-exports |
 
 ## Known gaps
 
-- Voice is excluded.
+- Voice **audio** is excluded: there is no voice connection, no UDP voice
+  socket and no Opus, so a bot cannot join a channel and speak. Voice channels,
+  their settings and voice state are modelled — see the note at the top.
 - Sharding is in-process (`Shards` runs N gateway connections in one event
   loop). Cross-process sharding is now possible with the `os` module but is
   not implemented.

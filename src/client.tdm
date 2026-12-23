@@ -1515,6 +1515,14 @@ export class Discord extends Client {
   static gallery: any = null;
   static thumb: any = null;
   static separator: any = null;
+  static DMSuite: any = null;
+  static DMGate: any = null;
+  static DMQueue: any = null;
+  static DMDecision: any = null;
+  static DMConversation: any = null;
+  static DMDeliveryError: any = null;
+  static dmCommand: any = null;
+  static dmSettingsCommand: any = null;
   static file: any = null;
 }
 

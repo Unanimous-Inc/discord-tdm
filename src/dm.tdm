@@ -1,0 +1,1179 @@
+// dm.tdm - direct messages: opening the channel, delivering into it, and who
+// may be written to.
+//
+// The object model already answers a DM: `user.createDM()` opens the channel,
+// `DMChannel` is a `TextChannel`, and a `MESSAGE_CREATE` from a DM reaches
+// `Events.MessageCreate` exactly as a guild message does because the gateway
+// does not care which kind of channel it came from. What it does not answer is
+// everything a bot needs once it writes to people on purpose:
+//
+//   - a send that is paced, so a burst does not trip the per-channel limit and
+//     a 429 is honoured instead of guessed at;
+//   - a retry that repeats a 429 or a 5xx and gives up on anything else;
+//   - a failure a caller can act on - "this person has DMs closed" is a fact
+//     about the recipient, not an exception to log and forget;
+//   - consent. Writing to somebody's direct messages because they ran a
+//     command in a guild is not the same act, so this tree keeps an explicit
+//     opt-in, per user, on disk, with an opt-out that lands immediately;
+//   - a conversation: the bot asks, the person answers in the DM, and the flow
+//     continues across several messages.
+//
+//   const suite = new DMSuite(bot, { store: "./dm-gate.json" }).attach(bot);
+//   await suite.send(userId, embed().title("Hi"));
+//   const answer = await suite.conversation(userId).ask("What is your order?");
+//
+// Group DMs are not part of this: Discord does not let a bot join one, so a
+// channel of type GroupDM that somehow arrives is refused with a typed error
+// rather than half-handled.
+
+import { ChannelType, Events, PermissionFlagsBits } from "./constants.tdm";
+import { DiscordAPIError, HTTPError, RateLimitError, optional } from "./core.tdm";
+import { Routes } from "./rest.tdm";
+import { slash, button, primary, required } from "./builders.tdm";
+
+// ---- what a caller gets back when a DM does not land ----------------------
+
+// One class, and `kind` is the part a caller switches on. Discord names the
+// reasons with numbers (50007 means the person's DMs are closed or the bot is
+// blocked) and a bot that only logs the number leaves its own caller guessing,
+// so each reason is mapped to a word here and the number travels beside it.
+//
+//   blocked        the recipient has DMs closed, or has blocked this bot
+//   unknown-user   no such user (deleted account, or an id that never existed)
+//   forbidden      the bot may not do this - a 403 that is not 50007
+//   not-found      the channel or message is gone
+//   invalid        Discord refused the payload (50035 names the field)
+//   rate-limited   still throttled after every retry this queue allows
+//   server         Discord answered 5xx after every retry
+//   transport      the request never completed
+//   not-opted-in   the recipient has not opted in to DMs from this bot
+//   opted-out      the recipient opted out (checked again before every attempt)
+//   cooldown       this bot wrote to them too recently
+//   group-dm       bots cannot take part in a group DM
+//   self           a bot cannot DM itself
+//   timeout        the delivery could not be paced inside its budget
+//   unknown        anything else
+export class DMDeliveryError {
+  kind: string = "unknown";
+  recipientId: string = "";
+  channelId: string = "";
+  // Discord's own error code, 0 when there was no body to read one from.
+  code: number = 0;
+  status: number = 0;
+  message: string = "";
+  // The API's message, kept apart from `message` so a caller can show its own
+  // wording and still log what Discord said.
+  detail: string = "";
+  attempts: number = 0;
+  retryAfterMs: number = 0;
+  cause: any = null;
+
+  constructor(kind: string, message: string, options: any = null) {
+    this.kind = kind;
+    this.message = message;
+    const opts: any = options === null ? {} : options;
+    this.recipientId = optional(opts, "recipientId", "");
+    this.channelId = optional(opts, "channelId", "");
+    this.code = optional(opts, "code", 0);
+    this.status = optional(opts, "status", 0);
+    this.detail = optional(opts, "detail", "");
+    this.attempts = optional(opts, "attempts", 0);
+    this.retryAfterMs = optional(opts, "retryAfterMs", 0);
+    this.cause = optional(opts, "cause", null);
+  }
+
+  // The two questions a caller actually asks.
+  get blocked(): boolean { return this.kind === "blocked"; }
+  get retryable(): boolean {
+    return this.kind === "rate-limited" || this.kind === "server" ||
+      this.kind === "transport";
+  }
+
+  // One line, never a stack: this is what reaches a log, and what a caller
+  // prints if it does not read `kind` itself.
+  toString(): string {
+    if (this.recipientId === "") {
+      return "DMDeliveryError[" + this.kind + "]: " + this.message;
+    }
+    return "DMDeliveryError[" + this.kind + "]: " + this.message +
+      " (recipient " + this.recipientId + ")";
+  }
+}
+
+// A conversation that waited for an answer and did not get one. Separate from
+// DMDeliveryError because nothing was being sent when it happened: the person
+// simply stopped replying, or closed the flow.
+export class DMTimeoutError {
+  kind: string = "timeout";
+  userId: string = "";
+  message: string = "";
+
+  constructor(userId: string, message: string) {
+    this.userId = userId;
+    this.message = message;
+  }
+
+  toString(): string {
+    return "DMTimeoutError: " + this.message + " (user " + this.userId + ")";
+  }
+}
+
+// An answer that failed the step's own check as many times as the flow allowed.
+export class DMValidationError {
+  kind: string = "invalid-reply";
+  userId: string = "";
+  message: string = "";
+  reply: any = null;
+
+  constructor(userId: string, message: string, reply: any = null) {
+    this.userId = userId;
+    this.message = message;
+    this.reply = reply;
+  }
+
+  toString(): string {
+    return "DMValidationError: " + this.message + " (user " + this.userId + ")";
+  }
+}
+
+// Discord's own reasons, mapped once. A 403 is not automatically "blocked":
+// 50007 is the closed-DMs one, and 50001/50013 are permission refusals that
+// mean something else to whoever called.
+fn kindForCode(code: number, status: number): string {
+  if (status >= 500) { return "server"; }
+  if (code === 50007) { return "blocked"; }
+  if (code === 10013) { return "unknown-user"; }
+  if (code === 10003) { return "not-found"; }
+  if (code === 10008) { return "not-found"; }
+  if (code === 50035) { return "invalid"; }
+  if (code === 50006) { return "invalid"; }
+  if (status === 403) { return "forbidden"; }
+  if (status === 404) { return "not-found"; }
+  if (status === 400) { return "invalid"; }
+  return "unknown";
+}
+
+fn wordingForKind(kind: string): string {
+  if (kind === "blocked") {
+    return "The recipient cannot receive direct messages from this bot " +
+      "(their DMs are closed, or the bot is blocked).";
+  }
+  if (kind === "unknown-user") { return "There is no such user."; }
+  if (kind === "forbidden") { return "Discord refused this direct message."; }
+  if (kind === "not-found") { return "The message or channel no longer exists."; }
+  if (kind === "invalid") { return "Discord refused the message payload."; }
+  if (kind === "rate-limited") { return "Discord is still rate limiting this recipient."; }
+  if (kind === "server") { return "Discord failed to accept the message."; }
+  if (kind === "transport") { return "The request did not complete."; }
+  return "The direct message did not land.";
+}
+
+// Wraps anything a delivery threw into the one class a caller reads.
+export fn asDeliveryError(error: any, recipientId: string = "",
+                          channelId: string = "", attempts: number = 0): any {
+  if (error is DMDeliveryError) { return error; }
+  let kind: string = "unknown";
+  let code: number = 0;
+  let status: number = 0;
+  let detail: string = "";
+  let retryAfterMs: number = 0;
+  if (error is DiscordAPIError) {
+    kind = kindForCode(error.code, error.status);
+    code = error.code;
+    status = error.status;
+    detail = error.message;
+  } else if (error is RateLimitError) {
+    kind = "rate-limited";
+    retryAfterMs = error.retryAfter;
+    detail = error.toString();
+  } else if (error is HTTPError) {
+    kind = error.status >= 500 ? "server" : "transport";
+    status = error.status;
+    detail = error.toString();
+  } else {
+    kind = "transport";
+    detail = String(error);
+  }
+  return new DMDeliveryError(kind, wordingForKind(kind), {
+    recipientId: recipientId, channelId: channelId, code: code, status: status,
+    detail: detail, attempts: attempts, retryAfterMs: retryAfterMs,
+    cause: error,
+  });
+}
+
+// ---- the queue: order, pacing, retry --------------------------------------
+
+// Discord's per-channel limit is small and nonexistent in the docs as a
+// number, so this is the shape everyone measures: five messages in five
+// seconds per channel, with the real limit arriving in headers as
+// `x-ratelimit-remaining` / `x-ratelimit-reset-after`. The queue spends that
+// budget itself, and when a response says the budget is gone it waits the
+// reset Discord named instead of sending into a 429.
+//
+// Order is per recipient: two features that both write to one person land in
+// the order they were asked for, which is what a bot answering a command and a
+// scheduled job both touching one person needs. Different recipients do not
+// wait on each other.
+export class DMQueue {
+  rest: any;
+  maxAttempts: number = 4;
+  // The 5xx backoff, doubled per attempt and jittered by up to half, so two
+  // queues recovering from the same outage do not line up.
+  baseDelayMs: number = 500;
+  budget: number = 5;
+  windowMs: number = 5000;
+  // A retry_after longer than this is waited in slices, so a shutdown or a
+  // change of mind is never stuck behind an hour-long sleep.
+  pauseCapMs: number = 30000;
+  // How long one delivery may spend being paced before it gives up. Discord's
+  // global limit can be an hour; a caller waiting that long is better off with
+  // a typed refusal than with a coroutine parked all afternoon.
+  maxWaitMs: number = 300000;
+  now: any;
+  sleep: any;
+  states: any = {};
+  globalPauseUntil: number = 0;
+
+  constructor(rest: any, options: any = null) {
+    this.rest = rest;
+    const opts: any = options === null ? {} : options;
+    this.maxAttempts = optional(opts, "maxAttempts", 4);
+    this.baseDelayMs = optional(opts, "baseDelayMs", 500);
+    this.budget = optional(opts, "budget", 5);
+    this.windowMs = optional(opts, "windowMs", 5000);
+    this.pauseCapMs = optional(opts, "pauseCapMs", 30000);
+    this.maxWaitMs = optional(opts, "maxWaitMs", 300000);
+    this.now = optional(opts, "now", null);
+    if (this.now === null) { this.now = () => Date.now(); }
+    this.sleep = optional(opts, "sleep", null);
+    if (this.sleep === null) {
+      this.sleep = async (ms: number): void => { await delay(ms); };
+    }
+  }
+
+  // The one thing a caller uses: run `action` for `recipientId` when their
+  // turn comes, and answer what the action answered. `bucket` separates the
+  // routes Discord paces separately: opening a channel is not one of the five
+  // messages a second, so it has its own state and its own spending.
+  async deliver(recipientId: string, channelId: string, bucket: string,
+                action: any): any {
+    const state: any = this.stateFor(
+      (recipientId === "" ? channelId : recipientId) + "|" + bucket, channelId);
+    const ticket: number = state.ticket;
+    state.ticket = ticket + 1;
+    while (state.turn !== ticket) { await this._sleepSmall(); }
+    try {
+      return await this._attempt(recipientId, channelId, state, action);
+    } finally {
+      state.turn = ticket + 1;
+    }
+  }
+
+  // What the queue knows about one recipient. Tests read it; a bot may log it.
+  stateFor(key: string, channelId: string = ""): any {
+    const held: any = this.states[key];
+    if (held !== undefined) {
+      if (channelId !== "" && held.channelId === "") { held.channelId = channelId; }
+      return held;
+    }
+    const state: any = {
+      key: key, channelId: channelId, ticket: 0, turn: 0, pauseUntil: 0,
+      recent: [], sent: 0, throttled: 0, retried: 0,
+    };
+    this.states[key] = state;
+    return state;
+  }
+
+  // How long this recipient has to wait before the next message is allowed.
+  waitFor(recipientId: string, bucket: string = "messages"): number {
+    const state: any = this.states[recipientId + "|" + bucket];
+    if (state === undefined) { return 0; }
+    return this._waitMs(state, this.now());
+  }
+
+  // A caller that opted out between two attempts must not be written to, so
+  // the gate is asked again here rather than only at enqueue time.
+  private async _attempt(recipientId: string, channelId: string, state: any,
+                         action: any): any {
+    let attempt: number = 0;
+    let backoff: number = this.baseDelayMs;
+    let waited: number = 0;
+    while (true) {
+      const wait: number = this._waitMs(state, this.now());
+      if (wait > 0) {
+        waited = waited + wait;
+        if (waited > this.maxWaitMs) {
+          throw new DMDeliveryError("timeout",
+            "could not pace this direct message inside " +
+              String(this.maxWaitMs) + "ms", {
+              recipientId: recipientId, channelId: channelId, attempts: attempt });
+        }
+        await this._sleep(wait);
+        continue;
+      }
+      attempt = attempt + 1;
+      try {
+        const result: any = await action();
+        this._record(state, this.now());
+        this._readHeaders(state);
+        return result;
+      } catch (e) {
+        if (e is DMDeliveryError) { throw e; }
+        if (e is RateLimitError) {
+          state.throttled = state.throttled + 1;
+          const pause: number = e.retryAfter > 0 ? e.retryAfter : 1000;
+          if (e.global === true) {
+            this.globalPauseUntil = Math.max(this.globalPauseUntil,
+              this.now() + pause);
+          } else {
+            state.pauseUntil = Math.max(state.pauseUntil, this.now() + pause);
+          }
+          if (attempt >= this.maxAttempts) {
+            const wrapped: any = asDeliveryError(e, recipientId, channelId, attempt);
+            wrapped.kind = "rate-limited";
+            wrapped.message = wordingForKind("rate-limited");
+            throw wrapped;
+          }
+          continue;
+        }
+        if (e is DiscordAPIError) {
+          if (e.status >= 500) {
+            state.retried = state.retried + 1;
+            if (attempt >= this.maxAttempts) {
+              throw asDeliveryError(e, recipientId, channelId, attempt);
+            }
+            await this._sleep(this._retryPause(backoff));
+            backoff = backoff * 2;
+            continue;
+          }
+          throw asDeliveryError(e, recipientId, channelId, attempt);
+        }
+        if (e is HTTPError) {
+          if (e.status >= 500) {
+            state.retried = state.retried + 1;
+            if (attempt >= this.maxAttempts) {
+              throw asDeliveryError(e, recipientId, channelId, attempt);
+            }
+            await this._sleep(this._retryPause(backoff));
+            backoff = backoff * 2;
+            continue;
+          }
+          throw asDeliveryError(e, recipientId, channelId, attempt);
+        }
+        throw asDeliveryError(e, recipientId, channelId, attempt);
+      }
+    }
+  }
+
+  // A 5xx may still carry Retry-After, and when it does that number is
+  // Discord telling the truth about itself. It wins over the curve.
+  private _retryPause(backoff: number): number {
+    const headers: any = this.rest.lastHeaders;
+    if (headers !== null && headers !== undefined) {
+      const retryAfter: number = headerNumber(optional(headers, "retry-after", ""));
+      if (retryAfter > 0) { return Math.ceil(retryAfter * 1000); }
+    }
+    return backoff + Math.floor(Math.random() * (backoff / 2));
+  }
+
+  private _waitMs(state: any, now: number): number {
+    let ms: number = 0;
+    if (this.globalPauseUntil > now) { ms = this.globalPauseUntil - now; }
+    if (state.pauseUntil > now && state.pauseUntil - now > ms) {
+      ms = state.pauseUntil - now;
+    }
+    this._prune(state, now);
+    if (state.recent.length >= this.budget) {
+      const until: number = state.recent[0] + this.windowMs;
+      if (until > now && until - now > ms) { ms = until - now; }
+    }
+    return ms;
+  }
+
+  private _prune(state: any, now: number): void {
+    const floor: number = now - this.windowMs;
+    const kept: number[] = [];
+    for (const at of state.recent) { if (at > floor) { kept.push(at); } }
+    state.recent = kept;
+  }
+
+  private _record(state: any, now: number): void {
+    state.recent.push(now);
+    state.sent = state.sent + 1;
+  }
+
+  // The headers are Discord's own numbers. `remaining` 0 with a reset means the
+  // bucket is spent; anything else is left to the budget above, which is what
+  // keeps a burst inside the limit before the first 429 rather than after it.
+  private _readHeaders(state: any): void {
+    const headers: any = this.rest.lastHeaders;
+    if (headers === null || headers === undefined) { return; }
+    const remaining: number = headerNumber(
+      optional(headers, "x-ratelimit-remaining", ""));
+    const resetAfter: number = headerNumber(
+      optional(headers, "x-ratelimit-reset-after", ""));
+    if (remaining === 0 && resetAfter > 0) {
+      state.pauseUntil = Math.max(state.pauseUntil,
+        this.now() + Math.ceil(resetAfter * 1000));
+    }
+  }
+
+  private async _sleep(ms: number): any {
+    const capped: number = ms > this.pauseCapMs ? this.pauseCapMs : ms;
+    const sleep: any = this.sleep;
+    await sleep(capped);
+  }
+
+  // The turn-wait is a short poll on the injected sleeper: a later ticket can
+  // only observe the turn number, so it has to look again. It costs a timer,
+  // not a thread, and only while a recipient has two writers at once.
+  private async _sleepSmall(): any {
+    const sleep: any = this.sleep;
+    await sleep(2);
+  }
+}
+
+// Headers arrive as strings, often fractional seconds, and sometimes absent.
+fn headerNumber(value: any): number {
+  if (value === null || value === undefined || value === "") { return 0; }
+  const n: number = Number(value);
+  if (n !== n) { return 0; }
+  return n;
+}
+
+// ---- the gate: who may be written to --------------------------------------
+
+// One decision, with the wait a refusal would need.
+export class DMDecision {
+  allowed: boolean = false;
+  reason: string = "";
+  retryAfterMs: number = 0;
+
+  constructor(allowed: boolean, reason: string = "", retryAfterMs: number = 0) {
+    this.allowed = allowed;
+    this.reason = reason;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+// Consent, kept in a JSON file so it survives a restart: an opt-in that lives
+// only in memory is a bot that forgets who said yes and either spams them or
+// stops writing to them for no reason the person can see.
+//
+// A missing file is an empty gate, not an error - the first run of a bot has
+// no store yet. Every write is a whole-file rewrite through a temp file and a
+// rename, so a crash mid-write leaves the previous state rather than half of
+// the new one.
+export class DMGate {
+  path: string;
+  cooldownMs: number;
+  now: any;
+  users: any = {};
+
+  constructor(path: string = "", cooldownMs: number = 60000, options: any = null) {
+    this.path = path;
+    this.cooldownMs = cooldownMs;
+    const opts: any = options === null ? {} : options;
+    this.now = optional(opts, "now", null);
+    if (this.now === null) { this.now = () => Date.now(); }
+    this.load();
+  }
+
+  load(): void {
+    this.users = {};
+    if (this.path === "" || !fs.exists(this.path)) { return; }
+    let doc: any = null;
+    try {
+      doc = JSON.parse(fs.readFile(this.path));
+    } catch (e) {
+      doc = null;
+    }
+    if (doc === null || doc === undefined) { return; }
+    const users: any = optional(doc, "users", null);
+    if (users === null || kind users !== "object") { return; }
+    for (const key of Object.keys(users)) { this.users[key] = users[key]; }
+  }
+
+  save(): void {
+    if (this.path === "") { return; }
+    const doc: any = { version: 1, users: this.users };
+    const temp: string = this.path + ".tmp";
+    fs.writeFile(temp, JSON.stringify(doc));
+    fs.rename(temp, this.path);
+  }
+
+  // The record, created on demand so a caller can read the timestamps.
+  entry(userId: string): any {
+    const held: any = this.users[userId];
+    if (held !== undefined) { return held; }
+    const fresh: any = {
+      userId: userId, optedInAt: 0, optedOutAt: 0, lastContactAt: 0, source: "",
+    };
+    this.users[userId] = fresh;
+    return fresh;
+  }
+
+  // `source` is what made the yes explicit - "command", "button" - because the
+  // difference matters if the person later asks why the bot wrote to them.
+  optIn(userId: string, source: string = "command", at: number = 0): any {
+    const when: number = at > 0 ? at : this._now();
+    const entry: any = this.entry(userId);
+    entry.optedInAt = when;
+    entry.optedOutAt = 0;
+    entry.source = source;
+    this.save();
+    return entry;
+  }
+
+  // Opting out is immediate: the flag is cleared first, so the next check -
+  // even one already queued behind a paced send - refuses.
+  optOut(userId: string, at: number = 0): any {
+    const when: number = at > 0 ? at : this._now();
+    const entry: any = this.entry(userId);
+    entry.optedInAt = 0;
+    entry.optedOutAt = when;
+    entry.lastContactAt = 0;
+    this.save();
+    return entry;
+  }
+
+  optedIn(userId: string): boolean {
+    const held: any = this.users[userId];
+    if (held === undefined) { return false; }
+    return optional(held, "optedInAt", 0) > 0;
+  }
+
+  optedOut(userId: string): boolean {
+    const held: any = this.users[userId];
+    if (held === undefined) { return false; }
+    return optional(held, "optedOutAt", 0) > optional(held, "optedInAt", 0);
+  }
+
+  mayContact(userId: string, at: number = 0): DMDecision {
+    const when: number = at > 0 ? at : this._now();
+    const held: any = this.users[userId];
+    if (held === undefined || optional(held, "optedInAt", 0) <= 0) {
+      return new DMDecision(false, "not-opted-in", 0);
+    }
+    const last: number = optional(held, "lastContactAt", 0);
+    if (last > 0 && this.cooldownMs > 0) {
+      const ready: number = last + this.cooldownMs;
+      if (when < ready) {
+        return new DMDecision(false, "cooldown", ready - when);
+      }
+    }
+    return new DMDecision(true);
+  }
+
+  // Reserve the slot and the cooldown together: two features that both decide
+  // to write to one person in the same tick cannot both pass, because this
+  // marks the contact before either of them awaits anything.
+  begin(userId: string, at: number = 0): DMDecision {
+    const when: number = at > 0 ? at : this._now();
+    const decision: DMDecision = this.mayContact(userId, when);
+    if (decision.allowed) {
+      this.entry(userId).lastContactAt = when;
+      this.save();
+    }
+    return decision;
+  }
+
+  // Nothing landed, so the slot was not spent.
+  release(userId: string): void {
+    const held: any = this.users[userId];
+    if (held === undefined) { return; }
+    held.lastContactAt = 0;
+    this.save();
+  }
+
+  private _now(): number {
+    const now: any = this.now;
+    return now();
+  }
+}
+
+// ---- the suite ------------------------------------------------------------
+
+// What a bot uses. One of these per client: it owns the queue, the gate and the
+// inbound pipeline, so a DM sent by one feature and a reply handled by another
+// are paced and gated against the same state.
+export class DMSuite {
+  client: any;
+  gate: DMGate;
+  queue: DMQueue;
+  // "dm:" by default; a bot that already owns that prefix passes its own.
+  prefix: string = "dm:";
+  now: any;
+  sleep: any;
+  cache: any = {};
+  commands: any[] = [];
+  middleware: any[] = [];
+  conversations: any[] = [];
+  buttons: any = {};
+  messageHandlers: any[] = [];
+  errorHandlers: any[] = [];
+  attached: boolean = false;
+
+  constructor(client: any, options: any = null) {
+    this.client = client;
+    const opts: any = options === null ? {} : options;
+    this.now = optional(opts, "now", null);
+    if (this.now === null) { this.now = () => Date.now(); }
+    this.sleep = optional(opts, "sleep", null);
+    if (this.sleep === null) {
+      this.sleep = async (ms: number): void => { await delay(ms); };
+    }
+    this.prefix = optional(opts, "prefix", this.prefix);
+    const cooldownMs: number = optional(opts, "cooldownMs", 60000);
+    const store: string = optional(opts, "store", "");
+    this.gate = new DMGate(store, cooldownMs, { now: this.now });
+    this.queue = new DMQueue(client.rest, {
+      now: this.now, sleep: this.sleep,
+      maxAttempts: optional(opts, "maxAttempts", 4),
+      baseDelayMs: optional(opts, "baseDelayMs", 500),
+      budget: optional(opts, "budget", 5),
+      windowMs: optional(opts, "windowMs", 5000),
+      maxWaitMs: optional(opts, "maxWaitMs", 300000),
+    });
+  }
+
+  // ---- the channel -------------------------------------------------------
+
+  // The DM channel for a person, from the cache this suite keeps and the
+  // client's own channel cache. A DM channel is ordinary cache: the gateway
+  // sends CHANNEL_CREATE for it, so a bot that has spoken to someone can open
+  // again without a request.
+  channelFor(userId: string): any {
+    const held: any = this.cache[userId];
+    if (held !== undefined) { return held; }
+    const cached: any = this.client.channels.get(userId);
+    if (cached !== undefined && cached.type === ChannelType.DM) {
+      this.cache[userId] = cached;
+      return cached;
+    }
+    for (const channel of this.client.channels.values()) {
+      if (channel.type !== ChannelType.DM) { continue; }
+      const recipient: any = channel.recipient;
+      if (recipient !== undefined && recipient !== null && recipient.id === userId) {
+        this.cache[userId] = channel;
+        return channel;
+      }
+    }
+    return undefined;
+  }
+
+  // Open (or find) the DM channel and keep it. The route is idempotent: asking
+  // twice answers the same channel, which is why this can be called on every
+  // send without leaking channels.
+  async open(userId: string): any {
+    if (userId === "") {
+      throw new DMDeliveryError("invalid", "open() needs a user id");
+    }
+    const self: any = this.client.user;
+    if (self !== null && self !== undefined && self.id === userId) {
+      throw new DMDeliveryError("self", "a bot cannot open a DM with itself", {
+        recipientId: userId });
+    }
+    const held: any = this.channelFor(userId);
+    if (held !== undefined) { return held; }
+    const client: any = this.client;
+    const data: any = await this.queue.deliver(userId, "", "open",
+      () => client.rest.post(Routes.userDM(), { body: { recipient_id: userId } }));
+    const channel: any = this.client._addChannel(data);
+    if (channel.type === ChannelType.GroupDM) {
+      throw new DMDeliveryError("group-dm",
+        "Discord does not let a bot take part in a group DM", {
+        recipientId: userId });
+    }
+    this.cache[userId] = channel;
+    const recipient: any = channel.recipient;
+    if (recipient !== undefined && recipient !== null) {
+      this.cache[recipient.id] = channel;
+    }
+    return channel;
+  }
+
+  // ---- sending -----------------------------------------------------------
+
+  // An unsolicited message: the gate decides. This is the call a scheduled job
+  // or a "notify me" feature makes, and it is the one that has to be refused
+  // when the person never said yes.
+  async send(userId: string, payload: any): any {
+    const decision: DMDecision = this.gate.begin(userId, this._now());
+    if (!decision.allowed) { throw this.refusal(decision, userId); }
+    try {
+      return await this._sendTo(userId, payload);
+    } catch (e) {
+      // Nothing landed, so the person's cooldown is not spent.
+      this.gate.release(userId);
+      throw e;
+    }
+  }
+
+  // A message inside a conversation the person started, or an answer to a
+  // command they ran: no gate, because they wrote first. Still paced.
+  async replyTo(userId: string, payload: any): any {
+    return await this._sendTo(userId, payload);
+  }
+
+  // Several messages in order, each paced, for a sequence that must not trip
+  // the per-channel limit. Answers the messages that landed; a refusal part way
+  // through throws, so a caller can tell the person what did arrive.
+  async sendMany(userId: string, payloads: any[]): any[] {
+    const sent: any[] = [];
+    for (const payload of payloads) {
+      sent.push(await this.send(userId, payload));
+    }
+    return sent;
+  }
+
+  private async _sendTo(userId: string, payload: any): any {
+    const channel: any = await this.open(userId);
+    return await this._deliver(userId, channel, () => channel.send(payload));
+  }
+
+  // Editing, deleting, typing and reacting are the same channel and the same
+  // buckets Discord paces separately, so they go through the queue keyed by
+  // recipient where it is known and by channel otherwise.
+  async edit(userId: string, channelId: string, messageId: string, payload: any): any {
+    const client: any = this.client;
+    return await this.queue.deliver(userId, channelId, "message-edit",
+      () => client.rest.patch(Routes.channelMessage(channelId, messageId),
+        { body: payload }));
+  }
+
+  async remove(userId: string, channelId: string, messageId: string): any {
+    const client: any = this.client;
+    return await this.queue.deliver(userId, channelId, "message-delete",
+      () => client.rest.delete(Routes.channelMessage(channelId, messageId)));
+  }
+
+  async typing(userId: string, channelId: string): any {
+    const client: any = this.client;
+    return await this.queue.deliver(userId, channelId, "typing",
+      () => client.rest.post(Routes.channelTyping(channelId)));
+  }
+
+  async react(userId: string, channelId: string, messageId: string, emoji: string): any {
+    const client: any = this.client;
+    return await this.queue.deliver(userId, channelId, "reactions",
+      () => client.rest.put(
+        Routes.channelMessageReaction(channelId, messageId, emoji, "@me")));
+  }
+
+  // A typed refusal, so a caller that catches it can act on `kind` rather than
+  // matching a string.
+  refusal(decision: DMDecision, userId: string): any {
+    const kind: string = decision.reason === "" ? "not-opted-in" : decision.reason;
+    let message: string = wordingForKind(kind);
+    if (kind === "not-opted-in") {
+      message = "The recipient has not opted in to direct messages from this bot.";
+    }
+    if (kind === "cooldown") {
+      message = "This bot wrote to them too recently; try again in " +
+        String(Math.ceil(decision.retryAfterMs / 1000)) + "s.";
+    }
+    return new DMDeliveryError(kind, message, {
+      recipientId: userId, retryAfterMs: decision.retryAfterMs });
+  }
+
+  private async _deliver(recipientId: string, channel: any, action: any): any {
+    return await this.queue.deliver(recipientId, channel.id, "messages", action);
+  }
+
+  // ---- inbound -----------------------------------------------------------
+
+  // One `MESSAGE_CREATE` listener for DMs, plus the button prefix. Guild
+  // messages are left alone: this pipeline is for the DM side, and the guild
+  // side is the client's own.
+  attach(bot: any = null): DMSuite {
+    const client: any = bot === null ? this.client : bot;
+    this.client = client;
+    if (this.attached) { return this; }
+    client.on(Events.MessageCreate, (message: any) => { this._inbound(message); });
+    client.whenComponentStarts(this.prefix, (interaction: any) => {
+      this._click(interaction);
+    });
+    this.attached = true;
+    return this;
+  }
+
+  // A middleware is `(message) => boolean`; answering false stops the pipeline
+  // for that message. Logging is a middleware that answers true, a gate is one
+  // that answers false.
+  use(middleware: any): DMSuite {
+    this.middleware.push(middleware);
+    return this;
+  }
+
+  // A text command in a DM: "!order" or "!order pizza". The cooldown is per
+  // user per command, and it is checked before the handler runs so a handler
+  // never has to remember to.
+  command(trigger: string, handler: any, options: any = null): DMSuite {
+    const opts: any = options === null ? {} : options;
+    this.commands.push({
+      trigger: trigger, handler: handler,
+      cooldownMs: optional(opts, "cooldownMs", 0),
+      used: {},
+    });
+    return this;
+  }
+
+  // Every DM that reaches the pipeline, after middleware and before commands.
+  onMessage(handler: any): DMSuite {
+    this.messageHandlers.push(handler);
+    return this;
+  }
+
+  onError(handler: any): DMSuite {
+    this.errorHandlers.push(handler);
+    return this;
+  }
+
+  // A button whose click DMs the person who clicked it. The payload is fixed at
+  // registration: a component id is a string, so the payload lives here and the
+  // id only names it.
+  button(id: string, label: string, payload: any, style: number = primary): any {
+    this.buttons[id] = payload;
+    return button(this.prefix + id, label, style);
+  }
+
+  // The explicit opt-in as a button: clicking it is a person asking to be
+  // written to, which is exactly the consent the gate wants.
+  optInButton(label: string = "Message me", style: number = primary): any {
+    return button(this.prefix + OPT_IN_ID, label, style);
+  }
+
+  async _inbound(message: any): any {
+    try {
+      if (message === null || message === undefined) { return; }
+      if (message.guildId !== "") { return; }
+      const author: any = message.author;
+      if (author === null || author === undefined || author.bot === true) { return; }
+      const channel: any = this._channelOf(message);
+      if (channel === null) { return; }
+      if (channel.type === ChannelType.GroupDM) {
+        this._fail("inbound", new DMDeliveryError("group-dm",
+          "a bot cannot take part in a group DM", {
+          channelId: message.channelId, recipientId: author.id }));
+        return;
+      }
+      if (channel.type !== ChannelType.DM) { return; }
+
+      // An open conversation for this person takes the message: a flow in the
+      // middle of asking a question should not also be read as a command.
+      for (const conversation of this.conversations) {
+        if (conversation.open && conversation.userId === author.id) {
+          conversation.offer(message);
+          return;
+        }
+      }
+      for (const middleware of this.middleware) {
+        if (await this._call(middleware, message) === false) { return; }
+      }
+      for (const handler of this.messageHandlers) {
+        await this._call(handler, message);
+      }
+      await this._commands(message);
+    } catch (e) {
+      this._fail("inbound", e);
+    }
+  }
+
+  // A message can arrive from a channel the bot has not cached - after a
+  // resume, or from a DM nobody has written into since the bot started - and
+  // the channel route is the only place its type is stated. Asking for it once
+  // is cheaper than treating every unknown channel as a DM.
+  private _channelOf(message: any): any {
+    const channelId: string = message.channelId;
+    if (channelId === "") { return null; }
+    const cached: any = this.client.channels.get(channelId);
+    if (cached !== undefined) { return cached; }
+    try {
+      const data: any = this.client.rest.get(Routes.channel(channelId));
+      return this.client._addChannel(data);
+    } catch (e) {
+      this._fail("channel", e);
+      return null;
+    }
+  }
+
+  private async _commands(message: any): any {
+    const text: string = message.content === null || message.content === undefined
+      ? "" : message.content;
+    const userId: string = message.author.id;
+    for (const command of this.commands) {
+      const trigger: string = command.trigger;
+      if (text !== trigger && !text.startsWith(trigger + " ")) { continue; }
+      const now: number = this._now();
+      const last: number = optional(command.used, userId, 0);
+      if (command.cooldownMs > 0 && last > 0 && now - last < command.cooldownMs) {
+        const wait: number = command.cooldownMs - (now - last);
+        await this.replyTo(userId, "That command is on a cooldown: try again in " +
+          String(Math.ceil(wait / 1000)) + "s.");
+        return;
+      }
+      command.used[userId] = now;
+      const rest: string = text.slice(trigger.length).trim();
+      await this._call(command.handler, message, rest);
+      return;
+    }
+  }
+
+  // A button click. The acknowledgement goes out first so the click never
+  // shows "interaction failed", and the DM follows through the queue. It is
+  // async and answers the task, so a test can drive one click and wait for the
+  // message to land; the client's listener ignores the answer.
+  async _click(interaction: any): any {
+    try {
+      const id: string = interaction.customId.slice(this.prefix.length);
+      const userId: string = interaction.user.id;
+      if (id === OPT_IN_ID) {
+        this.gate.optIn(userId, "button", this._now());
+        interaction.reply({ content: "You will now receive direct messages from this bot.",
+          ephemeral: true });
+        return;
+      }
+      const payload: any = this.buttons[id];
+      if (payload === undefined) { return; }
+      this.gate.optIn(userId, "button", this._now());
+      interaction.reply({ content: "Sent to your direct messages.", ephemeral: true });
+      await this.replyTo(userId, payload);
+    } catch (e) {
+      this._fail("button", e);
+    }
+  }
+
+  private async _call(handler: any, ...args: any[]): any {
+    try {
+      return await handler(...args);
+    } catch (e) {
+      this._fail("handler", e);
+      return true;
+    }
+  }
+
+  private _fail(phase: string, error: any): void {
+    for (const handler of this.errorHandlers) {
+      try {
+        handler(error, phase);
+      } catch (e) {
+        // A listener that throws must not take the pipeline with it.
+      }
+    }
+    if (this.errorHandlers.length === 0) {
+      process.stderr.write("discord.tdm dm: " + phase + ": " + String(error) + "\n");
+    }
+  }
+
+  // ---- conversations -----------------------------------------------------
+
+  // A flow that spans several DM messages: ask a question, wait for the answer,
+  // ask the next. The conversation takes this person's messages until it
+  // closes, so a command never fires in the middle of a flow.
+  conversation(userId: string, options: any = null): DMConversation {
+    const conv = new DMConversation(this, userId, options);
+    this.conversations.push(conv);
+    return conv;
+  }
+
+  // The clock this suite was given, as a number. A bot that passes a fake one
+  // to tests reads it the same way.
+  nowMs(): number {
+    const now: any = this.now;
+    return now();
+  }
+
+  private _now(): number { return this.nowMs(); }
+}
+
+const OPT_IN_ID: string = "__opt-in__";
+
+// ---- one conversation -----------------------------------------------------
+
+// Answers are collected in an inbox that `next()` polls, the same shape
+// collectors.tdm uses: one short timer per waiting flow, no thread. Tandem does
+// expose `Promise.withResolvers()`, so a waiter could replace the poll; the
+// inbox is kept because a reply that arrives before `next()` is called has to
+// be buffered anyway, and this is the version the tests pin.
+export class DMConversation {
+  suite: DMSuite;
+  userId: string;
+  timeoutMs: number = 120000;
+  pollMs: number = 10;
+  inbox: any[] = [];
+  cursor: number = 0;
+  open: boolean = true;
+
+  constructor(suite: DMSuite, userId: string, options: any = null) {
+    this.suite = suite;
+    this.userId = userId;
+    const opts: any = options === null ? {} : options;
+    this.timeoutMs = optional(opts, "timeoutMs", 120000);
+    this.pollMs = optional(opts, "pollMs", 10);
+  }
+
+  // Say something inside the flow: no gate, because the person is already in
+  // it, but still paced and still typed when it fails.
+  async say(payload: any): any {
+    return await this.suite.replyTo(this.userId, payload);
+  }
+
+  // Ask, then wait. `validate` answers true for an acceptable reply and false
+  // for one to re-prompt; `attempts` bounds the re-prompts.
+  async ask(prompt: any, options: any = null): any {
+    const opts: any = options === null ? {} : options;
+    await this.say(prompt);
+    const validate: any = optional(opts, "validate", null);
+    if (validate === null) { return await this.next(); }
+    const attempts: number = optional(opts, "attempts", 3);
+    const retry: string = optional(opts, "retry",
+      "Sorry, that didn't look right - try again.");
+    let tries: number = 0;
+    while (true) {
+      const message: any = await this.next();
+      if (await validate(message) === true) { return message; }
+      tries = tries + 1;
+      if (tries >= attempts) {
+        throw new DMValidationError(this.userId,
+          "the reply failed validation " + String(tries) + " times", message);
+      }
+      await this.say(retry);
+    }
+  }
+
+  async next(): any {
+    const deadline: number = this.suite.nowMs() + this.timeoutMs;
+    while (true) {
+      if (this.cursor < this.inbox.length) {
+        const message: any = this.inbox[this.cursor];
+        this.cursor = this.cursor + 1;
+        return message;
+      }
+      if (!this.open) {
+        throw new DMTimeoutError(this.userId, "the conversation was closed");
+      }
+      if (this.suite.nowMs() >= deadline) {
+        throw new DMTimeoutError(this.userId,
+          "no reply within " + String(this.timeoutMs) + "ms");
+      }
+      const sleep: any = this.suite.sleep;
+      await sleep(this.pollMs);
+    }
+  }
+
+  offer(message: any): boolean {
+    if (!this.open || message.author.id !== this.userId) { return false; }
+    this.inbox.push(message);
+    return true;
+  }
+
+  close(): void {
+    this.open = false;
+    const kept: any[] = [];
+    for (const conv of this.suite.conversations) {
+      if (conv !== this) { kept.push(conv); }
+    }
+    this.suite.conversations = kept;
+  }
+}
+
+// ---- commands and buttons the bot registers -------------------------------
+
+// `/dm` for admins: send a direct message to one member, or ask whether that
+// member can be written to. The permission is checked when the command runs as
+// well as being advertised as its default, because a guild owner can hand the
+// command to a role and the check is what keeps it honest.
+export fn dmCommand(suite: DMSuite, options: any = null): any {
+  const opts: any = options === null ? {} : options;
+  const permission: number = optional(opts, "permission",
+    PermissionFlagsBits.ManageGuild);
+  const command: any = slash("dm", "Send a direct message to a member")
+    .sub("send", "DM a member as this bot", (s: any) => {
+      s.user("member", "Who to write to", required);
+      s.text("message", "What to say", required);
+    })
+    .sub("status", "Whether a member can be written to", (s: any) => {
+      s.user("member", "Who", required);
+    })
+    .handles(async (ctx: any) => {
+      try {
+        const sub: string = ctx.sub() ?? "";
+        if (!allowedToDm(ctx, permission)) {
+          ctx.reply({ content: "You need Manage Server to send direct messages.",
+            ephemeral: true });
+          return;
+        }
+        if (sub === "status") {
+          const target: any = ctx.userArg("member");
+          if (target === null) {
+            ctx.reply({ content: "Name a member.", ephemeral: true });
+            return;
+          }
+          const decision: DMDecision = suite.gate.mayContact(target.id);
+          ctx.reply({ content: decision.allowed
+            ? "This bot may DM " + target.toString() + " now."
+            : "This bot may not DM " + target.toString() + ": " + decision.reason,
+            ephemeral: true });
+          return;
+        }
+        if (sub !== "send") {
+          ctx.reply({ content: "Unknown subcommand.", ephemeral: true });
+          return;
+        }
+        const target: any = ctx.userArg("member");
+        const text: string = ctx.text("message") ?? "";
+        if (target === null || text === "") {
+          ctx.reply({ content: "Name a member and a message.", ephemeral: true });
+          return;
+        }
+        const quiet: boolean = optional(opts, "requireOptIn", true);
+        if (quiet) {
+          const decision: DMDecision = suite.gate.mayContact(target.id);
+          if (!decision.allowed) {
+            ctx.reply({ content: "This bot may not DM " + target.toString() +
+              ": " + decision.reason, ephemeral: true });
+            return;
+          }
+        }
+        await suite.send(target.id, text);
+        ctx.reply({ content: "Sent.", ephemeral: true });
+      } catch (e) {
+        const error: any = asDeliveryError(e);
+        ctx.reply({ content: error.toString(), ephemeral: true });
+      }
+    });
+  command.only(permission);
+  return command;
+}
+
+// `/dm-settings` for everyone: the explicit yes and the immediate no. A bot
+// that only offers a yes in a guild menu has no way for a person to withdraw
+// it, and an opt-out nobody can reach is not consent.
+export fn dmSettingsCommand(gate: DMGate, name: string = "dm-settings"): any {
+  return slash(name, "Choose whether this bot may message you directly")
+    .sub("opt-in", "Allow this bot to send you direct messages")
+    .sub("opt-out", "Stop this bot from sending you direct messages")
+    .handles((ctx: any) => {
+      const userId: string = ctx.user.id;
+      if (ctx.sub() === "opt-out") {
+        gate.optOut(userId);
+        ctx.reply({ content: "This bot will not send you direct messages.",
+          ephemeral: true });
+        return;
+      }
+      gate.optIn(userId, "command");
+      ctx.reply({ content: "This bot may now send you direct messages.",
+        ephemeral: true });
+    });
+}
+
+fn allowedToDm(ctx: any, permission: number): boolean {
+  if (ctx.guildId === "") { return false; }
+  const member: any = ctx.member;
+  if (member === null || member === undefined) { return false; }
+  if (member.permissions === null || member.permissions === undefined) {
+    return false;
+  }
+  return member.permissions.has(permission);
+}

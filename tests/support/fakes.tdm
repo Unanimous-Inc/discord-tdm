@@ -156,3 +156,115 @@ export class FakeSocket {
     this.next = 0;
   }
 }
+
+// The channel a URL addresses: "/channels/123/messages" answers "123".
+fn channelIdOf(url: string): string {
+  const at: number = url.indexOf("/channels/");
+  if (at < 0) { return "0"; }
+  const rest: string = url.slice(at + 10);
+  const slash: number = rest.indexOf("/");
+  return slash < 0 ? rest : rest.slice(0, slash);
+}
+
+// A message payload complete enough to build a `Message`: the constructor reads
+// the author, the channel and the two lists, and a payload missing them ends
+// the process rather than failing one assertion.
+export fn messageBody(id: string, channelId: string, content: string = ""): string {
+  return "{\"id\":\"" + id + "\",\"channel_id\":\"" + channelId + "\"," +
+    "\"author\":{\"id\":\"999999999999999999\",\"username\":\"outbound\"," +
+    "\"discriminator\":\"0\",\"bot\":true},\"content\":\"" + content + "\"," +
+    "\"attachments\":[],\"embeds\":[]}";
+}
+
+fn dmChannelBody(channelId: string, userId: string): string {
+  return "{\"id\":\"" + channelId + "\",\"type\":1,\"recipients\":[{\"id\":\"" +
+    userId + "\",\"username\":\"person\",\"discriminator\":\"0\"}]}";
+}
+
+// A transport that answers by route, not by call order. DM delivery sends a lot
+// of messages and the question in a case is always "did this route answer
+// this", so a rule names a method and a piece of the path and is spent by
+// matching calls; anything unmatched falls through to a sane default - a DM
+// channel for POST /users/@me/channels, a message for POST
+// /channels/<id>/messages, 204 for everything else.
+export class RoutingRest {
+  requests: any[] = [];
+  rules: any[] = [];
+  // Every answer a rule-less route gave, so a case can see what the default
+  // said without queueing it.
+  channelId: string = "555000000000000001";
+
+  reset(): void { this.requests = []; this.rules = []; }
+
+  answer(method: string, contains: string, status: number,
+         body: string = "", headers: any = null, times: number = 1): RoutingRest {
+    this.rules.push({
+      method: method, contains: contains, status: status, body: body,
+      headers: headers === null ? {} : headers, times: times,
+    });
+    return this;
+  }
+
+  get count(): number { return this.requests.length; }
+
+  // Negative indexes count back from the end, as a list does in most of this
+  // tree's tests: -1 is the last request, -2 the one before it.
+  at(index: number): any {
+    return this.requests[index < 0 ? this.requests.length + index : index];
+  }
+
+  get last(): any {
+    return this.requests[this.requests.length - 1];
+  }
+
+  body(index: number = -1): any {
+    const request = this.at(index);
+    if (request === null || request === undefined || request.body === null) {
+      return null;
+    }
+    return JSON.parse(request.body);
+  }
+
+  header(index: number, name: string): string {
+    const request = this.at(index);
+    if (request === null || request === undefined) { return ""; }
+    const value = request.headers[name];
+    return value === undefined ? "" : value;
+  }
+
+  // How many requests went to a route: `counts("POST /channels/")`.
+  countWhere(method: string, contains: string): number {
+    let n: number = 0;
+    for (const request of this.requests) {
+      if (request.method === method && request.url.indexOf(contains) >= 0) {
+        n = n + 1;
+      }
+    }
+    return n;
+  }
+
+  send(method: string, url: string, headers: Record<string, string>,
+       body: string | null, signal: any): any {
+    this.requests.push({
+      method: method, url: url, headers: headers, body: body, signal: signal,
+    });
+    for (const rule of this.rules) {
+      if (rule.times <= 0) { continue; }
+      if (rule.method !== "*" && rule.method !== method) { continue; }
+      if (url.indexOf(rule.contains) < 0) { continue; }
+      rule.times = rule.times - 1;
+      return { status: rule.status, body: rule.body, headers: rule.headers };
+    }
+    if (method === "POST" && url.indexOf("/users/@me/channels") >= 0) {
+      return { status: 200, body: dmChannelBody(this.channelId, "222222222222222222"),
+        headers: {} };
+    }
+    if (method === "POST" && url.indexOf("/messages") >= 0) {
+      return { status: 200,
+        body: messageBody(String(400000000000000000 + this.requests.length),
+          channelIdOf(url)),
+        headers: {} };
+    }
+    return { status: 204, body: "", headers: {} };
+  }
+}
