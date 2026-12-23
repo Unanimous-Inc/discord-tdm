@@ -424,8 +424,9 @@ export class DMQueue {
     await sleep(capped);
   }
 
-  // The turn-wait is a short poll because a promise cannot be woken from the
-  // outside here; it is the same shape collectors.tdm uses.
+  // The turn-wait is a short poll on the injected sleeper: a later ticket can
+  // only observe the turn number, so it has to look again. It costs a timer,
+  // not a thread, and only while a recipient has two writers at once.
   private async _sleepSmall(): any {
     const sleep: any = this.sleep;
     await sleep(2);
