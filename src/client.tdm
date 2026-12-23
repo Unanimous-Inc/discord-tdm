@@ -200,6 +200,29 @@ export class Client extends Emitter {
     }
   }
 
+  // The same guard for the two shapes a gateway frame takes: one payload, and
+  // the raw payload that precedes it. The rest-parameter above builds an array
+  // at the call site, another in `emit`, and one more per handler for the
+  // spread; these two paths skip all of it, and they run twice per frame
+  // whether or not a listener is registered.
+  _emitOne(event: string, payload: any): boolean {
+    try {
+      return this.emitOne(event, payload);
+    } catch (e) {
+      this._reportError(event, e);
+      return false;
+    }
+  }
+
+  _emitTwo(event: string, a: any, b: any): boolean {
+    try {
+      return this.emitTwo(event, a, b);
+    } catch (e) {
+      this._reportError(event, e);
+      return false;
+    }
+  }
+
   // Where a thrown handler goes. The `error` event is the bot's own: a listener
   // there gets the value and the event it came from. With no listener the line
   // still goes to stderr, because silence is the one answer that leaves an
@@ -426,6 +449,30 @@ export class Client extends Emitter {
     user.globalName = optional(data, "global_name", "");
     user.avatar = optional(data, "avatar", null);
     return user;
+  }
+
+  // A member payload answers the guild's own member when it is cached, and that
+  // object is patched from the payload. A member this client has never seen is
+  // built and not inserted, which is the rule it had before: a message is not a
+  // membership, so reading one is not a reason to grow the cache.
+  //
+  // Reusing the cache is what keeps `message.member === guild.members.get(id)`
+  // true, and it is most of what a message used to cost: a GuildMember, a roles
+  // Collection and three date parses per frame, thrown away on the next frame.
+  _resolveMember(guildId: string, data: any): GuildMember {
+    const guild: any = this.guilds.get(guildId);
+    if (guild !== undefined) {
+      const user: any = optional(data, "user", null);
+      const id: string = user === null ? "" : optional(user, "id", "");
+      if (id !== "") {
+        const cached: any = guild.members.get(id);
+        if (cached !== undefined) {
+          cached._patch(data);
+          return cached;
+        }
+      }
+    }
+    return new GuildMember(this, guildId, data);
   }
 
   _addInteraction(data: any): Interaction {
@@ -923,16 +970,16 @@ export class Client extends Emitter {
       this.applicationId = data.application.id;
     }
     if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
-    this._emitSafe(Events.ShardReady, shard);
+    this._emitOne(Events.ShardReady, shard);
     // every() over a list that is still growing would answer yes as soon as
     // the first shard is up, so ready waits until all of them exist.
     if (!this.allReady && this.shards.list.length >= this.shards.count &&
         this.shards.every((s: Shard) => s.ready)) {
       this.allReady = true;
-      this._emitSafe(Events.Ready, this);
+      this._emitOne(Events.Ready, this);
       // The reference's name for the same moment. Emitted after the old one so
       // a handler on either name sees a client that is already all-ready.
-      this._emitSafe(Events.ClientReady, this);
+      this._emitOne(Events.ClientReady, this);
       if (this.autoRegister && shard.id === 0 &&
           this.commands.entries.length > 0) {
         this.registerCommands(this.devGuildId);
@@ -942,7 +989,7 @@ export class Client extends Emitter {
 
   _dispatch(rawEvent: string, data: any): void {
     const event = camelEvent(rawEvent);
-    this._emitSafe(Events.Raw, rawEvent, data);
+    this._emitTwo(Events.Raw, rawEvent, data);
 
     if (event === "guildCreate") {
       // A guild that was cached and unavailable is coming back, not joining:
@@ -953,10 +1000,10 @@ export class Client extends Emitter {
       const guild = new Guild(this, data);
       this.guilds.set(guild.id, guild);
       if (known !== undefined && known.available === false) {
-        this._emitSafe(Events.GuildAvailable, guild);
+        this._emitOne(Events.GuildAvailable, guild);
         return;
       }
-      this._emitSafe(Events.GuildCreate, guild);
+      this._emitOne(Events.GuildCreate, guild);
       return;
     }
 
@@ -970,16 +1017,16 @@ export class Client extends Emitter {
       // `guildUnavailable` - the name already in Events, which nothing emitted.
       if (data.unavailable === true) {
         if (guild !== undefined) { guild.available = false; }
-        this._emitSafe(Events.GuildUnavailable, guild === undefined ? data : guild);
+        this._emitOne(Events.GuildUnavailable, guild === undefined ? data : guild);
         return;
       }
       this.guilds.delete(data.id);
-      this._emitSafe(Events.GuildDelete, guild === undefined ? data : guild);
+      this._emitOne(Events.GuildDelete, guild === undefined ? data : guild);
       return;
     }
 
     if (event === "channelCreate") {
-      this._emitSafe(Events.ChannelCreate, this._addChannel(data));
+      this._emitOne(Events.ChannelCreate, this._addChannel(data));
       return;
     }
 
@@ -1002,7 +1049,7 @@ export class Client extends Emitter {
     if (event === "threadDelete") {
       const cached: any = this.channels.get(data.id);
       this.channels.delete(data.id);
-      this._emitSafe(Events.ThreadDelete, cached ?? data);
+      this._emitOne(Events.ThreadDelete, cached ?? data);
       return;
     }
 
@@ -1012,7 +1059,7 @@ export class Client extends Emitter {
         guild.raw = data;
         if (present(data, "name")) { guild.name = data.name; }
       }
-      this._emitSafe(Events.GuildUpdate, guild ?? data);
+      this._emitOne(Events.GuildUpdate, guild ?? data);
       return;
     }
 
@@ -1020,7 +1067,7 @@ export class Client extends Emitter {
       const guild: any = this.guilds.get(data.guild_id);
       const role = new Role(this, data.guild_id, data.role);
       if (guild !== undefined) { guild.roles.set(role.id, role); }
-      this._emitSafe(event === "guildRoleCreate"
+      this._emitOne(event === "guildRoleCreate"
         ? Events.GuildRoleCreate : Events.GuildRoleUpdate, role);
       return;
     }
@@ -1030,7 +1077,7 @@ export class Client extends Emitter {
       const cached: any = guild === undefined
         ? undefined : guild.roles.get(data.role_id);
       if (guild !== undefined) { guild.roles.delete(data.role_id); }
-      this._emitSafe(Events.GuildRoleDelete, cached ?? data);
+      this._emitOne(Events.GuildRoleDelete, cached ?? data);
       return;
     }
 
@@ -1051,7 +1098,7 @@ export class Client extends Emitter {
       const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
       const emoji = new GuildEmoji(this, guildId, data);
       if (guild !== undefined) { guild.emojis.cache.set(emoji.id, emoji); }
-      this._emitSafe(event === "guildEmojiCreate"
+      this._emitOne(event === "guildEmojiCreate"
         ? Events.GuildEmojiCreate : Events.GuildEmojiUpdate, emoji);
       return;
     }
@@ -1068,7 +1115,7 @@ export class Client extends Emitter {
       }
       // The delete frame names the ids only, so an emoji this client never held
       // is answered as the one thing the frame does say: that id, in that guild.
-      this._emitSafe(Events.GuildEmojiDelete, cached ??
+      this._emitOne(Events.GuildEmojiDelete, cached ??
         new GuildEmoji(this, guildId, { id: emojiId }));
       return;
     }
@@ -1085,7 +1132,7 @@ export class Client extends Emitter {
       if (guild !== undefined) {
         guild.soundboardSounds.cache.set(sound.soundId, sound);
       }
-      this._emitSafe(event === "guildSoundboardSoundCreate"
+      this._emitOne(event === "guildSoundboardSoundCreate"
         ? Events.GuildSoundboardSoundCreate : Events.GuildSoundboardSoundUpdate, sound);
       return;
     }
@@ -1097,7 +1144,7 @@ export class Client extends Emitter {
       if (guild !== undefined) {
         guild.soundboardSounds.cache.delete(data.sound_id);
       }
-      this._emitSafe(Events.GuildSoundboardSoundDelete, cached ?? data);
+      this._emitOne(Events.GuildSoundboardSoundDelete, cached ?? data);
       return;
     }
 
@@ -1113,17 +1160,17 @@ export class Client extends Emitter {
             snd.sound_id, new SoundboardSound(this, snd));
         }
       }
-      this._emitSafe(Events.GuildSoundboardSoundsUpdate, data);
+      this._emitOne(Events.GuildSoundboardSoundsUpdate, data);
       return;
     }
 
     if (event === "inviteCreate") {
-      this._emitSafe(Events.InviteCreate, new Invite(this, data));
+      this._emitOne(Events.InviteCreate, new Invite(this, data));
       return;
     }
 
     if (event === "inviteDelete") {
-      this._emitSafe(Events.InviteDelete, data);
+      this._emitOne(Events.InviteDelete, data);
       return;
     }
 
@@ -1132,7 +1179,7 @@ export class Client extends Emitter {
       if (event === "channelDelete") { this.channels.delete(data.id); }
       else if (cached !== undefined) { cached._patch(data); }
       else { this._addChannel(data); }
-      this._emitSafe(event === "channelUpdate" ? Events.ChannelUpdate : Events.ChannelDelete,
+      this._emitOne(event === "channelUpdate" ? Events.ChannelUpdate : Events.ChannelDelete,
         cached === undefined ? data : cached);
       return;
     }
@@ -1140,7 +1187,7 @@ export class Client extends Emitter {
     if (event === "messageCreate" || event === "messageUpdate") {
       const message = new Message(this, data);
       if (event === "messageCreate") { this._offerToMessageCollectors(message); }
-      this._emitSafe(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
+      this._emitOne(event === "messageCreate" ? Events.MessageCreate : Events.MessageUpdate,
         message);
       return;
     }
@@ -1150,19 +1197,19 @@ export class Client extends Emitter {
     // back the message when the cache still holds it.
     if (event === "messageReactionAdd") {
       this._offerToReactionCollectors(data);
-      this._emitSafe(event, data);
+      this._emitOne(event, data);
       return;
     }
 
     if (event === "messageDelete" || event === "messageBulkDelete") {
-      this._emitSafe(event === "messageDelete" ? Events.MessageDelete : Events.MessageBulkDelete,
+      this._emitOne(event === "messageDelete" ? Events.MessageDelete : Events.MessageBulkDelete,
         data);
       return;
     }
 
     if (event === "interactionCreate") {
       const interaction = this._addInteraction(data);
-      this._emitSafe(Events.InteractionCreate, interaction);
+      this._emitOne(Events.InteractionCreate, interaction);
       let taken: boolean = false;
       try {
         taken = this._offerToCollectors(interaction);
@@ -1183,12 +1230,12 @@ export class Client extends Emitter {
       // second member, and `member === guild.members.get(id)` stays true.
       if (event === "guildMemberUpdate" && known !== undefined) {
         known._patch(data);
-        this._emitSafe(Events.GuildMemberUpdate, known);
+        this._emitOne(Events.GuildMemberUpdate, known);
         return;
       }
       const member = new GuildMember(this, data.guild_id, data);
       if (guild !== undefined) { guild.members.set(member.id, member); }
-      this._emitSafe(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
+      this._emitOne(event === "guildMemberAdd" ? Events.GuildMemberAdd : Events.GuildMemberUpdate,
         member);
       return;
     }
@@ -1199,7 +1246,7 @@ export class Client extends Emitter {
       // The payload carries only a user, so this is a partial member - but it
       // is a member: `whenLeave` documents a GuildMember and a handler reads
       // `member.id`, which a raw payload answers with undefined.
-      this._emitSafe(Events.GuildMemberRemove, new GuildMember(this, data.guild_id, data));
+      this._emitOne(Events.GuildMemberRemove, new GuildMember(this, data.guild_id, data));
       return;
     }
 
@@ -1214,11 +1261,11 @@ export class Client extends Emitter {
       if (guild !== undefined) {
         guild.presences.cache.set(presence.userId, presence);
       }
-      this._emitSafe(Events.PresenceUpdate, presence);
+      this._emitOne(Events.PresenceUpdate, presence);
       return;
     }
 
-    if (event === "typingStart") { this._emitSafe(Events.TypingStart, data); return; }
+    if (event === "typingStart") { this._emitOne(Events.TypingStart, data); return; }
     // A voice state update answers a `VoiceState` - not the raw payload, which
     // is what it used to answer - and keeps the guild's states in step: a frame
     // whose `channel_id` is null is the member leaving voice, so the entry goes
@@ -1234,7 +1281,7 @@ export class Client extends Emitter {
           guild.voiceStates.cache.set(state.userId, state);
         }
       }
-      this._emitSafe(Events.VoiceStateUpdate, state);
+      this._emitOne(Events.VoiceStateUpdate, state);
       return;
     }
 
@@ -1242,7 +1289,7 @@ export class Client extends Emitter {
     // sent. Every branch returns, and that matters: emitting the raw payload at
     // the top as well made every handler below fire twice, once with the raw
     // object and once with the structure built from it.
-    this._emitSafe(event, data);
+    this._emitOne(event, data);
   }
 
   // ---- stickers -----------------------------------------------------------

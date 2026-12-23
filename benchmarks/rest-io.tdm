@@ -1,0 +1,61 @@
+// rest-io.tdm - one REST call out and back over a real socket.
+//
+//   ./benchmarks/rest-io.sh          (starts the server, runs both modes)
+//
+// `benchmarks/lib.tdm` measures `rest.get` with the transport replaced, which is
+// the library's own work and no socket. This measures the whole call against a
+// loopback server, twice: against one that honours keep-alive, and against one
+// that closes after every answer. The difference is what a bot pays for a new
+// connection per request, which is the question the REST layer cannot answer by
+// itself because connection reuse is the runtime's.
+//
+// The body the server answers is a small user object, so the row includes the
+// library parsing an answer and not just the handshake.
+import { REST } from "../src/rest.tdm";
+
+const base: string = argv.length > 0 ? argv[0] : "http://127.0.0.1:8123";
+const rounds: number = argv.length > 1 ? Number(argv[1]) : 3;
+const iters: number = argv.length > 2 ? Number(argv[2]) : 200;
+
+let sink: any = null;
+
+fn nowNs(): number {
+  const t = os.hrtime();
+  return Number(t[0]) * 1000000000 + Number(t[1]);
+}
+
+fn pct(sorted: number[], q: number): number {
+  const n: number = sorted.length;
+  if (n === 0) { return 0; }
+  return Number(sorted[Math.floor(q * (n - 1))]);
+}
+
+export fn main(): void {
+  const rest: any = new REST("token");
+  rest.base = base;
+  rest.version = "10";
+
+  for (let r = 0; r < rounds; r++) {
+    for (let i = 0; i < 20; i++) { sink = rest.get("/users/@me"); }
+    const samples: number[] = [];
+    const started: number = nowNs();
+    for (let i = 0; i < iters; i++) {
+      const t0: number = nowNs();
+      sink = rest.get("/users/@me");
+      samples.push(nowNs() - t0);
+    }
+    const batch: number = (nowNs() - started) / iters;
+    samples.sort((a: any, b: any) => Number(a) - Number(b));
+    process.stdout.write("prof,rest/" + (argv.length > 3 ? argv[3] : "loopback") +
+      ",round=" + String(r) + ",iters=" + String(iters) +
+      ",batch_ns=" + batch.toFixed(1) +
+      ",p50_ns=" + pct(samples, 0.50).toFixed(1) +
+      ",p95_ns=" + pct(samples, 0.95).toFixed(1) +
+      ",p99_ns=" + pct(samples, 0.99).toFixed(1) +
+      ",max_ns=" + pct(samples, 1.0).toFixed(1) +
+      ",allocs=0.00,bytes=0.0,ops_per_sec=" +
+      String(batch <= 0 ? 0 : Math.floor(1000000000 / batch)) + "\n");
+  }
+}
+
+main();

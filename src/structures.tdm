@@ -2536,7 +2536,7 @@ export class Message {
     this.guildId = optional(data, "guild_id", "");
     this.author = client._resolveUser(data.author);
     this.member = !hasKey(data, "member") || this.guildId === ""
-      ? null : new GuildMember(client, this.guildId, data.member);
+      ? null : client._resolveMember(this.guildId, data.member);
     this.content = optional(data, "content", "");
     this.system = optional(data, "system", false) === true;
     this.pinned = optional(data, "pinned", false) === true;
@@ -2583,7 +2583,7 @@ export class Message {
     if (hasKey(data, "author")) { this.author = this.client._resolveUser(data.author); }
     if (hasKey(data, "member")) {
       this.member = this.guildId === ""
-        ? null : new GuildMember(this.client, this.guildId, data.member);
+        ? null : this.client._resolveMember(this.guildId, data.member);
     }
     if (hasKey(data, "pinned")) { this.pinned = data.pinned === true; }
     if (hasKey(data, "tts")) { this.tts = data.tts === true; }
@@ -2996,13 +2996,36 @@ export class MessageMentions {
   client: any;
   guildId: string;
   everyone: boolean;
-  users: Collection = new Collection();
-  roles: Collection = new Collection();
-  channels: Collection = new Collection();
+  // Allocated on the first mention written into them. Most messages mention
+  // nobody, and a Collection is six objects, so building four of them per
+  // message was a third of what a message cost before anything read them.
+  _users: Collection | null = null;
+  _roles: Collection | null = null;
+  _channels: Collection | null = null;
+  _crossposted: Collection | null = null;
+
+  get users(): Collection {
+    if (this._users === null) { this._users = new Collection(); }
+    return this._users;
+  }
+
+  get roles(): Collection {
+    if (this._roles === null) { this._roles = new Collection(); }
+    return this._roles;
+  }
+
+  get channels(): Collection {
+    if (this._channels === null) { this._channels = new Collection(); }
+    return this._channels;
+  }
+
   // The mentioned channels that belong to another guild, with the little payload
   // Discord sends for them: a channel mention resolves to this guild's channel
   // or to one of these, never to a hole in `channels`.
-  crosspostedChannels: Collection = new Collection();
+  get crosspostedChannels(): Collection {
+    if (this._crossposted === null) { this._crossposted = new Collection(); }
+    return this._crossposted;
+  }
   // The author a reply answers. Discord sends no user beside `message_reference`,
   // so a payload carrying the reference without the message it points at answers
   // null rather than guessing at an author from elsewhere in the payload.

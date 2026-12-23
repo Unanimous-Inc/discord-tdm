@@ -678,11 +678,32 @@ export class Emitter {
     return this.handlers[event].length;
   }
 
+  // The handler list is looked up by key rather than found by scanning
+  // `eventNames`: this runs for every gateway frame, twice - once for the raw
+  // payload and once for the event - and a scan of the registered names costs
+  // more the more of them a bot listens to. `kind` is the check that keeps a
+  // name like "constructor" from reaching the loop as a function.
   emit(event: string, ...args: any[]): boolean {
-    if (this.eventNames.indexOf(event) < 0) { return false; }
-    const list: any[] = this.handlers[event];
-    if (list.length === 0) { return false; }
+    const list: any = this.handlers[event];
+    if (kind list !== "array" || list.length === 0) { return false; }
     for (const h of list) { h(...args); }
+    return true;
+  }
+
+  // The one- and two-payload forms, without the array `...args` builds at the
+  // call site and spreads again here. A gateway frame takes both - the raw
+  // payload and then the event - so these are the two that matter.
+  emitOne(event: string, payload: any): boolean {
+    const list: any = this.handlers[event];
+    if (kind list !== "array" || list.length === 0) { return false; }
+    for (const h of list) { h(payload); }
+    return true;
+  }
+
+  emitTwo(event: string, a: any, b: any): boolean {
+    const list: any = this.handlers[event];
+    if (kind list !== "array" || list.length === 0) { return false; }
+    for (const h of list) { h(a, b); }
     return true;
   }
 
