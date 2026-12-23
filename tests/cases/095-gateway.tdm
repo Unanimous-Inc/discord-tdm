@@ -510,5 +510,38 @@ export async fn run(): void {
     eq(finalSeq, 9, "the older sequence did not replace the newer one");
   });
 
+
+  await area("resume-window-expired", async () => {
+    const socket = new FakeSocket([hello(60000), ready("sess-2", 1)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sessionId = "sess-1";
+    gateway.sequence = 4;
+    gateway.resumeUrl = "wss://resume.test";
+    gateway.resumeDeadline = Date.now() - 1000;
+    gateway.on("dispatch", (event: string) => {
+      if (event === "READY") { gateway.stop(); }
+    });
+    await gateway.start();
+    eq(socket.connects[0], GATEWAY_URL,
+      "a session past its resume window identifies on the gateway url");
+    eq(socket.count(2), 1, "with an identify frame");
+    eq(socket.count(6), 0, "and no resume of the expired session");
+  });
+
+  await area("resume-window-open", async () => {
+    const socket = new FakeSocket([hello(60000), resumed(8)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sessionId = "sess-1";
+    gateway.sequence = 4;
+    gateway.resumeUrl = "wss://resume.test";
+    gateway.resumeDeadline = Date.now() + 10000;
+    gateway.on("resumed", () => { gateway.stop(); });
+    await gateway.start();
+    eq(socket.connects[0], "wss://resume.test/?v=10&encoding=json",
+      "a session inside its window resumes on the resume url");
+    eq(socket.count(6), 1, "with a resume frame");
+    eq(socket.count(2), 0, "and no identify");
+  });
+
 }
 

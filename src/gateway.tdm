@@ -3,6 +3,7 @@
 import { Emitter, optional } from "./core.tdm";
 
 const GATEWAY_URL: string = "wss://gateway.discord.gg/?v=10&encoding=json";
+const RESUME_WINDOW_MS: number = 300000;
 
 // The one place the gateway touches a socket. A test hands in an object with
 // these five calls instead of opening a connection, so identify, resume,
@@ -37,6 +38,9 @@ export class Gateway extends Emitter {
   sequence: number | null = null;
   sessionId: string = "";
   resumeUrl: string = "";
+  // When the socket drops Discord keeps the session resumable for five
+  // minutes; past that the only answer is a fresh identify.
+  resumeDeadline: number = 0;
   heartbeatMs: number = 0;
   generation: number = 0;
   running: boolean = false;
@@ -128,6 +132,7 @@ export class Gateway extends Emitter {
       if (t === "READY") {
         this.sessionId = payload.d.session_id;
         this.resumeUrl = payload.d.resume_gateway_url;
+        this.resumeDeadline = 0;
         if (seq !== null) { this.sequence = seq; }
         this.connected = true;
         this.attempt = 0;
@@ -137,6 +142,7 @@ export class Gateway extends Emitter {
         // A resume is accepted: the session, the sequence and the caches are
         // all still good, so this is a return to connected, not a fresh start.
         this.resuming = false;
+        this.resumeDeadline = 0;
         this.connected = true;
         this.attempt = 0;
         this.emit("resumed", { replayed: this.replayed });
@@ -157,6 +163,14 @@ export class Gateway extends Emitter {
     while (this.running) {
       this.generation++;
       const gen = this.generation;
+      if (this.sessionId !== "" && this.resumeDeadline > 0 &&
+          Date.now() > this.resumeDeadline) {
+        this.emit("debug", "the resume window has passed, identifying again");
+        this.sessionId = "";
+        this.resumeUrl = "";
+        this.sequence = null;
+        this.resumeDeadline = 0;
+      }
       const url = this.sessionId === ""
         ? GATEWAY_URL
         : this.resumeUrl + "/?v=10&encoding=json";
@@ -216,6 +230,9 @@ export class Gateway extends Emitter {
         this.handle(payload);
       }
 
+      if (this.running && this.sessionId !== "" && this.resumeDeadline === 0) {
+        this.resumeDeadline = Date.now() + RESUME_WINDOW_MS;
+      }
       this.generation++; // stop this connection's heartbeat
       this.connected = false;
       if (this.socket.isOpen(this.sock)) {
