@@ -1026,6 +1026,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
 | `src/dm.tdm` | `DMSuite`: the gate, the per-recipient queue, typed delivery errors, conversations, `/dm` and `/dm-settings` |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
+| `src/main.tdm` | A runnable bot: token from `DISCORD_TOKEN`, two example commands, signal shutdown |
+| `src/namespace.tdm` | Fills `Discord`'s static members (`Discord.Bot`, `Discord.Intents`, `Discord.slash`, …) |
 | `src/index.tdm` | Public re-exports |
 
 ## Known gaps
