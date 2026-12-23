@@ -74,7 +74,7 @@ bot.slash(
 // somebody is listening. Without this line the library keeps the bot reading
 // and you never learn why a command stopped answering.
 bot.on("error", (error: any, phase: string) => {
-  console.error("a " + phase + " handler threw: " + String(error));
+  println("a " + phase + " handler threw: " + String(error));
 });
 
 await bot.hook();            // reads DISCORD_TOKEN
@@ -211,8 +211,8 @@ it, and a row with `tested: yes` and no assertion under it is worse than a `no`.
 - `examples/moderation-bot.tdm` — a bot a person would recognise: permissions,
   a warning store, a paginated view, a modal, an automod pass. Every handler in
   it is driven by `tests/cases/140-moderation.tdm`.
-- `examples/ticket-bot.tdm` — buttons, threads and a form, guarded by
-  `tests/cases/100-example.tdm`.
+- `examples/ticket-bot.tdm` — subcommands, a button, a select menu, a modal and
+  a poll, guarded by `tests/cases/100-example.tdm`.
 - `docs/coverage.md` — what is implemented, what is documented, and what a test
   actually asserts.
 
