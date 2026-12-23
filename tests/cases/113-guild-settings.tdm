@@ -138,6 +138,52 @@ export async fn run(): void {
     check(made is Template, "the answer is a Template");
     eq(made.code, "tpl1", "carrying its code");
   });
+  // The two calls on the prune route: a POST that kicks and answers the count,
+  // and a GET that answers the count without kicking anyone.
+  await area("guild-prune", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    const guild = new Guild(wire.client, {
+      id: "900000000000000061", name: "Prune", icon: null, owner_id: "1",
+      member_count: 0, roles: [],
+    });
+
+    answered(fake, { pruned: 4 });
+    eq(guild.pruneMembers({ days: 7, computePruneCount: true,
+      includeRoles: ["11", "12"] }, "stale"), 4, "pruneMembers answers the count");
+    eq(fake.last.method, "POST", "pruning posts");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000061/prune",
+      "to the guild's prune route");
+    eq(fake.body(), { days: 7, compute_prune_count: true, include_roles: ["11", "12"] },
+      "with the camelCase options in Discord's fields");
+    eq(fake.header(-1, "x-audit-log-reason"), "stale", "and the reason header");
+
+    answered(fake, { pruned: 2 });
+    eq(guild.fetchPruneCount({ days: 14, includeRoles: ["11", "12"] }), 2,
+      "fetchPruneCount answers the count");
+    eq(fake.last.method, "GET", "the count is a GET");
+    eq(fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000061/prune?days=14&include_roles=11,12",
+      "with the days and roles in the query");
+  });
+
+  // A template by its code: discord.js's client.fetchTemplate answers a Template.
+  await area("template-by-code", () => {
+    const wire: any = wired();
+    const fake = wire.fake;
+    answered(fake, { code: "abc", name: "Layout", description: "",
+      usage_count: 2, creator_id: "1", created_at: "2024-01-01T00:00:00Z",
+      serialized_source_guild: { name: "Templated" } });
+    const tpl: any = wire.client.fetchTemplate("abc");
+    eq(fake.last.method, "GET", "fetchTemplate gets");
+    eq(fake.last.url, "https://discord.com/api/v10/guilds/templates/abc",
+      "the template route with the code");
+    check(tpl is Template, "the answer is a Template");
+    eq(tpl.code, "abc", "carrying its code");
+    eq(tpl.usageCount, 2, "usage_count");
+  });
+
   await area("created-at", () => {
     const wire: any = wired();
 

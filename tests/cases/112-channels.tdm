@@ -21,6 +21,7 @@ import {
   GuildScheduledEvent,
   Attachment,
   Invite,
+  FollowedChannel,
 } from "../../src/structures.tdm";
 import { PermissionFlagsBits, Events } from "../../src/constants.tdm";
 import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
@@ -719,6 +720,32 @@ export async fn run(): void {
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/@me",
       "which is the @me route");
+  });
+
+  // An announcement channel follows another by posting through a webhook of
+  // the target: POST /channels/{id}/followers answers the followed channel.
+  await area("channel-follow", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ channel_id: "200000000000000002",
+      webhook_id: "300000000000000003" }));
+    const news = new TextChannel(wire.client, channelData("200000000000000001",
+      { type: 5, name: "announcements" }));
+    const followed: any = news.addFollower("200000000000000002");
+    eq(wire.fake.last.method, "POST", "following a channel posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/200000000000000001/followers",
+      "on the channel's followers route");
+    eq(wire.fake.body(), { webhook_channel_id: "200000000000000002" },
+      "naming the channel to follow");
+    check(followed is FollowedChannel, "the answer is a FollowedChannel");
+    eq(followed.channelId, "200000000000000002", "the channel it follows");
+    eq(followed.webhookId, "300000000000000003", "and the webhook it posts through");
+
+    // The reference takes the channel object as well as its id.
+    wire.fake.answer(200, JSON.stringify({ channel_id: "9", webhook_id: "8" }));
+    news.addFollower({ id: "200000000000000002" });
+    eq(wire.fake.body(), { webhook_channel_id: "200000000000000002" },
+      "a channel object is read for its id");
   });
 
 }

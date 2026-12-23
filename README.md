@@ -128,11 +128,11 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 122 |
-| class members | 1647 |
+| exported classes in `src/` | 123 |
+| class members | 1653 |
 | case files under `tests/cases/` | 51 |
-| case areas | 433 |
-| assertions | 3677 |
+| case areas | 436 |
+| assertions | 3697 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -708,9 +708,18 @@ for (const rule of guild.fetchAutoModerationRules().values()) {
 guild.fetchWelcomeScreen().welcomeChannels;
 guild.fetchWidget();                // null when the guild has it switched off
 guild.fetchTemplates()[0].url;      // https://discord.new/<code>
+bot.fetchTemplate("abc");           // one Template by its code
 bot.fetchCommands();                // what is registered, as ApplicationCommand
 bot.fetchGuildCommands(devGuildId);
 ```
+
+Pruning is two calls on one route: `guild.fetchPruneCount({ days: 7,
+includeRoles })` answers how many members a prune would remove and kicks nobody,
+and `guild.pruneMembers({ days: 7, computePruneCount: true, includeRoles },
+reason)` kicks them and answers the count. An announcement channel follows
+another with `target.addFollower(webhookChannelId)`, which answers a
+`FollowedChannel` carrying the target `channelId` and the `webhookId` it posts
+through.
 
 `fetchAuditLogs` takes `{ limit, before, userId, actionType }` and answers
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by
