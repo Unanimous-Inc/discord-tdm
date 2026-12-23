@@ -26,6 +26,7 @@ import {
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
   SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
   SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
+  Sticker, Widget,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -521,6 +522,13 @@ export class Client extends Emitter {
     return new GuildPreview(this.rest.get(Routes.guildPreview(guildId)));
   }
 
+  // The public widget of a guild, reached by id so a bot that is not in the
+  // guild can still draw it; null when the guild has the widget switched off.
+  fetchGuildWidget(guildId: string): any {
+    const data: any = this.rest.get(Routes.guildWidgetJSON(guildId));
+    return data === null || data === undefined ? null : new Widget(data);
+  }
+
   fetchGuild(id: string, options: any = null): Guild {
     const data = this.rest.get(Routes.guild(id), fetchOptions(options));
     const cached: any = this.guilds.get(id);
@@ -589,6 +597,12 @@ export class Client extends Emitter {
   fetchWebhook(id: string, token: string = ""): Webhook {
     const data = this.rest.get(Routes.webhook(id, token), { auth: token === "" });
     return new Webhook(this, data);
+  }
+
+  // Deleting a webhook: the same rule the fetch above follows, a token-bearing
+  // webhook is deleted without the bot token.
+  deleteWebhook(id: string, token: string = ""): void {
+    this.rest.delete(Routes.webhook(id, token), { auth: token === "" });
   }
 
   // An invite by its code, resolved through Discord's own route: the one way
@@ -1304,6 +1318,13 @@ export class Client extends Emitter {
   // Discord's own sticker packs, keyed by pack id, or one pack when the caller
   // names it. These are not a guild's stickers: a bot that offers them in a
   // picker has no guild to ask, so the list route is the only way in.
+  // One sticker by id on the client's own route, for a standard sticker or one
+  // that belongs to a guild the bot is not in.
+  fetchSticker(stickerId: string): Sticker {
+    const data: any = this.rest.get(Routes.sticker(stickerId));
+    return new Sticker(data, this, optional(data, "guild_id", ""));
+  }
+
   fetchStickerPacks(options: any = null): any {
     if (options !== null && options.packId !== undefined) {
       return new StickerPack(this.rest.get(Routes.stickerPack(options.packId)));
