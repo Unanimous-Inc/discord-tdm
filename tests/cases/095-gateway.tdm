@@ -567,5 +567,30 @@ export async fn run(): void {
       String(firstBeatAt) + "ms");
   });
 
+
+  await area("resume-url-missing", async () => {
+    const noResume = JSON.stringify({
+      op: 0, t: "READY", s: 1,
+      d: {
+        session_id: "sess-1",
+        user: { id: "1", username: "bot", discriminator: "0", avatar: null },
+        application: { id: "2" }, guilds: [],
+      },
+    });
+    const socket = new FakeSocket([hello(2000), noResume]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let readies = 0;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "READY") { return; }
+      readies++;
+      if (readies === 1) { gateway.reconnect(); } else { gateway.stop(); }
+    });
+    await gateway.start();
+    eq(socket.connects.length, 2, "two connections");
+    eq(socket.connects[1], GATEWAY_URL,
+      "without a resume url the session resumes on the gateway url");
+    eq(socket.count(6), 1, "still resuming the session");
+  });
+
 }
 

@@ -146,7 +146,7 @@ export class Gateway extends Emitter {
       const t: string = optional(payload, "t", "");
       if (t === "READY") {
         this.sessionId = payload.d.session_id;
-        this.resumeUrl = payload.d.resume_gateway_url;
+        this.resumeUrl = optional(payload.d, "resume_gateway_url", "");
         this.resumeDeadline = 0;
         if (seq !== null) { this.sequence = seq; }
         this.connected = true;
@@ -186,7 +186,7 @@ export class Gateway extends Emitter {
         this.sequence = null;
         this.resumeDeadline = 0;
       }
-      const url = this.sessionId === ""
+      const url = this.sessionId === "" || this.resumeUrl === ""
         ? GATEWAY_URL
         : this.resumeUrl + "/?v=10&encoding=json";
 
