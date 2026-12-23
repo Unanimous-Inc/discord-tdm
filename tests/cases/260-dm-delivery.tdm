@@ -1,0 +1,324 @@
+// Direct-message delivery: opening the channel, what a payload looks like on
+// the wire, the queue that paces and retries it, and the gate that decides who
+// may be written to.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/260-dm-delivery.tdm
+//
+// Every request here goes through a fake transport, so the assertions are about
+// what would have left the process: the route, the method, the body, and how
+// long the queue waited before the next one.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { RoutingRest, messageBody } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { DMSuite, DMGate } from "../../src/dm.tdm";
+import { embed, row, button } from "../../src/builders.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+import { optional } from "../../src/core.tdm";
+
+const USER: string = "222222222222222222";
+const CHANNEL: string = "555000000000000001";
+const API: string = "https://discord.com/api/v10";
+
+// A clock the queue reads and spends. `sleep` moves it, so a wait the queue
+// schedules is a number this case can read rather than a real delay.
+class Clock {
+  at: number = 1000;
+  slept: number[] = [];
+
+  async sleep(ms: number): void {
+    this.slept.push(ms);
+    this.at = this.at + ms;
+  }
+
+  total(): number {
+    let out: number = 0;
+    for (const ms of this.slept) { out = out + ms; }
+    return out;
+  }
+}
+
+// A client, its fake transport, and a suite already past its gate: most areas
+// are about delivery, so the opt-in is the setup rather than the assertion.
+fn wired(options: any = null): any {
+  const opts: any = options === null ? {} : options;
+  const fake: any = new RoutingRest();
+  fake.channelId = CHANNEL;
+  const client: any = new Client(0);
+  client.rest.withTransport(fake);
+  const clock: any = new Clock();
+  const suite: any = new DMSuite(client, {
+    now: () => clock.at,
+    sleep: async (ms: number): void => { await clock.sleep(ms); },
+    cooldownMs: optional(opts, "cooldownMs", 0),
+    store: optional(opts, "store", ""),
+    maxAttempts: optional(opts, "maxAttempts", 4),
+  });
+  const gated: boolean = optional(opts, "gated", true);
+  if (gated) { suite.gate.optIn(USER, "test", clock.at); }
+  return { fake: fake, client: client, clock: clock, suite: suite };
+}
+
+
+export async fn run(): void {
+  await area("open", async () => {
+    const w: any = wired();
+    const channel: any = await w.suite.open(USER);
+    eq(w.fake.count, 1, "opening a DM is one request");
+    eq(w.fake.last.method, "POST", "opening is a POST");
+    eq(w.fake.last.url, API + "/users/@me/channels", "the create-DM route");
+    eq(w.fake.body().recipient_id, USER, "the body names the recipient");
+    eq(channel.id, CHANNEL, "the channel the API answered");
+    eq(channel.type, ChannelType.DM, "a DM channel");
+    eq(channel.recipient.id, USER, "and its recipient");
+
+    const again: any = await w.suite.open(USER);
+    eq(again.id, CHANNEL, "opening twice answers the same channel");
+    eq(w.fake.count, 1, "and asks Discord nothing the second time");
+    eq(w.client.channels.get(CHANNEL).id, CHANNEL, "the client caches it");
+    eq(w.suite.channelFor(USER).id, CHANNEL, "channelFor finds it without a request");
+
+    // A cached channel is found by its recipient, which is the lookup a bot
+    // that just restarted does not have to make.
+    const other: any = wired();
+    other.client._addChannel({ id: CHANNEL, type: ChannelType.DM,
+      recipients: [{ id: USER, username: "person", discriminator: "0" }] });
+    eq(other.suite.channelFor(USER).id, CHANNEL, "channelFor reads the client cache");
+    eq(other.fake.count, 0, "a cached channel costs no request");
+  });
+
+  await area("payloads", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+
+    await w.suite.send(USER, "hello");
+    eq(w.fake.last.method, "POST", "a message is a POST");
+    check(w.fake.last.url.endsWith("/channels/" + CHANNEL + "/messages"),
+      "to the channel's message route");
+    eq(w.fake.body().content, "hello", "text travels as content");
+
+    await w.suite.send(USER, embed().title("Hi").about("there"));
+    eq(w.fake.body().embeds[0].title, "Hi", "an embed travels in embeds");
+
+    await w.suite.send(USER, row(button("one", "One"), button("two", "Two")));
+    eq(w.fake.body().components[0].components[0].custom_id, "one",
+      "a button row travels in components");
+    eq(w.fake.body().components[0].components[1].label, "Two",
+      "with its label");
+
+    await w.suite.send(USER, { content: "a file",
+      files: [{ name: "order.txt", data: "two pizzas" }] });
+    check(w.fake.header(-1, "content-type").indexOf("multipart/form-data") >= 0,
+      "a file goes as multipart");
+    check(w.fake.last.body.indexOf("order.txt") >= 0, "the file name is in the body");
+    check(w.fake.last.body.indexOf("two pizzas") >= 0, "and its bytes");
+
+    const sent: any[] = await w.suite.sendMany(USER, ["one", "two", "three"]);
+    eq(sent.length, 3, "sendMany answers every message");
+    eq(w.fake.countWhere("POST", "/messages"), 7, "and sends each one");
+
+    await w.suite.edit(USER, CHANNEL, "77", { content: "edited" });
+    eq(w.fake.last.method, "PATCH", "an edit is a PATCH");
+    check(w.fake.last.url.endsWith("/channels/" + CHANNEL + "/messages/77"),
+      "at the message's route");
+    eq(w.fake.body().content, "edited", "carrying the new content");
+
+    await w.suite.remove(USER, CHANNEL, "77");
+    eq(w.fake.last.method, "DELETE", "a delete is a DELETE");
+
+    await w.suite.typing(USER, CHANNEL);
+    eq(w.fake.last.method, "POST", "typing is a POST");
+    check(w.fake.last.url.endsWith("/channels/" + CHANNEL + "/typing"),
+      "at the typing route");
+
+    await w.suite.react(USER, CHANNEL, "77", "👍");
+    eq(w.fake.last.method, "PUT", "a reaction is a PUT");
+    check(w.fake.last.url.indexOf("/reactions/%F0%9F%91%8D/@me") >= 0,
+      "with the emoji encoded and @me as the user");
+  });
+
+  await area("order", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+    // Two writers at once: the queue is per recipient, so the second lands
+    // behind the first rather than beside it.
+    const first: any = w.suite.replyTo(USER, "first");
+    const second: any = w.suite.replyTo(USER, "second");
+    await first;
+    await second;
+    eq(w.fake.body(-2).content, "first", "the first message goes first");
+    eq(w.fake.body(-1).content, "second", "the second behind it");
+  });
+
+  await area("rate limit", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+    w.fake.answer("POST", "/messages", 429,
+      "{\"retry_after\": 1.5, \"global\": false}", { "retry-after": "1.5" });
+    const before: number = w.clock.at;
+    await w.suite.replyTo(USER, "hello");
+    eq(w.clock.at - before, 1500, "the wait is Discord's retry_after, not a guess");
+    eq(w.fake.countWhere("POST", "/messages"), 2, "the send is repeated once");
+    eq(w.fake.body().content, "hello", "with the same message");
+
+    // A global 429 pauses every recipient, not only the one that hit it.
+    const g: any = wired();
+    await g.suite.open(USER);
+    g.fake.answer("POST", "/messages", 429,
+      "{\"retry_after\": 2, \"global\": true}", { "retry-after": "2" });
+    await g.suite.replyTo(USER, "one");
+    check(g.suite.queue.globalPauseUntil >= g.clock.at, "a global limit pauses the queue");
+  });
+
+  await area("server errors", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+    w.fake.answer("POST", "/messages", 500, "{\"message\": \"boom\"}");
+    await w.suite.replyTo(USER, "hello");
+    eq(w.fake.countWhere("POST", "/messages"), 2, "a 500 is repeated");
+    check(w.clock.at > 1000, "after a backoff");
+
+    const dead: any = wired();
+    await dead.suite.open(USER);
+    dead.fake.answer("POST", "/messages", 502, "{\"message\": \"bad gateway\"}", null, 10);
+    let error: any = null;
+    try { await dead.suite.replyTo(USER, "hello"); } catch (e) { error = e; }
+    eq(error.kind, "server", "a 5xx that never clears is a typed failure");
+    eq(error.retryable, true, "and is marked retryable");
+    eq(dead.fake.countWhere("POST", "/messages"), 4, "after the attempts the queue allows");
+  });
+
+  await area("headers", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+    // The first answer says the bucket is spent, and names when it refills.
+    w.fake.answer("POST", "/messages", 200, messageBody("1", CHANNEL),
+      { "x-ratelimit-remaining": "0", "x-ratelimit-reset-after": "2" }, 1);
+    await w.suite.replyTo(USER, "one");
+    const before: number = w.clock.at;
+    await w.suite.replyTo(USER, "two");
+    eq(w.clock.at - before, 2000, "the second send waits the reset Discord named");
+    eq(w.fake.countWhere("POST", "/messages"), 2, "and is not throttled for it");
+  });
+
+  await area("burst of ten", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+    const start: number = w.clock.at;
+    const marks: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      await w.suite.replyTo(USER, "m" + String(i));
+      marks.push(w.clock.at);
+    }
+    eq(w.fake.countWhere("POST", "/messages"), 10, "all ten were sent");
+    eq(marks[4] - start, 0, "the first five go without a wait");
+    eq(marks[5] - start, 5000, "the sixth waits for the five-second window");
+    eq(marks[9] - start, 5000, "and the last of the burst fits in one window");
+  });
+
+  await area("typed errors", async () => {
+    const w: any = wired();
+    await w.suite.open(USER);
+
+    w.fake.answer("POST", "/messages", 403,
+      "{\"code\": 50007, \"message\": \"Cannot send messages to this user\"}", null, 1);
+    let blocked: any = null;
+    try { await w.suite.replyTo(USER, "hello"); } catch (e) { blocked = e; }
+    eq(blocked.kind, "blocked", "50007 is the closed-DM or blocked reason");
+    eq(blocked.blocked, true, "and says so on a named field");
+    eq(blocked.retryable, false, "retrying it would only repeat");
+    eq(blocked.code, 50007, "Discord's code is kept");
+    check(blocked.message.indexOf("cannot receive direct messages") >= 0,
+      "the message says what happened");
+    check(blocked.message.indexOf("at ") < 0, "no stack frame in the text");
+    check(blocked.toString().indexOf("\n") < 0, "one line");
+    check(blocked.toString().indexOf(USER) >= 0, "naming the recipient");
+    eq(blocked.attempts, 1, "and that it was not retried");
+
+    w.fake.reset();
+    await w.suite.open(USER);
+    w.fake.answer("POST", "/messages", 404,
+      "{\"code\": 10013, \"message\": \"Unknown User\"}", null, 1);
+    let unknown: any = null;
+    try { await w.suite.replyTo(USER, "hello"); } catch (e) { unknown = e; }
+    eq(unknown.kind, "unknown-user", "10013 is a user that is not there");
+
+    w.fake.reset();
+    await w.suite.open(USER);
+    w.fake.answer("POST", "/messages", 400,
+      "{\"code\": 50035, \"message\": \"Invalid Form Body\"}", null, 1);
+    let invalid: any = null;
+    try { await w.suite.replyTo(USER, "hello"); } catch (e) { invalid = e; }
+    eq(invalid.kind, "invalid", "50035 is a refused payload");
+
+    const limited: any = wired({ maxAttempts: 2 });
+    await limited.suite.open(USER);
+    limited.fake.answer("POST", "/messages", 429,
+      "{\"retry_after\": 1}", { "retry-after": "1" }, 10);
+    let throttled: any = null;
+    try { await limited.suite.replyTo(USER, "hello"); } catch (e) { throttled = e; }
+    eq(throttled.kind, "rate-limited", "a 429 that never clears is typed");
+    eq(throttled.retryable, true, "and marked retryable");
+  });
+
+  await area("gate", async () => {
+    const fresh: any = wired({ gated: false });
+    let refused: any = null;
+    try { await fresh.suite.send(USER, "hello"); } catch (e) { refused = e; }
+    eq(refused.kind, "not-opted-in", "a DM needs an opt-in first");
+    eq(fresh.fake.count, 0, "and nothing is sent");
+
+    fresh.suite.gate.optIn(USER, "button", 1000);
+    await fresh.suite.send(USER, "hello");
+    eq(fresh.fake.countWhere("POST", "/messages"), 1, "after the opt-in it lands");
+
+    const slow: any = wired({ cooldownMs: 5000 });
+    await slow.suite.send(USER, "one");
+    let cooled: any = null;
+    try { await slow.suite.send(USER, "two"); } catch (e) { cooled = e; }
+    eq(cooled.kind, "cooldown", "two features cannot write back to back");
+    check(cooled.retryAfterMs > 0, "the refusal names the wait");
+    eq(slow.fake.countWhere("POST", "/messages"), 1, "and the second is not sent");
+
+    slow.clock.at = slow.clock.at + 5000;
+    await slow.suite.send(USER, "three");
+    eq(slow.fake.countWhere("POST", "/messages"), 2, "after the cooldown it lands");
+
+    slow.suite.gate.optOut(USER, slow.clock.at);
+    let withdrawn: any = null;
+    try { await slow.suite.send(USER, "four"); } catch (e) { withdrawn = e; }
+    eq(withdrawn.kind, "not-opted-in", "an opt-out lands immediately");
+    eq(slow.suite.gate.optedOut(USER), true, "and is recorded");
+
+    // A delivery that failed did not spend the person's cooldown.
+    const failed: any = wired({ cooldownMs: 5000 });
+    failed.fake.answer("POST", "/messages", 403,
+      "{\"code\": 50007, \"message\": \"Cannot send messages to this user\"}", null, 1);
+    try { await failed.suite.send(USER, "one"); } catch (e) { }
+    eq(failed.suite.gate.users[USER].lastContactAt, 0, "a failed send releases the slot");
+    eq(failed.suite.gate.mayContact(USER).allowed, true, "so the next one may try");
+  });
+
+  await area("gate persistence", async () => {
+    const dir: string = fs.mkdtemp("/tmp/dm-gate-");
+    const path: string = dir + "/gate.json";
+    const first: any = new DMGate(path, 0);
+    first.optIn(USER, "command", 5000);
+    eq(fs.exists(path), true, "the opt-in is written to disk");
+
+    const second: any = new DMGate(path, 0);
+    eq(second.optedIn(USER), true, "a new gate reads it back");
+    eq(second.users[USER].source, "command", "with what made it explicit");
+    second.optOut(USER, 6000);
+
+    const third: any = new DMGate(path, 0);
+    eq(third.optedIn(USER), false, "an opt-out survives a restart too");
+    eq(third.optedOut(USER), true, "and is still recorded");
+
+    const memory: any = new DMGate("", 0);
+    memory.optIn(USER, "test", 1);
+    eq(memory.optedIn(USER), true, "a gate with no path keeps state in memory");
+
+    fs.rm(dir, { recursive: true, force: true });
+  });
+}

@@ -8,7 +8,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 awk -F'|' '
-  $2 ~ /^[[:space:]]*[A-G][0-9]+[[:space:]]*$/ {
+  $2 ~ /^[[:space:]]*[A-H][0-9]+[[:space:]]*$/ {
     doc = $4; imp = $5; tst = $6;
     gsub(/[[:space:]]/, "", doc); gsub(/[[:space:]]/, "", imp); gsub(/[[:space:]]/, "", tst);
     id = $2; item = $3; gsub(/^[[:space:]]+|[[:space:]]+$/, "", id);

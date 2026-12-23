@@ -1,0 +1,118 @@
+// The DM suite against the real API. Not part of the offline suite and not run
+// by CI: it needs a bot token, a person to write to, and a Discord account that
+// has blocked this bot (or has DMs from server members turned off) if the typed
+// refusal is to be seen at all.
+//
+//   DISCORD_TOKEN=...            the bot's token
+//   DISCORD_DM_RECIPIENT_ID=...  the account to DM; it must share a guild with
+//                                the bot, and it has to answer one message
+//   DISCORD_BLOCKED_RECIPIENT_ID optional: an account that will refuse
+//
+//   ../tandem/bin/tandem run tests/live/dm-live.tdm
+//
+// Prints one "live ..." line per step and exits non-zero if a required step
+// fails. The burst deliberately sends ten without a pause: the point is to see
+// the queue spend the per-channel budget instead of the API answering 429.
+
+import { Bot, GatewayIntentBits } from "../src/index.tdm";
+import { DMSuite } from "../src/dm.tdm";
+
+const token: string = os.getenv("DISCORD_TOKEN") ?? "";
+const recipient: string = os.getenv("DISCORD_DM_RECIPIENT_ID") ?? "";
+const blocked: string = os.getenv("DISCORD_BLOCKED_RECIPIENT_ID") ?? "";
+
+if (token === "" || recipient === "") {
+  println("live: set DISCORD_TOKEN and DISCORD_DM_RECIPIENT_ID");
+  process.exit(2);
+}
+
+const store: string = "/tmp/discord-tdm-dm-live-gate.json";
+// A leftover store from an earlier run would already say yes, which would make
+// the first check below pass for the wrong reason.
+fs.rm(store, { force: true });
+const bot: any = new Bot()
+  .intends(GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages,
+    GatewayIntentBits.MessageContent);
+// The gate is real and on disk, and the cooldown is off so one run can show
+// the gate and the burst without waiting a minute between them.
+const dms: any = new DMSuite(bot, { store: store, cooldownMs: 0 }).attach();
+let failures: number = 0;
+
+fn say(ok: boolean, line: string): void {
+  if (!ok) {
+    failures = failures + 1;
+    println("live FAIL " + line);
+    return;
+  }
+  println("live ok   " + line);
+}
+
+// The gate: the first unsolicited send must be refused, and only an explicit
+// opt-in may let it through.
+async fn gate(): void {
+  try {
+    await dms.send(recipient, "this must not arrive");
+    say(false, "an un-opted-in DM was sent");
+  } catch (e) {
+    say(e.kind === "not-opted-in", "un-opted-in send refused: " + String(e));
+  }
+  dms.gate.optIn(recipient, "live-run", Date.now());
+  say(dms.gate.optedIn(recipient), "opt-in recorded in " + store);
+}
+
+// One message in, one message out, then the person's reply handled by a
+// conversation: the inbound half of the suite.
+async fn conversation(): void {
+  const conv: any = dms.conversation(recipient, { timeoutMs: 180000 });
+  try {
+    const answer: any = await conv.ask("Live check: reply with anything and this line closes.");
+    say(answer !== null && answer !== undefined,
+      "a reply arrived in the DM: \"" + String(answer.content) + "\"");
+  } catch (e) {
+    say(false, "no reply within 180s: " + String(e));
+  }
+  conv.close();
+}
+
+// Ten at once. The queue should hold five, wait out the window, and send the
+// rest, with no 429 surfacing to the caller.
+async fn burst(): void {
+  const payloads: any[] = [];
+  for (let i = 1; i <= 10; i++) { payloads.push("live burst " + String(i) + " of 10"); }
+  const started: number = Date.now();
+  try {
+    await dms.sendMany(recipient, payloads);
+    const ms: number = Date.now() - started;
+    say(ms >= 4000, "ten messages in " + String(ms) + "ms (a 5/5s budget costs >=4s)");
+  } catch (e) {
+    say(false, "the burst failed: " + String(e));
+  }
+}
+
+// The refusal a caller can act on. A 50007 is the answer whether the account
+// blocked the bot or has DMs closed, and it must arrive as a type, not a crash.
+async fn blockedUser(): void {
+  if (blocked === "") {
+    println("live skip no DISCORD_BLOCKED_RECIPIENT_ID, so the typed refusal is unproven on this run");
+    return;
+  }
+  try {
+    await dms.replyTo(blocked, "this must not arrive");
+    say(false, "a blocked account accepted a DM");
+  } catch (e) {
+    say(e.kind === "blocked", "blocked recipient: " + String(e));
+    say(e.retryable === false, "and it is marked not retryable");
+  }
+}
+
+async fn main(): void {
+  try { await gate(); } catch (e) { say(false, "gate: " + String(e)); }
+  try { await conversation(); } catch (e) { say(false, "conversation: " + String(e)); }
+  try { await burst(); } catch (e) { say(false, "burst: " + String(e)); }
+  try { await blockedUser(); } catch (e) { say(false, "blocked: " + String(e)); }
+  println(failures === 0 ? "live: all steps ok" : "live: " + String(failures) + " step(s) failed");
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+bot.whenReady(() => { main(); });
+await bot.hook(token);

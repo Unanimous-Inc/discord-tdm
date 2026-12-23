@@ -65,6 +65,8 @@ import * as channelCreate from "./cases/165-channel-create.tdm";
 import * as channelOverwrite from "./cases/170-channel-overwrite.tdm";
 import * as banList from "./cases/175-ban-list.tdm";
 import * as webhookThread from "./cases/180-webhook-thread.tdm";
+import * as dmDelivery from "./cases/260-dm-delivery.tdm";
+import * as dmPipeline from "./cases/265-dm-pipeline.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -114,6 +116,8 @@ const names: string[] = [
   "tests/cases/245-webhook-messages.tdm",
   "tests/cases/250-channel-invites.tdm",
   "tests/cases/255-channel-pins.tdm",
+  "tests/cases/260-dm-delivery.tdm",
+  "tests/cases/265-dm-pipeline.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -164,6 +168,8 @@ const runners: (() => any)[] = [
   webhookMessages.run,
   channelInvites.run,
   channelPins.run,
+  dmDelivery.run,
+  dmPipeline.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

@@ -112,11 +112,11 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 114 |
-| class members | 1558 |
-| case files under `tests/cases/` | 47 |
-| case areas | 395 |
-| assertions | 3436 |
+| exported classes in `src/` | 122 |
+| class members | 1644 |
+| case files under `tests/cases/` | 49 |
+| case areas | 418 |
+| assertions | 3581 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -864,6 +864,58 @@ Dispatch itself does not pay for waiting collectors: with 1,000 registered, one
 INTERACTION_CREATE frame still costs 5.0 µs (it cost 199.7 µs before the
 per-message index — every frame scanned every collector).
 
+### Direct messages
+
+A DM is a channel like any other for reading: `user.createDM()` opens it, a
+`MESSAGE_CREATE` from one reaches `Events.MessageCreate` exactly as a guild
+message does, and `message.reply` and `message.react` work with no guild. What
+is different is writing to people on purpose, so that is what `DMSuite` adds: a
+gate, a queue and a typed failure.
+
+```tandem
+import { DMSuite, dmCommand, dmSettingsCommand } from "./src/index.tdm";
+
+const dms = new DMSuite(bot, { store: "./dm-gate.json" }).attach();
+
+bot.mount(dmCommand(dms), dmSettingsCommand(dms.gate));
+
+await dms.send(userId, embed().title("Your order shipped"));  // needs an opt-in
+const answer = await dms.conversation(userId).ask("Which size?");
+```
+
+- **The gate.** `send` is the unsolicited call and it needs an opt-in, recorded
+  per user in the `store` file so it survives a restart. `dmSettingsCommand`
+  gives people `/dm-settings opt-in` and `/dm-settings opt-out`, `optInButton`
+  does the same as a click, and `optOut` takes effect on the next attempt, not
+  on the next restart. A per-user cooldown (`cooldownMs`, a minute by default)
+  stops two features writing back to back. `replyTo` is the in-conversation
+  call and skips the gate, because the person wrote first.
+- **The queue.** One lane per recipient, so two features that both write to one
+  person land in the order they were asked. Each lane spends Discord's
+  five-messages-a-second budget itself, waits the reset when a response says
+  `x-ratelimit-remaining: 0`, repeats a 429 after exactly the `retry_after`
+  Discord named, and backs off on 5xx with jitter. A burst of ten at an empty
+  channel takes one window, not two.
+- **The failure.** Anything that does not land throws `DMDeliveryError`, whose
+  `kind` is what a caller switches on: `blocked` (50007 - DMs closed, or the
+  bot is blocked), `unknown-user`, `invalid`, `server`, `rate-limited`,
+  `not-opted-in`, `cooldown`. `retryable` says whether trying again could work,
+  and `toString()` is one line, never a stack.
+- **Inbound.** `attach` listens once, routes only DMs (a guild message is the
+  client's business), fetches a channel it has not cached to learn its type,
+  then runs middleware, message listeners and text commands - the same stages a
+  guild message goes through. `command("!order", handler, { cooldownMs })`
+  gives a DM command its own cooldown; a conversation in flight for that person
+  takes the message first, so a command never fires mid-flow.
+- **Group DMs.** Discord does not let a bot take part in one. A group channel
+  that arrives anyway is reported as a `group-dm` error rather than handled
+  halfway.
+
+`tests/live/dm-live.tdm` is the same suite against the real API: it opens a DM,
+waits for a reply through the gateway, sends ten at once and prints the elapsed
+time, and asks a blocked account for a message so the typed error can be seen.
+It needs a token and a recipient id and is not part of CI.
+
 ## An example bot
 
 `examples/ticket-bot.tdm` is a complete one: subcommands, a button, a select
@@ -922,6 +974,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
+| `src/dm.tdm` | `DMSuite`: the gate, the per-recipient queue, typed delivery errors, conversations, `/dm` and `/dm-settings` |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
 | `src/index.tdm` | Public re-exports |
 
