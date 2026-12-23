@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.12.1, checked against
-the tree at `21714ce`. `./tools/parity-count.sh --check` holds every number in
+the tree at `5d43bff`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader.
 
@@ -111,30 +111,27 @@ Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
 five rounds is the number to read, and a row that moved by less than the load
 difference between two runs is not a result.
 
-`prof.sh` is the other shape: a batch of five rounds answers "what does one
-operation cost", and it cannot describe a tail. `benchmarks/prof.tdm` times every
-iteration and prints p50/p95/p99 next to a batched throughput figure that
-carries no clock, for each layer of a frame - `decode` is `JSON.parse` alone,
-`dispatch` is the parsed payload through `Client._dispatch`, `full` is both -
-across the event types a bot actually receives. It also counts allocations per
-event from the runtime's own counters and the live heap per cached member, so a
-row says what an event costs rather than how it felt. `prof.sh` compiles once,
-then starts a process per run only when the box is below load 6: a run that
-starts beside another lane's compile measures the other lane, and the runner
-says so instead of reporting it.
+`interactions` runs one row per process on purpose: a program that ran all six
+rows used to end with exit 139 and no message past a few thousand `JSON.parse` calls
 
-`rest-io.sh` measures one REST call out and back over loopback against a server
-that keeps the connection open and against one that closes after every answer.
-The pair separates the library's own work from the socket, which is the part
-`benchmarks/lib.tdm`'s `rest-request-shape` row cannot see.
-
-`interactions` runs one row per process on purpose: a program that ran all four
-used to end with exit 139 and no message past a few thousand `JSON.parse` calls
 or structure constructions. That was a Tandem collector fault — it read an object
 map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
-`b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the twenty-line program
+`b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the 59-line program
 that showed it with no library involved, and its header says what it really was
 rather than the cumulative-allocation reading it was first reported as.
+
+`prof.sh` is the other shape: a batch of five rounds answers what one operation
+costs and cannot describe a tail. `benchmarks/prof.tdm` times every iteration
+and prints p50/p95/p99 beside a batched throughput figure with no clock in it,
+one row per layer (`decode` is `JSON.parse` alone, `dispatch` is the parsed
+payload through `Client._dispatch`, `full` is both) across the event types a bot
+receives, with allocations per event from the runtime's counters and the live
+heap per cached member. It compiles once, then starts a process per run only
+when the box is quiet in `vmstat`: a run beside another lane's compile measures
+the other lane, and the runner says so. `rest-io.sh` measures one REST call out
+and back over loopback against a server that keeps the connection open and one
+that closes after every answer, which separates the library's work from the
+socket.
 
 ## Parity with discord.js
 
@@ -187,11 +184,15 @@ The library reads like a sentence. Small exported words fill in the blanks:
 ```tandem
 slash("userinfo", "About a user")
   .user("who", "The user", required)
-  .flag("private", "Only you see it")
+  .text("format", "How to show it")
   .choices("json", "text")        // shapes the last argument
+  .whole("page", "Page")
   .range(1, 10)                   // min/max of the last argument
+  .text("note", "Note")
   .lengths(1, 200)
+  .text("query", "Search")
   .auto()                        // autocomplete on the last argument
+  .flag("private", "Only you see it")
   .only(PermissionFlagsBits.ManageGuild)
   .dm(false)
   .handles((ctx: any) => {
@@ -530,7 +531,7 @@ events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
 
-### Direct messages
+### Direct message channels
 
 A DM is a channel with one recipient, and the door to it hangs off the person
 rather than the client: `user.createDM()` posts to Discord and answers the
@@ -1042,6 +1043,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
 | `src/dm.tdm` | `DMSuite`: the gate, the per-recipient queue, typed delivery errors, conversations, `/dm` and `/dm-settings` |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
+| `src/main.tdm` | A runnable bot: token from `DISCORD_TOKEN`, two example commands, signal shutdown |
+| `src/namespace.tdm` | Fills `Discord`'s static members (`Discord.Bot`, `Discord.Intents`, `Discord.slash`, …) |
 | `src/index.tdm` | Public re-exports |
 
 ## Known gaps
