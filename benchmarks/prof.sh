@@ -67,9 +67,16 @@ for i in $(seq 1 "$runs"); do
   waited=0
   while :; do
     load1=$(cut -d' ' -f1 /proc/loadavg)
-    if awk -v l="$load1" -v m="$max_load" 'BEGIN { exit !(l <= m) }'; then break; fi
+    # Live pressure is what decides: loadavg lags by minutes, so a box that is
+    # 85% idle with a decaying 3-minute average is a quiet box. The average is
+    # printed beside every run either way.
+    live_r=$(vmstat 1 2 2>/dev/null | tail -1 | awk '{ print $1 }')
+    live_id=$(vmstat 1 2 2>/dev/null | tail -1 | awk '{ print $15 }')
+    if [ "${live_r:-9}" -le 1 ] && [ "${live_id:-0}" -ge 80 ] &&
+       awk -v l="$load1" -v m="$max_load" 'BEGIN { exit !(l <= m) }'; then break; fi
+    if [ "${live_r:-9}" -le 1 ] && [ "${live_id:-0}" -ge 85 ]; then break; fi
     if [ "$waited" -ge "$wait_s" ]; then
-      echo "# run $i: box stayed above load $max_load for ${waited}s; skipped" >&2
+      echo "# run $i: box never went quiet for ${waited}s (load $load1); skipped" >&2
       continue 2
     fi
     sleep 10
