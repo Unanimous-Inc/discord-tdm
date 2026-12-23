@@ -1412,6 +1412,17 @@ export class TextChannel extends Channel {
   // shorter name.
   sendTyping(): any { return this.typing(); }
 
+  // An announcement channel follows another by posting through a webhook of
+  // the target channel: one POST answers that followed channel. The reference
+  // takes the channel object, so its id is read when one is handed over.
+  addFollower(webhookChannel: any): FollowedChannel {
+    const id: string = kind webhookChannel === "string"
+      ? webhookChannel : webhookChannel.id;
+    const data: any = this.client.rest.post(Routes.channelFollowers(this.id),
+      { body: { webhook_channel_id: id } });
+    return new FollowedChannel(data);
+  }
+
   // The reference's `ThreadCreateOptions` is camelCase and the wire is snake:
   // `autoArchiveDuration` reaches Discord as `auto_archive_duration` and
   // `rateLimitPerUser` as `rate_limit_per_user`, with the reason on the
@@ -3874,6 +3885,42 @@ export class Guild {
 
   fetchVanity(): any { return this.client.rest.get(Routes.guildVanityURL(this.id)); }
 
+  // Kicks the members nobody has seen for `days`: one POST answers how many
+  // went. `includeRoles` narrows it to members holding one of those roles, and
+  // the caller's camelCase options reach Discord's snake fields.
+  pruneMembers(options: any = null, reason: string = ""): number {
+    const body: any = {};
+    if (options !== null) {
+      if (options.days !== undefined) { body.days = options.days; }
+      if (options.computePruneCount !== undefined) {
+        body.compute_prune_count = options.computePruneCount;
+      }
+      if (options.includeRoles !== undefined) {
+        body.include_roles = options.includeRoles;
+      }
+    }
+    const data: any = this.client.rest.post(Routes.guildPrune(this.id),
+      { body: body, reason: reason });
+    return data === null || data === undefined ? 0 : optional(data, "pruned", 0);
+  }
+
+  // The same count without removing anyone, from the GET on the prune route.
+  // Discord reads `include_roles` in the query as a comma-separated list.
+  fetchPruneCount(options: any = null): number {
+    const parts: string[] = [];
+    if (options !== null && options.days !== undefined) {
+      parts.push("days=" + String(options.days));
+    }
+    if (options !== null && options.includeRoles !== undefined &&
+        options.includeRoles.length > 0) {
+      parts.push("include_roles=" + options.includeRoles.join(","));
+    }
+    const query: string = parts.join("&");
+    const data: any = this.client.rest.get(Routes.guildPrune(this.id),
+      query === "" ? null : { query: query });
+    return data === null || data === undefined ? 0 : optional(data, "pruned", 0);
+  }
+
   // Incident actions are Discord's emergency switches: pause new invites and new
   // DMs until a given moment. discord.js sends them as ISO instants and answers
   // with what the API stored.
@@ -6195,6 +6242,18 @@ export class Widget {
   constructor(data: any) {
     this.enabled = data?.enabled ?? false;
     this.channelId = data?.channel_id ?? "";
+  }
+}
+
+// The webhook a followed channel posts through: the target channel and the
+// webhook that were created by the follow.
+export class FollowedChannel {
+  channelId: string;
+  webhookId: string;
+
+  constructor(data: any) {
+    this.channelId = optional(data, "channel_id", "");
+    this.webhookId = optional(data, "webhook_id", "");
   }
 }
 
