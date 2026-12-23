@@ -31,8 +31,10 @@ on any of them is the same one-line option.
 
 ## Requirements
 
-- The Tandem compiler, 4.12.1 or newer: `../tandem/bin/tandem` (build it with
-  `make` there, or install a release).
+- The Tandem compiler, 4.12.0 or newer: `../tandem/bin/tandem` (build it with
+  `make` there, or install a release). 4.12.1 changes only how the compiler is
+  installed — its release notes say its compiler behaviour is 4.12.0's — so
+  4.12.0 is the floor.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
