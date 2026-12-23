@@ -1,0 +1,436 @@
+// The DM side of the pipeline: inbound messages reaching the same handlers a
+// guild message reaches, text commands with their own cooldown, conversations
+// that span several messages, the buttons that start one, and the two commands
+// the bot registers.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/265-dm-pipeline.tdm
+
+import { area, check, eq } from "../support/harness.tdm";
+import { RoutingRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { DMSuite, dmCommand, dmSettingsCommand } from "../../src/dm.tdm";
+import { Message } from "../../src/structures.tdm";
+import { resolveInteraction } from "../../src/interactions.tdm";
+import { ChannelType, PermissionFlagsBits } from "../../src/constants.tdm";
+import { optional } from "../../src/core.tdm";
+
+const USER: string = "222222222222222222";
+const OTHER: string = "444444444444444444";
+const ADMIN: string = "333333333333333333";
+const CHANNEL: string = "555000000000000001";
+const GUILD: string = "900000000000000001";
+
+fn dmChannelJson(id: string, userId: string): string {
+  return "{\"id\":\"" + id + "\",\"type\":1,\"recipients\":[{\"id\":\"" + userId +
+    "\",\"username\":\"person\",\"discriminator\":\"0\"}]}";
+}
+
+fn guildJson(ownerId: string): any {
+  return {
+    id: GUILD, name: "test guild", owner_id: ownerId,
+    roles: [{ id: GUILD, name: "@everyone", permissions: "0", position: 0,
+      color: 0, hoist: false, managed: false, mentionable: false }],
+    members: [], channels: [], emojis: [], stickers: [], presences: [],
+  };
+}
+
+// A DM as the gateway sends it: no guild_id, an author, and whatever the
+// message carried.
+fn dm(id: string, author: string, content: string, extra: any = null): any {
+  const raw: any = {
+    id: id, channel_id: CHANNEL,
+    author: { id: author, username: "person", discriminator: "0", bot: false },
+    content: content, timestamp: "2024-01-01T12:00:00+00:00",
+    type: 0, flags: 0, pinned: false, mentions: [], mention_roles: [],
+    attachments: [], embeds: [], reactions: [], components: [],
+  };
+  if (extra !== null) {
+    for (const key of Object.keys(extra)) { raw[key] = extra[key]; }
+  }
+  return raw;
+}
+
+class Clock {
+  at: number = 1000;
+
+  async sleep(ms: number): void {
+    this.at = this.at + ms;
+    // Yield, so work a listener started can run; the clock is what is being
+    // asserted on, not the yield.
+    await delay(0);
+  }
+}
+
+fn wired(options: any = null): any {
+  const opts: any = options === null ? {} : options;
+  const fake: any = new RoutingRest();
+  fake.channelId = CHANNEL;
+  const client: any = new Client(0);
+  client.rest.withTransport(fake);
+  const clock: any = new Clock();
+  const suite: any = new DMSuite(client, {
+    now: () => clock.at,
+    sleep: async (ms: number): void => { await clock.sleep(ms); },
+    cooldownMs: optional(opts, "cooldownMs", 0),
+  });
+  const cached: boolean = optional(opts, "cached", true);
+  if (cached) {
+    client._addChannel(JSON.parse(dmChannelJson(CHANNEL, USER)));
+  }
+  return { fake: fake, client: client, clock: clock, suite: suite };
+}
+
+export async fn run(): void {
+  await area("inbound pipeline", async () => {
+    const w: any = wired();
+    const order: string[] = [];
+    w.client.hears("!order", (m: any) => { order.push("hears"); });
+    w.suite.use((m: any) => { order.push("middleware"); return true; });
+    w.suite.onMessage((m: any) => { order.push("message"); });
+    w.suite.command("!order", (m: any, rest: string) => {
+      order.push("command:" + rest);
+    });
+    w.suite.attach();
+
+    // Through the client's own dispatch, which is the path a real DM takes.
+    w.client._dispatch("MESSAGE_CREATE", dm("1", USER, "!order pizza"));
+    await delay(20);
+
+    eq(order.length, 4, "all four stages ran");
+    eq(order[0], "hears", "the client's own hearer sees it first");
+    eq(order[1], "middleware", "middleware runs");
+    eq(order[2], "message", "message listeners run");
+    eq(order[3], "command:pizza", "and the command gets its argument");
+
+    // A guild message is not this pipeline's business.
+    const guild: any = wired();
+    const before: string[] = [];
+    guild.suite.command("!order", (m: any, rest: string) => { before.push(rest); });
+    guild.suite.attach();
+    guild.client._dispatch("MESSAGE_CREATE", {
+      id: "2", channel_id: "777", guild_id: GUILD, content: "!order guild",
+      author: { id: OTHER, username: "someone" }, type: 0, flags: 0,
+      attachments: [], embeds: [], mentions: [], pinned: false,
+    });
+    await delay(20);
+    eq(before.length, 0, "a guild message never enters the DM pipeline");
+  });
+
+  await area("channel resolution", async () => {
+    // A DM from a channel the bot has not cached: the channel route names its
+    // type, and the message is routed once it is known.
+    const w: any = wired({ cached: false });
+    w.fake.answer("GET", "/channels/" + CHANNEL, 200, dmChannelJson(CHANNEL, USER));
+    let routed: number = 0;
+    w.suite.onMessage((m: any) => { routed = routed + 1; });
+    await w.suite._inbound(new Message(w.client, dm("1", USER, "hello")));
+    eq(routed, 1, "the message was routed");
+    eq(w.fake.countWhere("GET", "/channels/" + CHANNEL), 1, "after one channel fetch");
+    eq(w.client.channels.get(CHANNEL).type, ChannelType.DM, "and the channel is cached");
+
+    await w.suite._inbound(new Message(w.client, dm("2", USER, "again")));
+    eq(w.fake.countWhere("GET", "/channels/" + CHANNEL), 1, "a cached channel costs no second fetch");
+
+    const bot: any = wired();
+    let seen: number = 0;
+    bot.suite.onMessage((m: any) => { seen = seen + 1; });
+    await bot.suite._inbound(new Message(bot.client, {
+      id: "3", channel_id: CHANNEL, content: "beep",
+      author: { id: "888", username: "other bot", bot: true },
+      type: 0, attachments: [], embeds: [],
+    }));
+    eq(seen, 0, "another bot's DM is not answered");
+  });
+
+  await area("attachments and embeds", async () => {
+    const w: any = wired();
+    let captured: any = null;
+    w.suite.onMessage((m: any) => { captured = m; });
+    await w.suite._inbound(new Message(w.client, dm("1", USER, "look", {
+      attachments: [{ id: "a1", filename: "receipt.png", size: 2048,
+        url: "https://cdn.example/receipt.png", proxy_url: "https://cdn.example/p.png" }],
+      embeds: [{ title: "Order #7", description: "two pizzas", type: "rich" }],
+    })));
+    eq(captured.attachments.length, 1, "the attachment is on the message");
+    eq(captured.attachments[0].name, "receipt.png", "with its name");
+    eq(captured.attachments[0].url, "https://cdn.example/receipt.png", "and its url");
+    eq(captured.embeds[0].title, "Order #7", "the embed is on the message");
+    eq(captured.channel.type, ChannelType.DM, "and the channel is a DM");
+    check(captured.url.indexOf("/channels/@me/") >= 0, "a DM message links as @me");
+  });
+
+  await area("middleware stops the pipeline", async () => {
+    const w: any = wired();
+    let commands: number = 0;
+    w.suite.use((m: any) => m.content.indexOf("blocked") < 0);
+    w.suite.command("!order", (m: any, rest: string) => { commands = commands + 1; });
+    await w.suite._inbound(new Message(w.client, dm("1", USER, "blocked !order pizza")));
+    eq(commands, 0, "a middleware that answers false stops the command");
+    await w.suite._inbound(new Message(w.client, dm("2", USER, "!order pizza")));
+    eq(commands, 1, "and a message it allows still runs");
+  });
+
+  await area("command cooldown", async () => {
+    const w: any = wired({ cooldownMs: 0 });
+    let runs: number = 0;
+    w.suite.command("!order", (m: any, rest: string) => { runs = runs + 1; },
+      { cooldownMs: 5000 });
+    await w.suite._inbound(new Message(w.client, dm("1", USER, "!order one")));
+    eq(runs, 1, "the first runs");
+    w.clock.at = w.clock.at + 100;
+    await w.suite._inbound(new Message(w.client, dm("2", USER, "!order two")));
+    eq(runs, 1, "the second is held on the cooldown");
+    check(w.fake.body().content.indexOf("cooldown") >= 0, "and the person is told");
+    w.clock.at = w.clock.at + 5000;
+    await w.suite._inbound(new Message(w.client, dm("3", USER, "!order three")));
+    eq(runs, 2, "after the cooldown it runs again");
+  });
+
+  await area("reply and react in a DM", async () => {
+    const w: any = wired();
+    const message: any = new Message(w.client, dm("77", USER, "hello"));
+    message.reply("right back");
+    eq(w.fake.last.method, "POST", "a reply is a POST");
+    check(w.fake.last.url.endsWith("/channels/" + CHANNEL + "/messages"),
+      "to the DM's message route");
+    eq(w.fake.body().message_reference.message_id, "77", "referencing the message");
+    eq(w.fake.body().content, "right back", "with its content");
+
+    message.react("👍");
+    eq(w.fake.last.method, "PUT", "a reaction is a PUT");
+    check(w.fake.last.url.indexOf("/reactions/%F0%9F%91%8D/@me") >= 0,
+      "at the reaction route");
+  });
+
+  await area("conversation", async () => {
+    const fake: any = new RoutingRest();
+    fake.channelId = CHANNEL;
+    const client: any = new Client(0);
+    client.rest.withTransport(fake);
+    client._addChannel(JSON.parse(dmChannelJson(CHANNEL, USER)));
+    let clock: number = 1000;
+    let ticks: number = 0;
+    const pending: any[] = [dm("2", USER, "pizza"), dm("3", USER, "large")];
+    let suite: any = null;
+    const sleep: any = async (ms: number): void => {
+      clock = clock + ms;
+      ticks = ticks + 1;
+      if (ticks === 3 || ticks === 6) {
+        const raw: any = pending.shift();
+        if (raw !== undefined) { await suite._inbound(new Message(client, raw)); }
+      }
+    };
+    suite = new DMSuite(client, { now: () => clock, sleep: sleep, cooldownMs: 0 });
+    let commands: number = 0;
+    suite.command("!order", (m: any, rest: string) => { commands = commands + 1; });
+    const conv: any = suite.conversation(USER, { timeoutMs: 10000, pollMs: 10 });
+
+    const first: any = await conv.ask("What would you like?");
+    eq(first.content, "pizza", "the first answer arrives");
+    const second: any = await conv.ask("How big?");
+    eq(second.content, "large", "and the second, in the same conversation");
+    eq(commands, 0, "a command never fires in the middle of a flow");
+    eq(fake.countWhere("POST", "/messages"), 2, "the bot asked two questions");
+    conv.close();
+    eq(suite.conversations.length, 0, "a closed conversation leaves the list");
+  });
+
+  await area("conversation validation", async () => {
+    const fake: any = new RoutingRest();
+    const client: any = new Client(0);
+    client.rest.withTransport(fake);
+    client._addChannel(JSON.parse(dmChannelJson(CHANNEL, USER)));
+    let clock: number = 1000;
+    let ticks: number = 0;
+    const pending: any[] = [dm("2", USER, "dunno"), dm("3", USER, "42")];
+    let suite: any = null;
+    const sleep: any = async (ms: number): void => {
+      clock = clock + ms;
+      ticks = ticks + 1;
+      if (ticks === 3 || ticks === 8) {
+        const raw: any = pending.shift();
+        if (raw !== undefined) { await suite._inbound(new Message(client, raw)); }
+      }
+    };
+    suite = new DMSuite(client, { now: () => clock, sleep: sleep, cooldownMs: 0 });
+    const conv: any = suite.conversation(USER, { timeoutMs: 10000, pollMs: 10 });
+    const answer: any = await conv.ask("How many?", {
+      validate: (m: any) => m.content === "42",
+    });
+    eq(answer.content, "42", "the acceptable answer is the one returned");
+    eq(fake.countWhere("POST", "/messages"), 2, "one question and one re-prompt");
+    eq(conv.inbox.length, 2, "both replies were collected");
+  });
+
+  await area("conversation timeout", async () => {
+    const w: any = wired();
+    const conv: any = w.suite.conversation(USER, { timeoutMs: 50, pollMs: 10 });
+    let error: any = null;
+    try { await conv.say("Anyone there?"); } catch (e) { error = e; }
+    error = null;
+    try { await conv.next(); } catch (e) { error = e; }
+    eq(error.kind, "timeout", "waiting past the window is a typed timeout");
+    check(error.message.indexOf("no reply within") >= 0, "and says what it waited for");
+    check(error.toString().indexOf("DMTimeoutError") >= 0, "with its own name");
+  });
+
+  await area("buttons start a DM", async () => {
+    const w: any = wired();
+    w.suite.attach();
+    const b: any = w.suite.button("notify", "Notify me", "You asked to be notified.");
+    eq(b.data.custom_id, "dm:notify", "the button carries the DM prefix");
+    eq(b.data.label, "Notify me", "and its label");
+
+    const click: any = resolveInteraction(w.client, {
+      id: "800", application_id: "2", token: "tok", type: 3,
+      channel_id: CHANNEL, guild_id: GUILD,
+      user: { id: OTHER, username: "someone", discriminator: "0" },
+      message: { id: "1", channel_id: CHANNEL },
+      data: { custom_id: "dm:notify", component_type: 2 },
+    });
+    await w.suite._click(click);
+    eq(w.suite.gate.optedIn(OTHER), true, "a click on the button is the opt-in");
+    eq(w.fake.countWhere("POST", "/interactions/800/tok/callback"), 1,
+      "the click is acknowledged");
+    eq(w.fake.countWhere("POST", "/messages"), 1, "and the DM is sent");
+    eq(w.fake.body().content, "You asked to be notified.", "with the registered payload");
+
+    const opt: any = wired();
+    opt.suite.attach();
+    opt.suite.optInButton("Message me");
+    const click2: any = resolveInteraction(opt.client, {
+      id: "801", application_id: "2", token: "tok2", type: 3,
+      channel_id: CHANNEL, guild_id: GUILD,
+      user: { id: OTHER, username: "someone", discriminator: "0" },
+      message: { id: "1", channel_id: CHANNEL },
+      data: { custom_id: "dm:__opt-in__", component_type: 2 },
+    });
+    await opt.suite._click(click2);
+    eq(opt.suite.gate.optedIn(OTHER), true, "the opt-in button records the yes");
+    eq(opt.fake.countWhere("POST", "/messages"), 0, "and sends nothing on its own");
+  });
+
+  await area("/dm command", async () => {
+    const w: any = wired();
+    w.client._dispatch("GUILD_CREATE", guildJson(ADMIN));
+    const command: any = dmCommand(w.suite);
+    const json: any = command.toJSON();
+    eq(json.name, "dm", "the command is /dm");
+    eq(json.default_member_permissions, String(PermissionFlagsBits.ManageGuild),
+      "and advertises Manage Server as its default");
+    eq(json.options.length, 2, "with two subcommands");
+
+    const ctx: any = resolveInteraction(w.client, {
+      id: "900", application_id: "2", token: "tok9", type: 2,
+      channel_id: "777", guild_id: GUILD,
+      user: { id: ADMIN, username: "admin", discriminator: "0" },
+      member: { user: { id: ADMIN, username: "admin", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      data: { id: "5", name: "dm", type: 1, options: [
+        { name: "send", type: 1, options: [
+          { name: "member", type: 6, value: USER },
+          { name: "message", type: 3, value: "hello from /dm" },
+        ] },
+      ], resolved: { users: {} } },
+    });
+    ctx.options.resolved.users[USER] = { id: USER, username: "person", discriminator: "0" };
+    await command.handler(ctx);
+    eq(w.fake.countWhere("POST", "/messages"), 0, "an un-opted-in member is not written to");
+    eq(ctx.ephemeral, true, "the admin gets a quiet answer");
+    check(w.fake.body().data.content.indexOf("not-opted-in") >= 0,
+      "naming the reason");
+
+    w.suite.gate.optIn(USER, "command", w.clock.at);
+    const ctx2: any = resolveInteraction(w.client, {
+      id: "901", application_id: "2", token: "tok10", type: 2,
+      channel_id: "777", guild_id: GUILD,
+      user: { id: ADMIN, username: "admin", discriminator: "0" },
+      member: { user: { id: ADMIN, username: "admin", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      data: { id: "5", name: "dm", type: 1, options: [
+        { name: "send", type: 1, options: [
+          { name: "member", type: 6, value: USER },
+          { name: "message", type: 3, value: "hello from /dm" },
+        ] },
+      ], resolved: { users: {} } },
+    });
+    ctx2.options.resolved.users[USER] = { id: USER, username: "person", discriminator: "0" };
+    await command.handler(ctx2);
+    eq(w.fake.countWhere("POST", "/messages"), 1, "an opted-in member gets the message");
+    check(w.fake.body(-2).content === "hello from /dm" ||
+      w.fake.body().content === "hello from /dm", "with the admin's text");
+
+    // A member who is not an administrator is refused before any send.
+    const outsider: any = new Client(0);
+    outsider.rest.withTransport(new RoutingRest());
+    outsider._dispatch("GUILD_CREATE", guildJson(ADMIN));
+    const plain: any = wired();
+    plain.client._dispatch("GUILD_CREATE", guildJson(ADMIN));
+    const denied: any = resolveInteraction(plain.client, {
+      id: "902", application_id: "2", token: "tok11", type: 2,
+      channel_id: "777", guild_id: GUILD,
+      user: { id: OTHER, username: "someone", discriminator: "0" },
+      member: { user: { id: OTHER, username: "someone", discriminator: "0" },
+        roles: [], joined_at: "2024-01-01T00:00:00Z" },
+      data: { id: "5", name: "dm", type: 1, options: [
+        { name: "send", type: 1, options: [
+          { name: "member", type: 6, value: USER },
+          { name: "message", type: 3, value: "nope" },
+        ] },
+      ], resolved: { users: {} } },
+    });
+    denied.options.resolved.users[USER] = { id: USER, username: "person", discriminator: "0" };
+    await dmCommand(plain.suite).handler(denied);
+    eq(plain.fake.countWhere("POST", "/messages"), 0, "no permission, no DM");
+    check(plain.fake.body().data.content.indexOf("Manage Server") >= 0,
+      "and the refusal says which permission");
+  });
+
+  await area("/dm-settings command", async () => {
+    const w: any = wired();
+    const command: any = dmSettingsCommand(w.suite.gate);
+    eq(command.toJSON().name, "dm-settings", "the opt-in lives in its own command");
+
+    const optIn: any = resolveInteraction(w.client, {
+      id: "910", application_id: "2", token: "t1", type: 2,
+      channel_id: CHANNEL, guild_id: GUILD,
+      user: { id: OTHER, username: "someone", discriminator: "0" },
+      member: { user: { id: OTHER, username: "someone", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      data: { id: "6", name: "dm-settings", type: 1, options: [
+        { name: "opt-in", type: 1, options: [] },
+      ] },
+    });
+    command.handler(optIn);
+    eq(w.suite.gate.optedIn(OTHER), true, "opt-in records the yes");
+    eq(optIn.ephemeral, true, "quietly");
+
+    const optOut: any = resolveInteraction(w.client, {
+      id: "911", application_id: "2", token: "t2", type: 2,
+      channel_id: CHANNEL, guild_id: GUILD,
+      user: { id: OTHER, username: "someone", discriminator: "0" },
+      member: { user: { id: OTHER, username: "someone", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      data: { id: "6", name: "dm-settings", type: 1, options: [
+        { name: "opt-out", type: 1, options: [] },
+      ] },
+    });
+    command.handler(optOut);
+    eq(w.suite.gate.optedIn(OTHER), false, "opt-out lands immediately");
+    eq(w.suite.gate.optedOut(OTHER), true, "and is recorded");
+  });
+
+  await area("group DM refused", async () => {
+    const w: any = wired();
+    w.client._addChannel({ id: CHANNEL, type: ChannelType.GroupDM, name: "",
+      recipients: [] });
+    const errors: any[] = [];
+    let ran: number = 0;
+    w.suite.onError((error: any, phase: string) => { errors.push(error); });
+    w.suite.command("!order", (m: any, rest: string) => { ran = ran + 1; });
+    await w.suite._inbound(new Message(w.client, dm("1", USER, "!order pizza")));
+    eq(errors.length, 1, "a group DM is reported, not half-handled");
+    eq(errors[0].kind, "group-dm", "as a typed refusal");
+    eq(ran, 0, "and nothing in it is acted on");
+  });
+}

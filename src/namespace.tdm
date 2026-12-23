@@ -28,6 +28,10 @@ import {
 import { PermissionsBitField } from "./permissions.tdm";
 import { Collection, Formatters, SnowflakeUtil } from "./core.tdm";
 import { Shards, Shard, ShardingManager, ShardProcess, auto } from "./shards.tdm";
+import {
+  DMSuite, DMGate, DMQueue, DMDecision, DMConversation, DMDeliveryError,
+  dmCommand, dmSettingsCommand,
+} from "./dm.tdm";
 
 Discord.Bot = Bot;
 Discord.Client = Client;
@@ -119,3 +123,12 @@ Discord.gallery = gallery;
 Discord.thumb = thumb;
 Discord.separator = separator;
 Discord.file = file;
+
+Discord.DMSuite = DMSuite;
+Discord.DMGate = DMGate;
+Discord.DMQueue = DMQueue;
+Discord.DMDecision = DMDecision;
+Discord.DMConversation = DMConversation;
+Discord.DMDeliveryError = DMDeliveryError;
+Discord.dmCommand = dmCommand;
+Discord.dmSettingsCommand = dmSettingsCommand;

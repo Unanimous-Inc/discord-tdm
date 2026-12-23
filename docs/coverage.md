@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 136 rows, 136 of
-136 implemented, 135 full, 1 partial, 0 not at all (counted 21 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 140 rows, 140 of
+140 implemented, 139 full, 1 partial, 0 not at all (counted 23 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -221,11 +221,22 @@ nothing today.
 | G26 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
 | G27 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
 
+## H. Direct messages
+
+Documented by README "Direct messages"; every row is exercised by `tests/cases/260-dm-delivery.tdm` and `265-dm-pipeline.tdm`.
+
+| # | item | documented | implemented | tested | note |
+| --- | --- | --- | --- | --- | --- |
+| H1 | `DMSuite.send` / `sendMany` / `replyTo` / `edit` / `remove` / `typing` / `react` | yes | yes | yes | opening and the channel cache, text, an embed, a button row, a file as multipart, a sequence, an edit, a delete, typing and a reaction, each on its own route |
+| H2 | `DMQueue` (order, budget, headers, retries) | yes | yes | yes | per-recipient order, five in a five-second window, a burst of ten in one window, `x-ratelimit-remaining: 0` waits the named reset, a 429 waits exactly `retry_after`, a 5xx backs off and gives up at the attempt bound |
+| H3 | `DMDeliveryError` and `DMGate` | yes | yes | yes | 50007 `blocked`, 10013 `unknown-user`, 50035 `invalid`, an exhausted 429; no stack in the text; opt-in, opt-out and cooldown, and all three across a restart |
+| H4 | the DM pipeline: middleware, commands, conversations, buttons, `/dm`, `/dm-settings` | yes | yes | yes | a DM through `_dispatch` reaches the hearer, middleware, listeners and the command; an uncached channel is fetched once; attachments and embeds; a command cooldown; a three-message flow with a re-prompt and a timeout; a click that DMs and opts in; the two commands and their refusals; a group DM refused |
+
 ## Known gaps the README already states
 
 These are honest today and stay as they are: voice, cross-process sharding as a
 product (the manager exists), collectors, manager classes, monetization/SKUs,
-entitlements, welcome-screen editing, localization, REST queueing.
+entitlements, welcome-screen editing, localization, a general REST queue outside DMs.
 
 ## Tandem workarounds in the library
 
