@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 141 rows, 141 of
-141 implemented, 140 full, 1 partial, 0 not at all (counted 23 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 144 rows, 144 of
+144 implemented, 143 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -221,6 +221,9 @@ nothing today.
 | G25 | threads: `createThread`, `startThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, forum `applied_tags` and opening message, a started thread cached so its messages answer their channel, and the active route as its own path |
 | G26 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
 | G27 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
+| G28 | channel follow (`addFollower`, `FollowedChannel`) | yes | yes | yes | POST on the followers route with `webhook_channel_id`, the `FollowedChannel` mapped from the answer, and a channel object read for its id |
+| G29 | guild prune (`pruneMembers`, `fetchPruneCount`) | yes | yes | yes | camelCase options in Discord's snake fields, the count answered from the POST, the GET with `days` and `include_roles` in the query, reason header |
+| G30 | `fetchTemplate(code)` | yes | yes | yes | GET on the template route with the code, answered as a `Template` |
 
 ## H. Direct messages
 
