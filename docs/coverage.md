@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 140 rows, 140 of
-140 implemented, 139 full, 1 partial, 0 not at all (counted 23 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 141 rows, 141 of
+141 implemented, 140 full, 1 partial, 0 not at all (counted 23 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -124,6 +124,7 @@ moved five more rows from "no" to "part".
 | C19 | `bot.whenJoin` / `whenLeave` | yes | yes | yes | join hands a `GuildMember`; leave hands a partial one, not the raw payload |
 | C20 | `bot.hears(trigger, handler)` | yes | yes | yes | answers the trigger once and ignores the rest |
 | C21 | `bot.hearsWith(trigger, handler)` | yes | yes | yes | the remainder arrives trimmed |
+| C22 | `ctx.awaitModalSubmit({ timeout })` | yes | yes | yes | a button opens a modal and waits for its own submission; a click collector leaves the submission for the form handler |
 
 ## D. Embeds and components
 

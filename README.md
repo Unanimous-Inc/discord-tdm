@@ -129,10 +129,10 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 122 |
-| class members | 1646 |
+| class members | 1647 |
 | case files under `tests/cases/` | 51 |
-| case areas | 432 |
-| assertions | 3665 |
+| case areas | 433 |
+| assertions | 3677 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -371,6 +371,11 @@ const modal = form("rename", "Rename")
 
 bot.whenForm("rename", (ctx: any) => ctx.reply("hello " + ctx.value("name")));
 ```
+
+The component that opened a modal can wait for its own submission instead:
+`const submitted = await ctx.awaitModalSubmit({ timeout: 30000 });` answers the
+`ModalSubmitInteraction` (or `null` on timeout), with the same `value(id)`,
+`values(id)` and `field(id)` readers.
 
 ### Events
 

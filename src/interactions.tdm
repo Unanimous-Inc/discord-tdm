@@ -266,6 +266,30 @@ export class Interaction {
     return raw;
   }
 
+  // A component that opens a modal can wait for its own submission rather than
+  // registering a second handler:
+  //   ctx.form(modal);
+  //   const submitted = await ctx.awaitModalSubmit({ timeout: 30000 });
+  // The wait is scoped to this user, this channel and the message the opener
+  // sits on, so another person's submit on the same form does not satisfy it.
+  async awaitModalSubmit(options: any = {}): any {
+    const opts: any = {};
+    for (const key of Object.keys(options)) { opts[key] = options[key]; }
+    opts.target = "modal";
+    if (optional(opts, "messageId", "") === "") {
+      const message: any = optional(this.raw, "message", null);
+      if (message !== null && message !== undefined && hasKey(message, "id")) {
+        opts.messageId = message.id;
+      }
+    }
+    if (optional(opts, "channelId", "") === "") { opts.channelId = this.channelId; }
+    if (optional(opts, "userId", "") === "") { opts.userId = this.user.id; }
+    const collector: any = this.client.componentCollector(opts);
+    const got: any = await collector.next(optional(options, "timeout", 15000));
+    this.client._dropCollector(collector);
+    return got;
+  }
+
   // ---- the short words ----------------------------------------------------
 
   get from(): User { return this.user; }
