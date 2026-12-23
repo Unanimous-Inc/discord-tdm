@@ -514,7 +514,7 @@ events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
 
-### Direct messages
+### Direct message channels
 
 A DM is a channel with one recipient, and the door to it hangs off the person
 rather than the client: `user.createDM()` posts to Discord and answers the
