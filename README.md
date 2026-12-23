@@ -167,11 +167,15 @@ The library reads like a sentence. Small exported words fill in the blanks:
 ```tandem
 slash("userinfo", "About a user")
   .user("who", "The user", required)
-  .flag("private", "Only you see it")
+  .text("format", "How to show it")
   .choices("json", "text")        // shapes the last argument
+  .whole("page", "Page")
   .range(1, 10)                   // min/max of the last argument
+  .text("note", "Note")
   .lengths(1, 200)
+  .text("query", "Search")
   .auto()                        // autocomplete on the last argument
+  .flag("private", "Only you see it")
   .only(PermissionFlagsBits.ManageGuild)
   .dm(false)
   .handles((ctx: any) => {
