@@ -118,12 +118,17 @@ export class Gateway extends Emitter {
 
   private handle(payload: any): void {
     const seq = optional(payload, "s", null);
-    if (seq !== null) { this.sequence = seq; }
+    // Discord numbers a session's dispatches in ascending order; a stale or
+    // replayed frame must not rewind the sequence the next beat and resume quote.
+    if (seq !== null && (this.sequence === null || seq > this.sequence)) {
+      this.sequence = seq;
+    }
     if (payload.op === 0) {
       const t: string = optional(payload, "t", "");
       if (t === "READY") {
         this.sessionId = payload.d.session_id;
         this.resumeUrl = payload.d.resume_gateway_url;
+        if (seq !== null) { this.sequence = seq; }
         this.connected = true;
         this.attempt = 0;
         this.resuming = false;
@@ -200,6 +205,8 @@ export class Gateway extends Emitter {
             : "invalid session, identifying again");
           if (!resumable) {
             this.sessionId = "";
+            this.resumeUrl = "";
+            this.sequence = null;
             this.connected = false;
           }
           this.resuming = false;

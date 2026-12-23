@@ -486,5 +486,29 @@ export async fn run(): void {
     eq(seen.length, 1, "the next frame was still read");
     eq(seen[0], "after", "and routed to its handler");
   });
+
+  await area("sequence-ascending", async () => {
+    const socket = new FakeSocket([
+      hello(60000),
+      ready("sess-1", 5),
+      messageFrame("9", "nine"),
+      messageFrame("3", "stale"),
+    ]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let seen = 0;
+    let finalSeq: any = null;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "MESSAGE_CREATE") { return; }
+      seen++;
+      if (seen === 2) {
+        finalSeq = gateway.sequence;
+        gateway.stop();
+      }
+    });
+    await gateway.start();
+    eq(seen, 2, "both frames were dispatched");
+    eq(finalSeq, 9, "the older sequence did not replace the newer one");
+  });
+
 }
 
