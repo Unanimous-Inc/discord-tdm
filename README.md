@@ -370,6 +370,11 @@ const modal = form("rename", "Rename")
 bot.whenForm("rename", (ctx: any) => ctx.reply("hello " + ctx.value("name")));
 ```
 
+The component that opened a modal can wait for its own submission instead:
+`const submitted = await ctx.awaitModalSubmit({ timeout: 30000 });` answers the
+`ModalSubmitInteraction` (or `null` on timeout), with the same `value(id)`,
+`values(id)` and `field(id)` readers.
+
 ### Events
 
 `bot.when(name, ...)` hands a handler the structure the library models for that

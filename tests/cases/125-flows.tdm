@@ -153,6 +153,63 @@ export async fn run(): void {
     eq(fake.body().data.content, "[]", "a missing field is an empty string");
   });
 
+  await area("modal-routing", async () => {
+    const wire = wired();
+    const fake = wire.fake;
+    let opened: string = "";
+
+    wire.client.whenButton("note", (ctx: any) => {
+      ctx.form(b.form("note-form", "Add a note").input(b.input("body", "Note")));
+    });
+    wire.client.whenForm("note-form", (ctx: any) => {
+      opened = ctx.value("body");
+      ctx.reply("noted " + opened);
+    });
+
+    wire.client._dispatch("INTERACTION_CREATE", clickFrame("note"));
+    eq(fake.count, 1, "a button opens its modal with one response");
+    eq(fake.body().type, 9, "of the modal type");
+    eq(fake.body().data.custom_id, "note-form", "carrying the form's id");
+
+    // A click collector waiting on the same message must not swallow the modal
+    // submission before the form's own handler sees it.
+    const collector = wire.client.componentCollector({
+      messageId: "910000000000000009", timeout: 50,
+    });
+    fake.reset();
+    fake.always(200, "{}");
+    wire.client._dispatch("INTERACTION_CREATE",
+      submitFrame("note-form", { body: "hello" }));
+    eq(opened, "hello", "the modal handler still receives the submission");
+    eq(fake.body().data.content, "noted hello", "and reads the input back");
+    eq(collector.queue.length, 0, "while a click collector leaves the submission alone");
+    wire.client._dropCollector(collector);
+
+    // The handler that opened a modal can wait for its own submission.
+    let pending: any = null;
+    wire.client.whenButton("ask", (ctx: any) => {
+      ctx.form(b.form("ask-form", "Ask").input(b.input("answer", "Answer")));
+      pending = ctx.awaitModalSubmit({ timeout: 2000 });
+    });
+
+    fake.reset();
+    fake.always(200, "{}");
+    wire.client._dispatch("INTERACTION_CREATE", clickFrame("ask"));
+    eq(fake.body().type, 9, "the second button opens its modal too");
+
+    fake.reset();
+    fake.always(200, "{}");
+    wire.client._dispatch("INTERACTION_CREATE",
+      submitFrame("ask-form", { answer: "yes" }));
+    const got: any = await pending;
+    check(got !== null, "awaitModalSubmit returns the submission");
+    eq(got.customId, "ask-form", "with the form's id");
+    eq(got.value("answer"), "yes", "and the text the person typed");
+    eq(fake.count, 0, "the wait itself answers nothing");
+    got.reply("thanks");
+    eq(fake.body().type, 4, "the awaited submission can still answer once");
+  });
+
   await area("menu-state", () => {
     const wire = wired();
     const fake = wire.fake;

@@ -124,6 +124,7 @@ moved five more rows from "no" to "part".
 | C19 | `bot.whenJoin` / `whenLeave` | yes | yes | yes | join hands a `GuildMember`; leave hands a partial one, not the raw payload |
 | C20 | `bot.hears(trigger, handler)` | yes | yes | yes | answers the trigger once and ignores the rest |
 | C21 | `bot.hearsWith(trigger, handler)` | yes | yes | yes | the remainder arrives trimmed |
+| C22 | `ctx.awaitModalSubmit({ timeout })` | yes | yes | yes | a button opens a modal and waits for its own submission; a click collector leaves the submission for the form handler |
 
 ## D. Embeds and components
 
