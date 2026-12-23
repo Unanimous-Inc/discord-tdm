@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.12.1, checked against
-the tree at `40ac774`. `./tools/parity-count.sh --check` holds every number in
+the tree at `21714ce`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader.
 
@@ -146,10 +146,10 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 122 |
-| class members | 1653 |
+| class members | 1655 |
 | case files under `tests/cases/` | 49 |
-| case areas | 418 |
-| assertions | 3581 |
+| case areas | 423 |
+| assertions | 3594 |
 
 | events in `Events` | 85 |
 | reference classes | 206 |
@@ -288,7 +288,9 @@ The registry itself is the library feature: `Commands.add(...)`,
 
 ### Sharding
 
-In-process: one gateway connection per shard, sharing the caches.
+One gateway connection per shard. With more than one shard the default is a
+separate OS process per shard, supervised by `ShardingManager` (`.processes()`);
+`.coroutines()` runs them all in one process instead, sharing the caches.
 
 ```tandem
 const bot: Discord = new Discord.Bot()
@@ -436,7 +438,7 @@ and carries on:
 
 ```tandem
 bot.on("error", (error: any, phase: string) => {
-  console.error("a " + phase + " handler threw: " + String(error));
+  println("a " + phase + " handler threw: " + String(error));
 });
 ```
 
@@ -550,8 +552,8 @@ if (open !== null) { member.deleteDM(); }    // DELETE, by the user's id
 
 `DMChannel` extends `TextChannel`, so everything a text channel does — `send`,
 typing, pins, the message cache — works there unchanged, and `recipient` is the
-`User` at the other end. Cases 112 and 117 pin the four calls and the route each
-one takes.
+`User` at the other end. Cases 110, 113 and 117 pin these calls and the routes
+they take.
 
 ### What a message carries
 
@@ -561,11 +563,11 @@ order Discord sent them:
 ```tandem
 bot.whenMessage((message: any) => {
   for (const file of message.attachments) {
-    console.log(file.name, file.contentType, file.size, file.url);
+    println(file.name, file.contentType, file.size, file.url);
   }
-  if (message.stickers.length > 0) { console.log(message.stickers[0].name); }
+  if (message.stickers.length > 0) { println(message.stickers[0].name); }
   for (const reaction of message.reactions) {
-    console.log(reaction.emoji.identifier, reaction.count, reaction.me);
+    println(reaction.emoji.identifier, reaction.count, reaction.me);
   }
 });
 ```
@@ -743,7 +745,7 @@ Monetization is two questions: what the application sells, and who owns one.
 ```tandem
 for (const sku of bot.fetchSKUs().values()) {
   sku.name; sku.slug;
-  sku.type;        // 4 durable (a subscription), 5 consumable (a one-off)
+  sku.type;        // 2 durable, 3 consumable, 5 a subscription
 }
 
 // A guild's purchases, with the expired ones left out.
@@ -776,7 +778,6 @@ const test = bot.createTestEntitlement({
   skuId: pro.id, ownerId: guild.id, ownerType: "guild" });
 test.delete();     // only test entitlements can be deleted
 ```
- 30827f3 (Document selling something)
 
 ### Answering, and waiting on the answer
 
@@ -846,10 +847,6 @@ A collector takes the interaction before any `whenComponent` handler sees it,
 so the click that ends the wait is not also dispatched to a handler. When you
 need the wait to be registered before you dispatch the click yourself — a
 test, or a bot that drives its own interactions — call
-A component that is not a `row(...)`, a builder or a component object is
-refused with `components must be rows(...), builders, or component objects`,
-rather than reaching the runtime as an unreadable property error.
-
 `ctx.componentCollector(options)` / `message.componentCollector(options)` (or
 `bot.componentCollector(options)`) and await `collector.next(timeout)`:
 
@@ -862,6 +859,10 @@ while (true) {
 }
 collector.stop();                          // done: unregister it
 ```
+
+A component that is not a `row(...)`, a builder or a component object is
+refused with `components must be rows(...), builders, or component objects`,
+rather than reaching the runtime as an unreadable property error.
 
 ### Waiting for messages and reactions
 
@@ -1032,6 +1033,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
 | `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
+| `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
 | `src/dm.tdm` | `DMSuite`: the gate, the per-recipient queue, typed delivery errors, conversations, `/dm` and `/dm-settings` |
 | `src/builders.tdm` | `slash`, `embed`, `row`, `button`, `menu`, `form`, `input` and their classes |
@@ -1042,9 +1044,10 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - Voice **audio** is excluded: there is no voice connection, no UDP voice
   socket and no Opus, so a bot cannot join a channel and speak. Voice channels,
   their settings and voice state are modelled — see the note at the top.
-- Sharding is in-process (`Shards` runs N gateway connections in one event
-  loop). Cross-process sharding is now possible with the `os` module but is
-  not implemented.
+- Sharding runs each shard as its own OS process by default (`ShardingManager`
+  forks the bot again with `SHARD_ID`/`SHARD_COUNT` set); `.coroutines()` runs
+  the shards in one process instead. The fork/exec path itself has no offline
+  test, because a fork in the suite would just run the suite again.
 - Collectors are client-level for messages and reactions:
   `bot.awaitMessages({ channelId })` and `bot.awaitReactions({ messageId })`, not
   `channel.awaitMessages()` / `message.awaitReactions()`. The wrapper form as an
@@ -1053,8 +1056,9 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   is the documented way in.
 - Reactions take a string (`"👍"`, `"name:id"`) or an `Emoji`, and the route is
   built with the escaped identifier — a unicode emoji reaches Discord as its
-  UTF-8 bytes, a custom one as `name:id`. Tandem has no `encodeURIComponent`, so
-  `core.tdm` does the two steps itself and the route table is the only caller.
+  UTF-8 bytes, a custom one as `name:id`. The route is encoded with `core.tdm`'s
+  `encodeSegment` (UTF-8 and percent-escapes by hand), and the route table is
+  its only caller.
 - discord.js managers exist where a structure owns one — `thread.members` is a
   `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
@@ -1071,11 +1075,10 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   cost can only be attributed by splitting it into parts and timing each one —
   which is what `benchmarks/hotpath.tdm` does for a message handler. Two of this
   library's own defects were found that way and nowhere else.
-- **There is no `encodeURIComponent`.** The runtime has `tandem_url_encode` in
-  `runtime/url.c`, but it is not reachable from Tandem code, so `core.tdm`
-  carries `encodeSegment`: UTF-8 by hand and percent-escapes for anything
-  outside `A-Z a-z 0-9 - _ . ~`. It is the only place that needs it — an emoji
-  in a reaction route.
+- `core.tdm` carries `encodeSegment` (UTF-8 by hand and percent-escapes for
+  anything outside `A-Z a-z 0-9 - _ . ~`) rather than calling Tandem's
+  `encodeURIComponent`, which has been a builtin since 4.10.0. The route table
+  is its only caller — an emoji in a reaction route.
 - Tandem numbers are doubles, so the low bits of a snowflake (everything past
   its timestamp) are not exact: `SnowflakeUtil.decompose` reports `workerId`,
   `processId` and `increment` exactly only for ids small enough to fit in 53
@@ -1113,4 +1116,6 @@ to clear anything.
 
 ## Compiler limits worked around
 
-- No bitwise operators yet: masks use arithmetic helpers in `core.tdm`.
+- Tandem's `&`, `|`, `^` and shifts are 32-bit, and Discord's permission masks
+  use bits up to 2^52, so `core.tdm` does masks through its arithmetic helpers
+  (`bitHas`, `bitOr`) instead.

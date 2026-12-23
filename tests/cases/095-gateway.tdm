@@ -486,5 +486,111 @@ export async fn run(): void {
     eq(seen.length, 1, "the next frame was still read");
     eq(seen[0], "after", "and routed to its handler");
   });
+
+  await area("sequence-ascending", async () => {
+    const socket = new FakeSocket([
+      hello(60000),
+      ready("sess-1", 5),
+      messageFrame("9", "nine"),
+      messageFrame("3", "stale"),
+    ]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let seen = 0;
+    let finalSeq: any = null;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "MESSAGE_CREATE") { return; }
+      seen++;
+      if (seen === 2) {
+        finalSeq = gateway.sequence;
+        gateway.stop();
+      }
+    });
+    await gateway.start();
+    eq(seen, 2, "both frames were dispatched");
+    eq(finalSeq, 9, "the older sequence did not replace the newer one");
+  });
+
+
+  await area("resume-window-expired", async () => {
+    const socket = new FakeSocket([hello(60000), ready("sess-2", 1)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sessionId = "sess-1";
+    gateway.sequence = 4;
+    gateway.resumeUrl = "wss://resume.test";
+    gateway.resumeDeadline = Date.now() - 1000;
+    gateway.on("dispatch", (event: string) => {
+      if (event === "READY") { gateway.stop(); }
+    });
+    await gateway.start();
+    eq(socket.connects[0], GATEWAY_URL,
+      "a session past its resume window identifies on the gateway url");
+    eq(socket.count(2), 1, "with an identify frame");
+    eq(socket.count(6), 0, "and no resume of the expired session");
+  });
+
+  await area("resume-window-open", async () => {
+    const socket = new FakeSocket([hello(60000), resumed(8)]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sessionId = "sess-1";
+    gateway.sequence = 4;
+    gateway.resumeUrl = "wss://resume.test";
+    gateway.resumeDeadline = Date.now() + 10000;
+    gateway.on("resumed", () => { gateway.stop(); });
+    await gateway.start();
+    eq(socket.connects[0], "wss://resume.test/?v=10&encoding=json",
+      "a session inside its window resumes on the resume url");
+    eq(socket.count(6), 1, "with a resume frame");
+    eq(socket.count(2), 0, "and no identify");
+  });
+
+
+  await area("heartbeat-jitter", async () => {
+    const socket = new FakeSocket([]);
+    socket.open = true;
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sock = 1;
+    gateway.heartbeatMs = 100;
+    gateway.acked = true;
+    gateway.random = () => 0.25;
+    const started = Date.now();
+    let firstBeatAt = -1;
+    const beat: any = gateway.heartbeat(gateway.generation);
+    while (firstBeatAt < 0 && Date.now() - started < 1000) {
+      await delay(2);
+      if (socket.count(1) > 0) { firstBeatAt = Date.now() - started; }
+    }
+    gateway.stop();
+    await beat;
+    check(firstBeatAt >= 0, "the first beat went out");
+    check(firstBeatAt < 80,
+      "inside the jittered part of the interval, not a whole one: " +
+      String(firstBeatAt) + "ms");
+  });
+
+
+  await area("resume-url-missing", async () => {
+    const noResume = JSON.stringify({
+      op: 0, t: "READY", s: 1,
+      d: {
+        session_id: "sess-1",
+        user: { id: "1", username: "bot", discriminator: "0", avatar: null },
+        application: { id: "2" }, guilds: [],
+      },
+    });
+    const socket = new FakeSocket([hello(2000), noResume]);
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    let readies = 0;
+    gateway.on("dispatch", (event: string) => {
+      if (event !== "READY") { return; }
+      readies++;
+      if (readies === 1) { gateway.reconnect(); } else { gateway.stop(); }
+    });
+    await gateway.start();
+    eq(socket.connects.length, 2, "two connections");
+    eq(socket.connects[1], GATEWAY_URL,
+      "without a resume url the session resumes on the gateway url");
+    eq(socket.count(6), 1, "still resuming the session");
+  });
+
 }
 
