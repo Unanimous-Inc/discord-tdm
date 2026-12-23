@@ -89,9 +89,9 @@ moved five more rows from "no" to "part".
 | B2 | `ctx.whole(name)` | yes | yes | yes | |
 | B3 | `ctx.number(name)` | yes | yes | yes | |
 | B4 | `ctx.flag(name)` | yes | yes | yes | |
-| B5 | `ctx.user(name)` | yes | yes | yes | |
-| B6 | `ctx.member(name)` | yes | yes | yes | |
-| B7 | `ctx.channel(name)` | yes | yes | yes | |
+| B5 | `ctx.userArg(name)` | yes | yes | yes | |
+| B6 | `ctx.memberArg(name)` | yes | yes | yes | |
+| B7 | `ctx.channelArg(name)` | yes | yes | yes | |
 | B8 | `ctx.role(name)` | yes | yes | yes | |
 | B9 | `ctx.mention(name)` | yes | yes | yes | |
 | B10 | `ctx.file(name)` | yes | yes | yes | |
@@ -182,7 +182,7 @@ moved five more rows from "no" to "part".
 | F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
 | F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
-| F20 | the whole `Events` table (58 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
+| F20 | the whole `Events` table (85 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
 | F21 | `guild.fetchWelcomeScreen()` / `WelcomeScreen.edit()` | yes | yes | yes | fetched with `enabled`, edited by PATCH on the guild's route, only the fields set are sent, the answer patched back, and a partial answer leaves the rest alone |
 | F22 | SKUs and entitlements (`fetchSKUs`, `fetchEntitlements`, `consume`, test entitlements) | yes | yes | yes | SKUs keyed by id; entitlements filtered by guild or user with `sku_ids` repeated; `consume` posts on the entitlement's route and patches `consumed`; `active` false for deleted or expired; a test entitlement created and deleted |
 
@@ -234,14 +234,15 @@ Documented by README "Direct messages"; every row is exercised by `tests/cases/2
 
 ## Known gaps the README already states
 
-These are honest today and stay as they are: voice, cross-process sharding as a
-product (the manager exists), collectors, manager classes, monetization/SKUs,
-entitlements, welcome-screen editing, localization, a general REST queue outside DMs.
+These are honest today and stay as they are: voice audio, message/reaction
+collectors being client-level, manager classes beyond the ones named in the
+README, no REST queue or retry outside DMs, no profiler, and snowflake low bits
+past 53 bits.
 
 ## Tandem workarounds in the library
 
 | where | works around |
 | --- | --- |
-| `core.tdm` bit helpers | no bitwise operators in Tandem |
+| `core.tdm` bit helpers | Tandem's bitwise operators are 32-bit; Discord masks reach 2^52 |
 | `core.tdm parseTimestamp` | the `Date` host object only offers `Date.now()` |
 | `namespace.tdm` | types cannot be namespaced; `Discord.Bot` is a static field |
