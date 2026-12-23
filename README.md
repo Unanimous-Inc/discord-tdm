@@ -128,9 +128,9 @@ claim fails a command rather than misinforming a reader.
 | --- | --- |
 | exported classes in `src/` | 122 |
 | class members | 1646 |
-| case files under `tests/cases/` | 49 |
-| case areas | 425 |
-| assertions | 3623 |
+| case files under `tests/cases/` | 51 |
+| case areas | 432 |
+| assertions | 3665 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |

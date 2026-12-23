@@ -1,0 +1,150 @@
+// Threads and forum posts.
+//
+// A forum post is not a bare thread: Discord takes its tags and its opening
+// message in the same body, and this tree sent neither. A thread started from a
+// message went out with the caller's camelCase names and was never cached, so a
+// message sent into it answered `channel` from an empty cache. A plain text
+// channel could not list its active threads because the route lived on the
+// forum class alone.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  ForumChannel, Message, TextChannel, ThreadChannel,
+} from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+const FORUM: string = "1400000000000000009";
+const THREAD: string = "1400000000000000005";
+const HOOK: string = "1800000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  const forum = new ForumChannel(client, {
+    id: FORUM, guild_id: GUILD, name: "help", type: ChannelType.GuildForum,
+    position: 1, permission_overwrites: [], available_tags: [],
+  });
+  client.channels.set(forum.id, forum);
+  return { client: client, fake: fake, channel: channel, forum: forum };
+}
+
+fn threadData(id: string, parent: string, name: string): any {
+  return {
+    id: id, guild_id: GUILD, parent_id: parent, owner_id: "100000000000000001",
+    name: name, type: ChannelType.PublicThread, message_count: 0,
+    member_count: 1, applied_tags: [], thread_metadata: {
+      archived: false, auto_archive_duration: 1440,
+      archive_timestamp: "2026-12-20T00:00:00.000000+00:00", locked: false,
+      invitable: true,
+    },
+  };
+}
+
+fn messageData(id: string, channel: string, content: string): any {
+  return {
+    id: id, channel_id: channel, guild_id: GUILD,
+    author: { id: HOOK, username: "builds", discriminator: "0000", bot: true },
+    content: content, timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+}
+
+export async fn run(): void {
+  await area("forum post: tags and the opening message", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD, FORUM, "login broken")));
+
+    const thread: any = wire.forum.createThread({
+      name: "login broken", appliedTags: ["tag-1"],
+      message: { content: "I cannot log in" }, autoArchiveDuration: 1440,
+      reason: "opened by a member",
+    });
+
+    eq(wire.fake.requests[0].method, "POST", "a POST");
+    check(String(wire.fake.requests[0].url).endsWith(
+      "/channels/" + FORUM + "/threads"),
+      "to the forum's thread route: " + String(wire.fake.requests[0].url));
+    const body: any = wire.fake.body(0);
+    eq(body.name, "login broken", "the name");
+    eq(body.auto_archive_duration, 1440, "the archive duration");
+    eq(body.applied_tags.length, 1, "one applied tag");
+    eq(body.applied_tags[0], "tag-1", "the tag the caller named");
+    eq(body.appliedTags, undefined, "and not the camelCase key");
+    eq(body.message.content, "I cannot log in", "the opening message");
+    eq(wire.fake.header(0, "x-audit-log-reason"),
+      "opened%20by%20a%20member", "the reason is a header");
+    check(thread is ThreadChannel, "the answer is the thread");
+    check(wire.client.channels.get(THREAD) === thread,
+      "and the thread is in the client cache");
+  });
+
+  await area("startThread: the reference's names and the cached thread", () => {
+    const wire: any = wired();
+    const said = new Message(wire.client,
+      messageData("1300000000000000299", CHANNEL, "split me"));
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD, CHANNEL, "topic")));
+
+    const thread: any = said.startThread({
+      name: "topic", autoArchiveDuration: 1440, rateLimitPerUser: 5,
+      reason: "split from the channel",
+    });
+
+    eq(wire.fake.last.method, "POST", "a POST");
+    check(wire.fake.last.url.endsWith(
+      "/channels/" + CHANNEL + "/messages/1300000000000000299/threads"),
+      "to the message's thread route");
+    const body: any = wire.fake.body();
+    eq(body.name, "topic", "the name");
+    eq(body.auto_archive_duration, 1440, "the archive duration in snake case");
+    eq(body.rate_limit_per_user, 5, "the slow mode in snake case");
+    eq(body.autoArchiveDuration, undefined, "no camelCase archive duration");
+    eq(body.reason, undefined, "no reason in the body");
+    eq(wire.fake.header(-1, "x-audit-log-reason"),
+      "split%20from%20the%20channel", "the reason is a header");
+    check(wire.client.channels.get(THREAD) === thread,
+      "the new thread is cached");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(
+      messageData("1300000000000000300", THREAD, "hello thread")));
+    const posted: any = thread.send("hello thread");
+    check(String(wire.fake.last.url).endsWith(
+      "/channels/" + THREAD + "/messages"),
+      "a message sent to the thread goes to the thread's route");
+    check(posted.channel === thread,
+      "and answers the thread as its channel object");
+  });
+
+  await area("active threads: a text channel lists its own", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      threads: [
+        threadData(THREAD, CHANNEL, "mine"),
+        threadData("1400000000000000006", FORUM, "not mine"),
+      ],
+      members: [],
+    }));
+
+    const active: any = wire.channel.fetchActiveThreads();
+
+    eq(wire.fake.last.method, "GET", "a GET");
+    check(String(wire.fake.last.url).endsWith(
+      "/guilds/" + GUILD + "/threads/active"),
+      "of the guild's active route");
+    eq(active.size, 1, "only the threads whose parent this channel is");
+    check(active.get(THREAD) is ThreadChannel, "and each answer is a thread");
+  });
+}
