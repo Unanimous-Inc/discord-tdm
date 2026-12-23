@@ -1,0 +1,136 @@
+// A webhook's own message routes.
+//
+// A webhook's message routes take `thread_id` for a post inside a thread, and
+// edit and delete dropped it, so editing a message a webhook posted in a thread
+// came back 404. An edit carrying files was sent as JSON, which drops them. And
+// an execute call could not override the name and avatar Discord renders for
+// one message.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { TextChannel, Webhook, WebhookClient } from "../../src/structures.tdm";
+import { ChannelType } from "../../src/constants.tdm";
+
+const GUILD: string = "900000000000000001";
+const CHANNEL: string = "1400000000000000001";
+const THREAD: string = "1400000000000000005";
+const HOOK: string = "1800000000000000001";
+const MESSAGE: string = "1300000000000000020";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel = new TextChannel(client, {
+    id: CHANNEL, guild_id: GUILD, name: "general", type: ChannelType.GuildText,
+    position: 0, permission_overwrites: [],
+  });
+  client.channels.set(channel.id, channel);
+  const hook = new Webhook(client, {
+    id: HOOK, token: "HOOK-TOKEN", channel_id: CHANNEL, guild_id: GUILD,
+    name: "builds", type: 1, avatar: null,
+  });
+  return { client: client, fake: fake, hook: hook };
+}
+
+fn messageData(id: string, channel: string, content: string): any {
+  return {
+    id: id, channel_id: channel, guild_id: GUILD,
+    author: { id: HOOK, username: "builds", discriminator: "0000", bot: true },
+    content: content, timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+}
+
+export async fn run(): void {
+  await area("webhook: execute takes the caller's identity", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, CHANNEL, "deployed")));
+
+    wire.hook.send({
+      content: "deployed", username: "Release Bot",
+      avatarURL: "https://example.test/bot.png",
+    });
+
+    const body: any = wire.fake.body(0);
+    eq(body.username, "Release Bot", "the username override");
+    eq(body.avatar_url, "https://example.test/bot.png",
+      "the avatar override in snake case");
+    eq(body.avatarURL, undefined, "and not the camelCase key");
+    check(String(wire.fake.requests[0].url).indexOf("wait=true") >= 0,
+      "still asking for the message back");
+  });
+
+  await area("webhook: edit and delete carry thread_id", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, THREAD, "edited")));
+    wire.fake.answer(204, "");
+
+    wire.hook.editMessage(MESSAGE, { content: "edited" }, THREAD);
+    check(String(wire.fake.at(0).url).indexOf(
+      "/webhooks/" + HOOK + "/HOOK-TOKEN/messages/" + MESSAGE) >= 0,
+      "the message route");
+    check(String(wire.fake.at(0).url).indexOf("thread_id=" + THREAD) >= 0,
+      "with the thread on the query: " + String(wire.fake.at(0).url));
+
+    wire.hook.deleteMessage(MESSAGE, THREAD);
+    eq(wire.fake.last.method, "DELETE", "the delete");
+    check(String(wire.fake.last.url).indexOf("thread_id=" + THREAD) >= 0,
+      "and the thread on its query too");
+  });
+
+  await area("webhook: an edit with files is multipart", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, CHANNEL, "edited")));
+
+    wire.hook.editMessage(MESSAGE, {
+      content: "edited", files: [{ name: "log.txt", data: "all green" }],
+    });
+
+    check(String(wire.fake.last.headers["content-type"]).startsWith(
+      "multipart/form-data; boundary="),
+      "a multipart content type: " +
+      String(wire.fake.last.headers["content-type"]));
+    const sent: string = String(wire.fake.last.body);
+    check(sent.indexOf('name="payload_json"') >= 0, "the payload part");
+    check(sent.indexOf('filename="log.txt"') >= 0, "the file part");
+    check(sent.indexOf("all green") >= 0, "and the file's bytes");
+  });
+
+  await area("WebhookClient: the same thread-aware routes", () => {
+    const hook: any = new WebhookClient("1", "t");
+    const fake = new FakeRest();
+    hook.rest.withTransport(fake);
+    fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, THREAD, "hi")));
+    fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, THREAD, "edited")));
+    fake.answer(204, "");
+    fake.answer(200, JSON.stringify(
+      messageData(MESSAGE, THREAD, "hi")));
+
+    hook.send({ content: "hi", threadId: THREAD });
+    check(fake.at(0).url.indexOf("wait=true") >= 0 &&
+      fake.at(0).url.indexOf("thread_id=" + THREAD) >= 0,
+      "send waits and names the thread: " + fake.at(0).url);
+
+    hook.editMessage(MESSAGE, "edited", THREAD);
+    check(fake.at(1).url.indexOf("thread_id=" + THREAD) >= 0,
+      "edit names the thread: " + fake.at(1).url);
+
+    hook.deleteMessage(MESSAGE, THREAD);
+    check(fake.at(2).url.indexOf("thread_id=" + THREAD) >= 0,
+      "delete names the thread: " + fake.at(2).url);
+
+    hook.fetchMessage(MESSAGE, THREAD);
+    check(fake.at(3).url.indexOf("thread_id=" + THREAD) >= 0,
+      "fetch names the thread: " + fake.at(3).url);
+  });
+}

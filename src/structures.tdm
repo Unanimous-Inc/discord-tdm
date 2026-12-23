@@ -148,6 +148,38 @@ export fn messageFiles(options: any): any {
   return files;
 }
 
+// What a thread create sends, from both routes: the reference's option names are
+// camelCase and the wire's are snake, and a forum post carries its tags and the
+// opening message in the same body.
+export fn threadCreateBody(options: any): any {
+  const body: any = {};
+  if (options === null || options === undefined) { return body; }
+  if (options.name !== undefined) { body.name = options.name; }
+  if (options.type !== undefined) { body.type = options.type; }
+  if (options.autoArchiveDuration !== undefined) {
+    body.auto_archive_duration = options.autoArchiveDuration;
+  } else if (options.auto_archive_duration !== undefined) {
+    body.auto_archive_duration = options.auto_archive_duration;
+  }
+  if (options.rateLimitPerUser !== undefined) {
+    body.rate_limit_per_user = options.rateLimitPerUser;
+  } else if (options.rate_limit_per_user !== undefined) {
+    body.rate_limit_per_user = options.rate_limit_per_user;
+  }
+  if (options.invitable !== undefined) { body.invitable = options.invitable; }
+  if (options.appliedTags !== undefined) {
+    body.applied_tags = options.appliedTags;
+  } else if (options.applied_tags !== undefined) {
+    body.applied_tags = options.applied_tags;
+  }
+  if (options.message !== undefined) {
+    const message: any = options.message;
+    body.message = kind message === "string"
+      ? { content: message } : messagePayload(message);
+  }
+  return body;
+}
+
 // ---- User -----------------------------------------------------------------
 
 // Incident switches take a moment, and discord.js sends it as an ISO instant: a
@@ -1387,29 +1419,26 @@ export class TextChannel extends Channel {
   // `autoArchiveDuration`, which Discord ignores, so a thread came out on the
   // channel's default archive, and no audit entry named who opened it.
   createThread(options: any): any {
-    const body: any = {};
-    if (options.name !== undefined) { body.name = options.name; }
-    if (options.type !== undefined) { body.type = options.type; }
-    // Both spellings: the reference's camelCase, and the snake_case this call
-    // used to send straight through. A caller that learned the snake names from
-    // this tree's own passthrough keeps working, which is the difference between
-    // a repair and a break.
-    if (options.autoArchiveDuration !== undefined) {
-      body.auto_archive_duration = options.autoArchiveDuration;
-    } else if (options.auto_archive_duration !== undefined) {
-      body.auto_archive_duration = options.auto_archive_duration;
-    }
-    if (options.rateLimitPerUser !== undefined) {
-      body.rate_limit_per_user = options.rateLimitPerUser;
-    } else if (options.rate_limit_per_user !== undefined) {
-      body.rate_limit_per_user = options.rate_limit_per_user;
-    }
-    if (options.invitable !== undefined) { body.invitable = options.invitable; }
     const data = this.client.rest.post(Routes.channelThreads(this.id), {
-      body: body,
+      body: threadCreateBody(options),
       reason: optional(options, "reason", ""),
     });
     return this.client._addChannel(data);
+  }
+
+  // Discord has no per-channel active-thread route: the active threads of a
+  // guild are answered by one guild route, and a channel keeps the ones whose
+  // parent it is.
+  fetchActiveThreads(): Collection {
+    const out: Collection = new Collection();
+    if (this.guildId === "") { return out; }
+    const data: any = this.client.rest.get(Routes.guildActiveThreads(this.guildId));
+    const list: any[] = data === null || data === undefined ? [] : data.threads;
+    for (const raw of list) {
+      if (raw.parent_id !== this.id) { continue; }
+      out.set(raw.id, new ThreadChannel(this.client, raw));
+    }
+    return out;
   }
 
   // `createWebhook({ name, avatar, reason })`, the same rule: the two fields the
@@ -1655,22 +1684,6 @@ export class ForumChannel extends TextChannel {
     this.defaultReactionEmoji = optional(data, "default_reaction_emoji", null);
     this.defaultSortOrder = optional(data, "default_sort_order", 0);
     this.defaultForumLayout = optional(data, "default_forum_layout", 0);
-  }
-
-  // Discord has no `GET /channels/{id}/threads` and no per-channel active list
-  // either: the active threads of a guild are one guild route, and this channel
-  // keeps only the ones whose parent it is. Asking a channel route for them was
-  // a 404 on every call.
-  fetchActiveThreads(): Collection {
-    const out: Collection = new Collection();
-    if (this.guildId === "") { return out; }
-    const data: any = this.client.rest.get(Routes.guildActiveThreads(this.guildId));
-    const list: any[] = data === null || data === undefined ? [] : data.threads;
-    for (const raw of list) {
-      if (raw.parent_id !== this.id) { continue; }
-      out.set(raw.id, new ThreadChannel(this.client, raw));
-    }
-    return out;
   }
 }
 
@@ -2931,11 +2944,14 @@ export class Message {
 
   // Starting a thread from a message: Discord opens the thread off the message,
   // so the route names the channel and the message, and the answer is the thread.
+  // A thread added to the cache is what makes a message sent into it answer
+  // `message.channel` with the thread rather than undefined.
   startThread(options: any = null): any {
-    const body: any = options === null ? {} : options;
     const data: any = this.client.rest.post(
-      Routes.channelMessageThread(this.channelId, this.id), { body: body });
-    return new ThreadChannel(this.client, data);
+      Routes.channelMessageThread(this.channelId, this.id),
+      { body: threadCreateBody(options),
+        reason: options === null ? "" : optional(options, "reason", "") });
+    return this.client._addChannel(data);
   }
 
 
@@ -4232,6 +4248,11 @@ export class Webhook {
       }
       if (hasKey(options, "threadName")) { payload.thread_name = options.threadName; }
       if (hasKey(options, "appliedTags")) { payload.applied_tags = options.appliedTags; }
+      // The two names an execute call may override for one message: a webhook
+      // posted as its own name when the caller asked for another identity.
+      if (hasKey(options, "username")) { payload.username = options.username; }
+      if (hasKey(options, "avatarURL")) { payload.avatar_url = options.avatarURL; }
+      else if (hasKey(options, "avatar_url")) { payload.avatar_url = options.avatar_url; }
     }
     const files = messageFiles(options);
     let data: any;
@@ -4307,10 +4328,20 @@ export class Webhook {
     return msg;
   }
 
-  editMessage(messageId: string, options: any): Message {
-    const data: any = this.client.rest.patch(
-      Routes.webhookMessage(this.id, this.token, messageId),
-      { body: messagePayload(options), auth: false });
+  editMessage(messageId: string, options: any, threadId: string = ""): Message {
+    const query = threadId === "" ? "" : "thread_id=" + threadId;
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    let data: any;
+    if (files === undefined) {
+      data = this.client.rest.patch(
+        Routes.webhookMessage(this.id, this.token, messageId),
+        { body: payload, auth: false, query: query });
+    } else {
+      data = this.client.rest.patch(
+        Routes.webhookMessage(this.id, this.token, messageId),
+        { body: payload, files: files, auth: false, query: query });
+    }
     const msg = new Message(this.client, data);
     this._cacheMessage(msg);
     return msg;
@@ -4326,9 +4357,10 @@ export class Webhook {
     }
   }
 
-  deleteMessage(messageId: string): any {
+  deleteMessage(messageId: string, threadId: string = ""): any {
+    const query = threadId === "" ? "" : "thread_id=" + threadId;
     return this.client.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
-      { auth: false });
+      { auth: false, query: query });
   }
 
   // discord.js names these `name`, `avatar` and `channel`, and sends the channel
@@ -6201,27 +6233,49 @@ export class WebhookClient {
 
   send(options: any): any {
     const payload = messagePayload(options);
+    let query = "wait=true";
+    if (options !== null && kind options === "object" && !(options is Builder) &&
+        !(options is Embed) && !(options is Row) &&
+        !(options is Button) && !(options is Menu)) {
+      if (hasKey(options, "threadId")) {
+        query = query + "&thread_id=" + String(options.threadId);
+      }
+      if (hasKey(options, "threadName")) { payload.thread_name = options.threadName; }
+      if (hasKey(options, "appliedTags")) { payload.applied_tags = options.appliedTags; }
+      if (hasKey(options, "username")) { payload.username = options.username; }
+      if (hasKey(options, "avatarURL")) { payload.avatar_url = options.avatarURL; }
+      else if (hasKey(options, "avatar_url")) { payload.avatar_url = options.avatar_url; }
+    }
     const files = messageFiles(options);
     if (files === undefined) {
       return this.rest.post(Routes.webhook(this.id, this.token),
-        { body: payload, query: "wait=true", auth: false });
+        { body: payload, query: query, auth: false });
     }
     return this.rest.post(Routes.webhook(this.id, this.token),
-      { body: payload, files: files, query: "wait=true", auth: false });
+      { body: payload, files: files, query: query, auth: false });
   }
 
-  fetchMessage(messageId: string): any {
+  fetchMessage(messageId: string, threadId: string = ""): any {
+    const query = threadId === "" ? "" : "thread_id=" + threadId;
     return this.rest.get(Routes.webhookMessage(this.id, this.token, messageId),
-      { auth: false });
+      { auth: false, query: query });
   }
 
-  editMessage(messageId: string, options: any): any {
+  editMessage(messageId: string, options: any, threadId: string = ""): any {
+    const query = threadId === "" ? "" : "thread_id=" + threadId;
+    const payload = messagePayload(options);
+    const files = messageFiles(options);
+    if (files === undefined) {
+      return this.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
+        { body: payload, auth: false, query: query });
+    }
     return this.rest.patch(Routes.webhookMessage(this.id, this.token, messageId),
-      { body: messagePayload(options), auth: false });
+      { body: payload, files: files, auth: false, query: query });
   }
 
-  deleteMessage(messageId: string): any {
+  deleteMessage(messageId: string, threadId: string = ""): any {
+    const query = threadId === "" ? "" : "thread_id=" + threadId;
     return this.rest.delete(Routes.webhookMessage(this.id, this.token, messageId),
-      { auth: false });
+      { auth: false, query: query });
   }
 }

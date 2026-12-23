@@ -169,7 +169,7 @@ moved five more rows from "no" to "part".
 | F4 | `bot.mount(...)` / `bot.mountAll(list)` | yes | yes | yes | |
 | F5 | `tools/commands-index.sh dir out lib` | yes | yes | yes | `tests/run.sh` runs it and diffs the committed fixture, so generator drift fails the suite |
 | F6 | `new Discord.WebhookClient(id, token).send(x)` | yes | yes | yes | the route, `wait=true`, and no bot authorization on the request |
-| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | yes | all three through a fake transport, plus `WebhookClient` |
+| F7 | `Webhook.send/editMessage/deleteMessage` | no | yes | yes | all three through a fake transport, plus `WebhookClient`; `thread_id` on fetch/edit/delete, multipart files on edit, and `username`/`avatar_url` on execute |
 | F8 | `.split(auto)` asks `/gateway/bot` | yes | yes | yes | one request for the count, and the identify spacing between the shards |
 | F9 | `.split(4)` | yes | yes | yes | |
 | F10 | `whenShardReady` / `whenShardDown` | yes | yes | yes | both fired by a live gateway coming up and closing |
@@ -217,7 +217,7 @@ nothing today.
 | G22 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
 | G23 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
 | G24 | `camelEvent` (raw event -> camelCase) | no | yes | yes | one to four words, and a name with no separator; implemented, undocumented |
-| G25 | threads: `createThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, and the active route as its own path |
+| G25 | threads: `createThread`, `startThread`, `join`/`leave`, `setArchived`/`setLocked`, `fetchActiveThreads` | yes | yes | yes | the metadata Discord sends, the PATCH bodies, forum `applied_tags` and opening message, a started thread cached so its messages answer their channel, and the active route as its own path |
 | G26 | null-valued API fields (`global_name`, `avatar`, `nick`, `parent_id`, `last_message_id`) | yes | yes | yes | every `_patch` asks `present()`; the fields where null is the value are handled explicitly |
 | G27 | the moderation example, end to end | yes | yes | yes | seven areas through the fakes: warnings, a pager, a confirmation, a modal, the audit log, automod rules, a thread, the automod pass |
 
