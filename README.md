@@ -3,7 +3,20 @@
 A Discord bot library for [Tandem](../tandem): it gives a bot the shape
 discord.js taught everyone — guilds, channels, messages, interactions — in
 Tandem's own vocabulary, for people writing Tandem bots who would rather not
-carry TypeScript and a `node_modules` tree. Voice is out of scope.
+carry TypeScript and a `node_modules` tree.
+
+**Docs status:** documents discord-tdm against Tandem 4.12.1, checked against
+the tree at `40ac774`. `./tools/parity-count.sh --check` holds every number in
+[Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
+stale count fails a command rather than misinforming a reader.
+
+**Voice** means two different things here, so this page says which one it has.
+Voice *channels* are modelled and voice *state* is tracked: `VoiceChannel`
+carries `bitrate`, `userLimit`, `rtcRegion` and `videoQualityMode` with the
+setters Discord accepts, `VoiceRegion` and `fetchVoiceRegions()` read the region
+list, and `voiceStateUpdate` arrives as a `VoiceState` and is cached per guild.
+Voice *audio* — joining a voice connection, sending or receiving Opus — is not
+implemented and there is no call that pretends to be.
 
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
@@ -18,7 +31,8 @@ on any of them is the same one-line option.
 
 ## Requirements
 
-- The Tandem compiler: `../tandem/bin/tandem` (build it with `make` there).
+- The Tandem compiler, 4.12.1 or newer: `../tandem/bin/tandem` (build it with
+  `make` there, or install a release).
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
@@ -494,6 +508,31 @@ events. `member.guild` is a getter onto `bot.guilds`, not a copy: it answers the
 cached guild, and answers `undefined` once that guild has been swept rather than
 handing back a stale one.
 
+### Direct messages
+
+A DM is a channel with one recipient, and the door to it hangs off the person
+rather than the client: `user.createDM()` posts to Discord and answers the
+`DMChannel`, `user.dmChannel` answers the conversation the cache already holds
+(`null` when there is none), and `user.deleteDM()` closes it. A `GuildMember`
+answers both from the user behind them, so a bot that greets a new member never
+has to look the user up first.
+
+```tandem
+import { DMChannel, GuildMember } from "./src/index.tdm";
+
+const member: GuildMember = guild.members.get(id);
+const dm: DMChannel = member.createDM();     // POST, the channel comes back
+dm.send({ content: "welcome" });
+
+const open: any = member.dmChannel;          // null when no DM is cached
+if (open !== null) { member.deleteDM(); }    // DELETE, by the user's id
+```
+
+`DMChannel` extends `TextChannel`, so everything a text channel does — `send`,
+typing, pins, the message cache — works there unchanged, and `recipient` is the
+`User` at the other end. Cases 112 and 117 pin the four calls and the route each
+one takes.
+
 ### What a message carries
 
 A message's attachments, stickers and reactions are plain arrays, read in the
@@ -927,7 +966,9 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 
 ## Known gaps
 
-- Voice is excluded.
+- Voice **audio** is excluded: there is no voice connection, no UDP voice
+  socket and no Opus, so a bot cannot join a channel and speak. Voice channels,
+  their settings and voice state are modelled — see the note at the top.
 - Sharding is in-process (`Shards` runs N gateway connections in one event
   loop). Cross-process sharding is now possible with the `os` module but is
   not implemented.
