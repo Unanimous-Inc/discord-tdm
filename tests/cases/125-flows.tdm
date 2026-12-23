@@ -196,6 +196,7 @@ export async fn run(): void {
     fake.always(200, "{}");
     wire.client._dispatch("INTERACTION_CREATE", clickFrame("ask"));
     eq(fake.body().type, 9, "the second button opens its modal too");
+    await delay(10);
 
     fake.reset();
     fake.always(200, "{}");
