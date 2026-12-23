@@ -990,9 +990,11 @@ const OPT_IN_ID: string = "__opt-in__";
 
 // ---- one conversation -----------------------------------------------------
 
-// Answers are collected rather than awaited through a promise: Tandem has no
-// way to resolve a promise from outside, so `next()` polls the inbox the same
-// way the collectors do. That costs a timer, not a thread.
+// Answers are collected in an inbox that `next()` polls, the same shape
+// collectors.tdm uses: one short timer per waiting flow, no thread. Tandem does
+// expose `Promise.withResolvers()`, so a waiter could replace the poll; the
+// inbox is kept because a reply that arrives before `next()` is called has to
+// be buffered anyway, and this is the version the tests pin.
 export class DMConversation {
   suite: DMSuite;
   userId: string;
