@@ -380,6 +380,32 @@ export class REST {
     return data;
   }
 
+  // The opt-in retry for a caller that is already async. `request` stays
+  // synchronous and never retries; this wraps it, retrying only a
+  // RateLimitError after the wait Discord named (the body's retry_after, else
+  // the reset header), at most `attempts` times, and refusing to wait longer
+  // than `maxWait` milliseconds - it throws the RateLimitError instead, because
+  // a bot parked on a mis-reported limit is an outage.
+  async requestWithRetry(method: string, path: string, options: any = null,
+                         retry: any = null): any {
+    const attempts: number = retry === null ? 4 : optional(retry, "attempts", 4);
+    const maxWait: number = retry === null ? 15000 : optional(retry, "maxWait", 15000);
+    let last: any = null;
+    let i = 0;
+    while (i < attempts) {
+      try {
+        return this.request(method, path, options);
+      } catch (e) {
+        if (!(e is RateLimitError)) { throw e; }
+        last = e;
+        if (last.retryAfter > maxWait) { throw last; }
+      }
+      i++;
+      if (i < attempts) { await delay(last.retryAfter); }
+    }
+    throw last;
+  }
+
   get(path: string, options: any = null): any {
     return this.request("GET", path, options);
   }

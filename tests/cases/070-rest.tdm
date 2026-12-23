@@ -283,5 +283,61 @@ export async fn run(): void {
     catch (e) { limited = e; }
     eq(fake.requests.length, 1, "a limited request goes out exactly once");
   });
+
+  // The opt-in retry: only a RateLimitError is retried, after the wait Discord
+  // named, a bounded number of times, and never past the caller's cap. The
+  // synchronous `request` above still never retries on its own.
+  await area("retry-429", async () => {
+    const rest: any = new REST("BOT-TOKEN");
+    const wire: any = new FakeRest();
+    rest.withTransport(wire);
+
+    wire.answer(429, JSON.stringify({ retry_after: 0.03, global: false }));
+    wire.answer(200, JSON.stringify({ id: "1", username: "bot" }));
+    const began = Date.now();
+    const me: any = await rest.requestWithRetry("GET", "/users/@me");
+    eq(me.username, "bot", "the retry returns the answer the second try got");
+    eq(wire.count, 2, "two requests went out");
+    check(Date.now() - began >= 25, "and it waited the retry_after it was given");
+    eq(wire.at(1).url, wire.at(0).url, "the same route on the retry");
+
+    // The reset header, when the body carries no number.
+    wire.reset();
+    wire.answer(429, "", { "x-ratelimit-reset-after": "0.02" });
+    wire.answer(204, "");
+    const gone: any = await rest.requestWithRetry("DELETE", "/guilds/1/x");
+    eq(gone, null, "a 204 retry answers null");
+    eq(wire.count, 2, "the bucket reset header is a wait the retry honours");
+
+    // A wait longer than the caller allows is refused, not parked on.
+    wire.reset();
+    wire.answer(429, JSON.stringify({ retry_after: 30 }));
+    let capped: any = null;
+    try { await rest.requestWithRetry("GET", "/guilds/1", null, { maxWait: 50 }); }
+    catch (e) { capped = e; }
+    check(capped is RateLimitError, "a wait past the cap is the typed error");
+    eq(capped.retryAfter, 30000, "naming the wait it would have taken");
+    eq(wire.count, 1, "and nothing was sent again");
+
+    // Bounded attempts.
+    wire.reset();
+    wire.always(429, JSON.stringify({ retry_after: 0.01 }));
+    let spent: any = null;
+    try {
+      await rest.requestWithRetry("GET", "/guilds/1", null,
+        { attempts: 3, maxWait: 1000 });
+    } catch (e) { spent = e; }
+    check(spent is RateLimitError, "after the attempts it gives up with the limit");
+    eq(wire.count, 3, "having tried exactly the number asked for");
+
+    // Anything that is not a rate limit goes out once and is thrown at once.
+    wire.reset();
+    wire.answer(500, JSON.stringify({ message: "boom", code: 0 }));
+    let broken: any = null;
+    try { await rest.requestWithRetry("GET", "/guilds/1"); }
+    catch (e) { broken = e; }
+    check(!(broken is RateLimitError), "a 500 is not retried as a rate limit");
+    eq(wire.count, 1, "and goes out once");
+  });
 }
 

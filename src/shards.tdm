@@ -97,6 +97,39 @@ export class Shard {
 
 // ---- OS process sharding ---------------------------------------------------
 
+// The argv and environment a forked shard is exec'd with, and the ids a total
+// splits into. Pure so the suite can say what the fork would pass without
+// forking a second copy of itself.
+export fn shardArgv(script: string): string[] {
+  return [script];
+}
+
+export fn shardIds(count: number): number[] {
+  const ids: number[] = [];
+  for (let i = 0; i < count; i++) { ids.push(i); }
+  return ids;
+}
+
+// A copy of the supervisor's environment with this shard's id and the total,
+// and the token when there is one. The parent's own environment is not touched.
+export fn shardEnv(base: any, id: number, count: number, token: string): any {
+  const env: any = {};
+  const keys: string[] = Object.keys(base);
+  for (const key of keys) { env[key] = base[key]; }
+  env["SHARD_ID"] = String(id);
+  env["SHARD_COUNT"] = String(count);
+  if (token !== "") { env["DISCORD_TOKEN"] = token; }
+  return env;
+}
+
+// What a worker started by ShardingManager runs: the id and total read back
+// from SHARD_ID / SHARD_COUNT, or null when this process was not started as
+// one. A total the worker was not given is one shard.
+export fn workerShard(shardId: any, shardCount: any): any {
+  if (shardId === undefined || shardId === null) { return null; }
+  return { id: Number(shardId), count: Number(shardCount ?? "1") };
+}
+
 export class ShardProcess {
   manager: ShardingManager;
   id: number;
@@ -160,8 +193,8 @@ export class ShardingManager {
   async spawn(): void {
     this.running = true;
     const tasks: any[] = [];
-    for (let i = 0; i < this.count; i++) {
-      const shard = new ShardProcess(this, i);
+    for (const id of shardIds(this.count)) {
+      const shard = new ShardProcess(this, id);
       this.shards.push(shard);
       tasks.push(this.supervise(shard));
     }
@@ -171,15 +204,13 @@ export class ShardingManager {
   async supervise(shard: ShardProcess): void {
     while (this.running) {
       shard.status = "spawning";
-      const env: any = this.env === null ? os.env : this.env;
-      env["SHARD_ID"] = String(shard.id);
-      env["SHARD_COUNT"] = String(this.count);
-      if (this.bot.token !== "") { env["DISCORD_TOKEN"] = this.bot.token; }
+      const base: any = this.env === null ? os.env : this.env;
+      const env: any = shardEnv(base, shard.id, this.count, this.bot.token);
 
       const pid = os.fork();
       if (pid === 0) {
         // Child: become a fresh copy of this program, with the shard env set.
-        os.execve(this.script, [this.script], env);
+        os.execve(this.script, shardArgv(this.script), env);
         os.exit(127);
       }
 
@@ -270,10 +301,10 @@ export class Shards {
 
   async spawn(): void {
     // A worker started by ShardingManager runs exactly one shard.
-    const workerId = os.getenv("SHARD_ID");
-    if (workerId !== undefined) {
-      this.count = Number(os.getenv("SHARD_COUNT") ?? "1");
-      const shard = new Shard(this, Number(workerId));
+    const worker = workerShard(os.getenv("SHARD_ID"), os.getenv("SHARD_COUNT"));
+    if (worker !== null) {
+      this.count = worker.count;
+      const shard = new Shard(this, worker.id);
       this.list.push(shard);
       await shard.start();
       return;
