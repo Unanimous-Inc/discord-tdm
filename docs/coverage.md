@@ -178,7 +178,7 @@ moved five more rows from "no" to "part".
 | F13 | `bot.shardOf(guildId)` | yes | yes | yes | the id shifts and mods by the shard count |
 | F14 | startup spaces IDENTIFY 5s per bucket | yes | yes | yes | the wait now gates each start |
 | F15 | gateway resume / reconnect / heartbeat ack | yes | yes | yes | a resume accepted with RESUMED returns `connected`, resets the backoff and reports the replayed dispatch count; an invalid session keeps the session when Discord says it is resumable |
-| F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; the library does not retry |
+| F16 | REST 429 -> `RateLimitError` | yes | yes | yes | the 429 raises the type with its retry-after; `request` does not retry, the opt-in `requestWithRetry` does (bounded, capped) |
 | F17 | `ShardingManager` (process sharding) | yes | yes | part | the manager, its settings and `ShardProcess` are asserted; `spawn()` forks a child, which the suite never does by design, so the fork/exec path is the one behaviour no test here covers |
 | F18 | `whenShardResume` | yes | yes | yes | the shard marks itself ready again and hears the replayed count |
 | F19 | `awaitMessages` / `awaitReactions` / `messageCollector` / `reactionCollector` | yes | yes | yes | collected by channel, author and emoji, keyed by message id and `userId:emoji`, and a wait that times out answers an empty Collection |
@@ -212,7 +212,7 @@ nothing today.
 | G17 | `Formatters` / `escapeMarkdown` / `parseEmoji` | yes | yes | yes | every formatter, all three escapers, both emoji shapes |
 | G18 | `ComponentCollector` / `awaitMessageComponent` | yes | yes | yes | message, user and custom-id filters, queue, timeout |
 | G19 | Cache lifetimes (`sweep`, `sweepNow`, `sweepForever`) | yes | yes | yes | the loop, last-write timing, nested member and message caches, a client-wide lifetime against a collection's own (which wins, and what it leaves behind), and the guild identity a member follows |
-| G20 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429 from the body or the headers (including an empty body), a storm driven the documented way, same body on every retry, 400/non-json/multipart |
+| G20 | `Routes` / `REST` | yes | yes | yes | routes, transport, 429 from the body or the headers (including an empty body), a storm driven the documented way, same body on every retry, 400/non-json/multipart, `requestWithRetry` retry/cap/attempt bound |
 | G21 | `Gateway` | yes | yes | yes | identify, heartbeat, ack, zombie, resume, dispatch |
 | G22 | `DiscordAPIError` / `HTTPError` / `RateLimitError` | no | yes | yes | all three error types |
 | G23 | `CDN` / `cdnAvatar` / `cdnIcon` | no | yes | yes | static, animated, and the default-avatar index; implemented, undocumented |
