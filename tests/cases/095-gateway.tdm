@@ -543,5 +543,29 @@ export async fn run(): void {
     eq(socket.count(2), 0, "and no identify");
   });
 
+
+  await area("heartbeat-jitter", async () => {
+    const socket = new FakeSocket([]);
+    socket.open = true;
+    const gateway: any = new Gateway("T", 0, 0, 1, null, socket);
+    gateway.sock = 1;
+    gateway.heartbeatMs = 100;
+    gateway.acked = true;
+    gateway.random = () => 0.25;
+    const started = Date.now();
+    let firstBeatAt = -1;
+    const beat: any = gateway.heartbeat(gateway.generation);
+    while (firstBeatAt < 0 && Date.now() - started < 1000) {
+      await delay(2);
+      if (socket.count(1) > 0) { firstBeatAt = Date.now() - started; }
+    }
+    gateway.stop();
+    await beat;
+    check(firstBeatAt >= 0, "the first beat went out");
+    check(firstBeatAt < 80,
+      "inside the jittered part of the interval, not a whole one: " +
+      String(firstBeatAt) + "ms");
+  });
+
 }
 

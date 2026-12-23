@@ -104,9 +104,24 @@ export class Gateway extends Emitter {
   }
 
   // One coroutine per connection; `gen` stops it when the socket is replaced.
+  // The first beat lands at a random point inside the interval rather than a
+  // full interval after HELLO, so shards do not beat in lockstep; `random` lets
+  // a test pin the draw.
+  random: any = null;
+
+  private roll(): number {
+    if (this.random !== null) { return this.random(); }
+    return Math.random();
+  }
+
   async heartbeat(gen: number): void {
+    let first: boolean = true;
     while (this.generation === gen && this.socket.isOpen(this.sock)) {
-      await delay(this.heartbeatMs);
+      const wait: number = first
+        ? Math.floor(this.heartbeatMs * this.roll())
+        : this.heartbeatMs;
+      first = false;
+      await delay(wait);
       if (this.generation !== gen || !this.socket.isOpen(this.sock)) { return; }
       if (!this.acked) {
         // No ACK since the last beat: the connection is a zombie.
