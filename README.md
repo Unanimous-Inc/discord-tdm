@@ -129,8 +129,8 @@ claim fails a command rather than misinforming a reader.
 | exported classes in `src/` | 122 |
 | class members | 1646 |
 | case files under `tests/cases/` | 49 |
-| case areas | 424 |
-| assertions | 3610 |
+| case areas | 425 |
+| assertions | 3623 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -590,8 +590,13 @@ with an empty body still gives you the wait instead of a JSON error.
 
 There is no retry inside the transport, and no bucket queue: a synchronous
 function cannot wait for `delay`, and blocking the event loop for a second would
-stall the heartbeat and drop the connection. So the wait belongs to whatever is
-already async — which, in a bot, is the handler:
+stall the heartbeat and drop the connection. For code that is already async,
+`rest.requestWithRetry(method, path, options, retry)` is the opt-in wrapper: it
+retries only a `RateLimitError`, after the wait Discord named, at most
+`attempts` times (default 4), and throws the error rather than waiting when
+`retryAfter` is past `maxWait` milliseconds (default 15000). `rest.request`
+itself still sends once and never sleeps. Otherwise the wait belongs to whatever
+is already async — which, in a bot, is the handler:
 
 ```tandem
 async fn sendWithRetry(channel: any, payload: any): any {
@@ -1045,10 +1050,10 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list
   is what went stale.
-- REST does not queue and retry on 429; it throws `RateLimitError` with
-  `retryAfter`, because a synchronous function cannot wait for `delay`. See
-  [When Discord rate-limits you](#when-discord-rate-limits-you) for the pattern
-  a handler uses. An async REST client (one the whole library awaits, the way
+- REST does not queue or retry a 429 on its own; `request` throws
+  `RateLimitError` with `retryAfter`, because a synchronous function cannot wait
+  for `delay`. `rest.requestWithRetry` is the opt-in wrapper for callers that
+  are already async. See [When Discord rate-limits you](#when-discord-rate-limits-you). An async REST client (one the whole library awaits, the way
   discord.js works) would allow a real bucket queue, and it would change every
   method that returns a structure synchronously today.
 - **There is no profiler.** `ir`, `asm`, `lint` and `check` count nothing, so a
