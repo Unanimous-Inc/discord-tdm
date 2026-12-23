@@ -9,10 +9,12 @@
 // event loop, so each `delay` lets the frame that carries the click through.
 
 import { Collection, optional } from "./core.tdm";
+import { InteractionType } from "./constants.tdm";
 
 export class ComponentCollector {
   client: any;
   kind: string = "component";
+  target: string = "component";
   messageId: string = "";
   channelId: string = "";
   userId: string = "";
@@ -29,11 +31,20 @@ export class ComponentCollector {
     this.userId = optional(options, "userId", "");
     this.customIds = optional(options, "customIds", []);
     this.interval = optional(options, "interval", 5);
+    this.target = optional(options, "target", "component");
   }
 
   // Whether this interaction is the one the caller is waiting for. Every field
   // that was not given is a wildcard.
   wants(interaction: any): boolean {
+    // A click collector must not consume a command, an autocomplete or a modal
+    // submission that happens to share the message or channel; each has its
+    // own router. A modal wait is the same question in the other direction.
+    if (this.target === "modal") {
+      if (interaction.type !== InteractionType.ModalSubmit) { return false; }
+    } else if (interaction.type !== InteractionType.MessageComponent) {
+      return false;
+    }
     if (this.messageId !== "") {
       const message: any = optional(interaction.raw, "message", null);
       if (message === null) { return false; }
