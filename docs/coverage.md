@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 144 rows, 144 of
-144 implemented, 143 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 147 rows, 147 of
+147 implemented, 146 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -224,6 +224,9 @@ nothing today.
 | G28 | channel follow (`addFollower`, `FollowedChannel`) | yes | yes | yes | POST on the followers route with `webhook_channel_id`, the `FollowedChannel` mapped from the answer, and a channel object read for its id |
 | G29 | guild prune (`pruneMembers`, `fetchPruneCount`) | yes | yes | yes | camelCase options in Discord's snake fields, the count answered from the POST, the GET with `days` and `include_roles` in the query, reason header |
 | G30 | `fetchTemplate(code)` | yes | yes | yes | GET on the template route with the code, answered as a `Template` |
+| G31 | `fetchGuildWidget(guildId)` | yes | yes | yes | GET on the public widget route, a `Widget`, and null for an empty answer |
+| G32 | `fetchSticker(stickerId)` | yes | yes | yes | GET on the sticker route, answered as a `Sticker` with its guild id |
+| G33 | `deleteWebhook(id, token)` | yes | yes | yes | DELETE on the token route, no bot authorization header |
 
 ## H. Direct messages
 
