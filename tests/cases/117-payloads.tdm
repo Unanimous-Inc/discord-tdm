@@ -1108,4 +1108,40 @@ export async fn run(): void {
 
   // Ending a poll is a POST with no body: the channel and the message name it,
   // and Discord answers the message so the caller can show the closed poll.
+  await area("client-fetches", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ enabled: true, channel_id: "300000000000000001" }));
+    const widget: any = wire.client.fetchGuildWidget("900000000000000071");
+    eq(wire.fake.last.method, "GET", "fetchGuildWidget gets");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000071/widget.json",
+      "on the guild's public widget route");
+    check(widget is Widget, "the answer is a Widget");
+    eq(widget.channelId, "300000000000000001", "with its channel");
+
+    wire.fake.answer(200, "");
+    eq(wire.client.fetchGuildWidget("900000000000000072"), null,
+      "an empty answer for a switched-off widget is null");
+
+    wire.fake.answer(200, JSON.stringify({ id: "749054660769218631",
+      name: "wave", description: "", tags: "wave", format_type: 1,
+      available: true, guild_id: "900000000000000073" }));
+    const sticker: any = wire.client.fetchSticker("749054660769218631");
+    eq(wire.fake.last.method, "GET", "fetchSticker gets");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/stickers/749054660769218631",
+      "on the sticker route");
+    check(sticker is Sticker, "the answer is a Sticker");
+    eq(sticker.name, "wave", "with its name");
+    eq(sticker.guildId, "900000000000000073", "and the guild it names");
+
+    wire.fake.answer(204, "");
+    wire.client.deleteWebhook("123456789012345678", "WEBHOOK-TOKEN");
+    eq(wire.fake.last.method, "DELETE", "deleteWebhook deletes");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/webhooks/123456789012345678/WEBHOOK-TOKEN",
+      "on the webhook's token route");
+    eq(wire.fake.header(-1, "authorization"), "",
+      "without the bot token when a webhook token was given");
+  });
 }

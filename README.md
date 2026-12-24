@@ -147,16 +147,15 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 123 |
-| class members | 1662 |
+| class members | 1665 |
 | case files under `tests/cases/` | 52 |
-| case areas | 445 |
-| assertions | 3752 |
-
+| case areas | 446 |
+| assertions | 3765 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
 | reference classes present here | 72 |
-| reference members not here | 307 |
+| reference members not here | 304 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
@@ -730,6 +729,9 @@ guild.fetchTemplates()[0].url;      // https://discord.new/<code>
 bot.fetchTemplate("abc");           // one Template by its code
 bot.fetchCommands();                // what is registered, as ApplicationCommand
 bot.fetchGuildCommands(devGuildId);
+bot.fetchGuildWidget(guildId);      // the public Widget, or null when switched off
+bot.fetchSticker(stickerId);        // one Sticker by id, guild or standard
+bot.deleteWebhook(id, token);       // a token webhook, without the bot token
 ```
 
 Pruning is two calls on one route: `guild.fetchPruneCount({ days: 7,
