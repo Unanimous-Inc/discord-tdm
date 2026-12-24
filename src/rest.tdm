@@ -78,6 +78,7 @@ export const Routes = {
   guildRole: (id: string, roleId: string): string =>
     "/guilds/" + id + "/roles/" + roleId,
   guildBans: (id: string): string => "/guilds/" + id + "/bans",
+  guildBulkBan: (id: string): string => "/guilds/" + id + "/bulk-ban",
   guildBan: (id: string, userId: string): string =>
     "/guilds/" + id + "/bans/" + userId,
   guildEmojis: (id: string): string => "/guilds/" + id + "/emojis",

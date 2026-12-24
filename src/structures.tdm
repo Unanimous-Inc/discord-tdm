@@ -1735,6 +1735,28 @@ export class VoiceChannel extends Channel {
     this.rtcRegion = optional(data, "rtc_region", "");
   }
 
+  // A voice channel's invites: the same route and the same camelCase-to-snake
+  // body as a text channel's, which the base class does not carry.
+  createInvite(options: any = null): Invite {
+    const body: any = {};
+    let reason: string = "";
+    if (options !== null) {
+      if (options.maxAge !== undefined) { body.max_age = options.maxAge; }
+      if (options.maxUses !== undefined) { body.max_uses = options.maxUses; }
+      if (options.temporary !== undefined) { body.temporary = options.temporary; }
+      if (options.unique !== undefined) { body.unique = options.unique; }
+      if (options.targetType !== undefined) { body.target_type = options.targetType; }
+      if (options.targetUser !== undefined) { body.target_user = options.targetUser; }
+      if (options.targetApplication !== undefined) {
+        body.target_application = options.targetApplication;
+      }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    const data: any = this.client.rest.post(Routes.channelInvites(this.id),
+      { body: body, reason: reason });
+    return new Invite(this.client, data);
+  }
+
   // A sound played in the voice channel the bot sits in: one POST answers 204,
   // and the sound may be a soundboard sound or its id.
   sendSoundboardSound(sound: any, options: any = null): void {
@@ -5762,6 +5784,14 @@ export class Entitlement {
     return "";
   }
 
+  // The user an entitlement belongs to: the payload names the id only, so the
+  // user is read from the user's own route, and a guild entitlement has none.
+  fetchUser(): any {
+    if (this.client === null || this.userId === "") { return null; }
+    const data: any = this.client.rest.get(Routes.user(this.userId));
+    return this.client._resolveUser(data);
+  }
+
   toString(): string { return "Entitlement(" + this.id + ", " + this.skuId + ")"; }
 
   fetch(options: any = null): Entitlement {
@@ -6093,6 +6123,39 @@ export class GuildBanManager {
       reason: options === null ? "" : optional(options, "reason", ""),
     });
     return null;
+  }
+
+  // Bulk banning is one POST for a list of users, answered with the two sets
+  // Discord reports: the ids it banned and the ids it could not. The reference
+  // names them bannedUsers and failedUsers, keyed by user id.
+  bulkCreate(users: any[], options: any = null): any {
+    if (this.client === null || this.guildId === "") { return null; }
+    const ids: string[] = [];
+    for (const user of users ?? []) {
+      const id: string = this._resolveId(user);
+      if (id !== "") { ids.push(id); }
+    }
+    const body: any = { user_ids: ids };
+    let reason: string = "";
+    if (options !== null) {
+      if (options.deleteMessageSeconds !== undefined) {
+        body.delete_message_seconds = options.deleteMessageSeconds;
+      }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    const data: any = this.client.rest.post(Routes.guildBulkBan(this.guildId),
+      { body: body, reason: reason });
+    const banned: Collection = new Collection();
+    const failed: Collection = new Collection();
+    for (const b of data?.banned_users ?? []) {
+      const entry: any = new GuildBan(this.client, this.guildId, b);
+      banned.set(entry.user.id, entry);
+    }
+    for (const f of data?.failed_users ?? []) {
+      const entry: any = new GuildBan(this.client, this.guildId, f);
+      failed.set(entry.user.id, entry);
+    }
+    return { bannedUsers: banned, failedUsers: failed };
   }
 
   // Lifting a ban is one DELETE on the same route, with its own reason.

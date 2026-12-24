@@ -19,7 +19,7 @@
 import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
-import { TextChannel, Invite } from "../../src/structures.tdm";
+import { TextChannel, VoiceChannel, Invite } from "../../src/structures.tdm";
 import { ChannelType } from "../../src/constants.tdm";
 import { Collection } from "../../src/core.tdm";
 
@@ -104,5 +104,24 @@ export async fn run(): void {
     eq(Object.keys(body).length, 0, "an empty body, so Discord applies its defaults");
     const headers: any = wire.fake.at(0).headers;
     check(headers["x-audit-log-reason"] === undefined, "and no reason header");
+  });
+
+  // A voice channel invites through the same route; the reference puts
+  // createInvite on every guild channel, and this tree only had it on text ones.
+  await area("channel invites: a voice channel", () => {
+    const wire: any = wired();
+    const voice: any = new VoiceChannel(wire.client, {
+      id: "1400000000000000010", guild_id: GUILD, name: "lobby",
+      type: ChannelType.GuildVoice, position: 0, permission_overwrites: [],
+    });
+    wire.fake.answer(200, JSON.stringify(inviteData("echo", 0)));
+    const made: any = voice.createInvite({ maxAge: 3600, reason: "lobby" });
+    eq(wire.fake.last.method, "POST", "a voice invite posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/1400000000000000010/invites",
+      "on the voice channel's invites route");
+    eq(wire.fake.body(), { max_age: 3600 }, "with the snake_case options");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "lobby", "and the reason header");
+    check(made is Invite, "and answers an Invite");
   });
 }

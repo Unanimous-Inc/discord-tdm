@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 150 rows, 150 of
-150 implemented, 149 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 153 rows, 153 of
+153 implemented, 152 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -230,6 +230,9 @@ nothing today.
 | G34 | `StageChannel.createStageInstance(options)` | yes | yes | yes | POST on the stage-instances collection route with the channel, topic and guild-only privacy default, answered as a `StageInstance` |
 | G35 | `VoiceChannel.sendSoundboardSound(sound, options)` | yes | yes | yes | POST on the channel's send-soundboard-sound route with `sound_id` and optional `volume` |
 | G36 | `Sticker.fetchPack()` | yes | yes | yes | GET on the sticker's pack route answered as a `StickerPack`, null for a guild sticker |
+| G37 | `GuildBanManager.bulkCreate(users, options)` | yes | yes | yes | POST on `/guilds/{id}/bulk-ban` with `user_ids` and `delete_message_seconds`, reason header, `{ bannedUsers, failedUsers }` of `GuildBan` |
+| G38 | `Entitlement.fetchUser()` | yes | yes | yes | GET on the user's route answered through `_resolveUser`, null for a guild entitlement |
+| G39 | `VoiceChannel.createInvite(options)` | yes | yes | yes | POST on the channel's invites route with snake_case options and the reason header, answered as an `Invite` |
 
 ## H. Direct messages
 

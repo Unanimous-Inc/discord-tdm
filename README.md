@@ -146,15 +146,15 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 123 |
-| class members | 1668 |
+| class members | 1671 |
 | case files under `tests/cases/` | 52 |
-| case areas | 448 |
-| assertions | 3780 |
+| case areas | 451 |
+| assertions | 3798 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
 | reference classes present here | 72 |
-| reference members not here | 301 |
+| reference members not here | 297 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
@@ -743,7 +743,11 @@ through. A stage channel opens its instance with
 `stage.createStageInstance({ topic })`, which posts `/stage-instances` and
 answers a `StageInstance`; a bot in a voice channel plays a soundboard sound with
 `voice.sendSoundboardSound(soundId, { volume })`; and a standard sticker fetches
-its pack with `sticker.fetchPack()`.
+its pack with `sticker.fetchPack()`. A ban manager bulk-bans with
+`guild.bans.bulkCreate(users, { deleteMessageSeconds, reason })`, which answers
+`{ bannedUsers, failedUsers }` keyed by user id; an entitlement's owner is read
+with `entitlement.fetchUser()`; and a voice channel invites with
+`voice.createInvite({ maxAge, maxUses, reason })`.
 
 `fetchAuditLogs` takes `{ limit, before, userId, actionType }` and answers
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by

@@ -193,4 +193,26 @@ export async fn run(): void {
     eq(held.guildId, GUILD_ID, "the owner it did not carry is untouched");
     eq(held.skuId, SKU_ID, "and so is the SKU");
   });
+
+  // The owner of a user entitlement is read from the user's own route: the
+  // entitlement names only an id, and a guild entitlement has no user at all.
+  await area("entitlement owner", () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    const held: any = wire.client.fetchEntitlement(ENTITLEMENT);
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ id: USER_ID, username: "buyer",
+      discriminator: "0", global_name: "buyer", bot: false }));
+    const user: any = held.fetchUser();
+    eq(wire.fake.last.method, "GET", "fetchUser gets");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/users/" + USER_ID,
+      "the user's own route");
+    eq(user.id, USER_ID, "answered as the user");
+    eq(user.username, "buyer", "with its name");
+
+    const guildOwned = new Entitlement(wire.client,
+      entitlementData({ user_id: null, guild_id: GUILD_ID }));
+    eq(guildOwned.fetchUser(), null, "a guild entitlement has no user to fetch");
+  });
 }
