@@ -105,6 +105,8 @@ uses:
 ./benchmarks/run.sh dispatch     # the dispatcher on its own
 ./benchmarks/run.sh interactions # one INTERACTION_CREATE, split into its parts
 ./benchmarks/run.sh hotpath      # one MESSAGE_CREATE handler, split into its parts
+./benchmarks/prof.sh             # the event path by percentile, ten runs
+./benchmarks/rest-io.sh          # one REST call out and back over loopback
 ```
 
 Each line is `bench,<name>,…,min_us=,median_us=,ops_per_sec=`; the minimum of
@@ -113,11 +115,25 @@ difference between two runs is not a result.
 
 `interactions` runs one row per process on purpose: a program that ran all six
 rows used to end with exit 139 and no message past a few thousand `JSON.parse` calls
+
 or structure constructions. That was a Tandem collector fault — it read an object
 map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
 `b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the 59-line program
 that showed it with no library involved, and its header says what it really was
 rather than the cumulative-allocation reading it was first reported as.
+
+`prof.sh` is the other shape: a batch of five rounds answers what one operation
+costs and cannot describe a tail. `benchmarks/prof.tdm` times every iteration
+and prints p50/p95/p99 beside a batched throughput figure with no clock in it,
+one row per layer (`decode` is `JSON.parse` alone, `dispatch` is the parsed
+payload through `Client._dispatch`, `full` is both) across the event types a bot
+receives, with allocations per event from the runtime's counters and the live
+heap per cached member. It compiles once, then starts a process per run only
+when the box is quiet in `vmstat`: a run beside another lane's compile measures
+the other lane, and the runner says so. `rest-io.sh` measures one REST call out
+and back over loopback against a server that keeps the connection open and one
+that closes after every answer, which separates the library's work from the
+socket.
 
 ## Parity with discord.js
 
@@ -129,10 +145,11 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 123 |
-| class members | 1653 |
+| class members | 1662 |
 | case files under `tests/cases/` | 51 |
 | case areas | 436 |
 | assertions | 3697 |
+
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
