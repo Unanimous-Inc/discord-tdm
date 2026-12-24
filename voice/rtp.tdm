@@ -1,0 +1,205 @@
+// rtp.tdm - the RTP framing and packet layout Discord voice puts on the wire.
+//
+// This module is construction only: the bytes around the cipher. The cipher
+// itself is libsodium's AES-256-GCM or XChaCha20-Poly1305 and a `.tdm` program
+// cannot call it yet, so nothing here encrypts. What it does prove, and what
+// tests/cases/260-voice-rtp.tdm proves with it, is that the header, the nonce
+// and the wire layout are byte-identical to the reference in
+// voice/fixtures/rtp-packets.json, which libsodium, OpenSSL and Go's x/crypto
+// all agree on.
+//
+// The construction, from discord.js `packages/voice/src/networking/
+// Networking.ts` (`createAudioPacket`, `encryptOpusPacket`):
+//
+//   wire = header || AEAD(plaintext, aad = header, nonce, key) || BE32(counter)
+//
+//   header[0]    0x80   V=2, padding 0, extension 0, CSRC count 0
+//   header[1]    0x78   marker 0, payload type 120 (Opus)
+//   header[2..3] BE16 sequence
+//   header[4..7] BE32 timestamp, in 48 kHz samples: +960 for a 20 ms frame
+//   header[8..11] BE32 ssrc
+//   nonce        BE32(counter) then zeroes: 12 bytes for AES-256-GCM, 24 for
+//                XChaCha20-Poly1305. The counter starts at 1 and increments per
+//                packet sent, so a packet's nonce is never reused.
+//   tail         BE32(counter), repeated after the tag. That is the `rtpsize`
+//                in the mode names: a receiver reads the nonce off the end of
+//                the datagram instead of tracking state.
+//
+// This is not RFC 3711 SRTP. Discord's profile is AEAD-over-RTP with a
+// libsodium shape, so RFC 3711's test vectors do not describe it; that is why
+// the fixture beside this file was made here and documented rather than quoted.
+//
+// Tandem has no bitwise operators, so the byte packing is arithmetic on
+// doubles. Every field is at most 32 bits, which a double represents exactly.
+
+export const PAYLOAD_TYPE: number = 120;      // 0x78
+export const HEADER_BYTES: number = 12;
+export const TAG_BYTES: number = 16;
+export const TAIL_BYTES: number = 4;
+export const FRAME_SAMPLES: number = 960;     // 20 ms at 48 kHz
+export const SAMPLE_RATE: number = 48000;
+
+export const AES_GCM: string = "aead_aes256_gcm_rtpsize";
+export const XCHACHA: string = "aead_xchacha20_poly1305_rtpsize";
+
+const UINT16: number = 65536;
+const UINT32: number = 4294967296;
+
+// The two modes a voice server advertises today. Each carries its own nonce
+// width and key width, and an unknown mode is refused rather than guessed: a
+// wrong nonce width is not a small error, it is a stream nobody can decrypt.
+export fn keyBytes(mode: string): number {
+  if (mode === AES_GCM || mode === XCHACHA) { return 32; }
+  throw new Error("rtp: unknown encryption mode " + mode);
+}
+
+export fn nonceBytes(mode: string): number {
+  if (mode === AES_GCM) { return 12; }
+  if (mode === XCHACHA) { return 24; }
+  throw new Error("rtp: unknown encryption mode " + mode);
+}
+
+// Big-endian packing, arithmetic only.
+export fn be16(value: number): number[] {
+  return [Math.floor(value / 256) % 256, value % 256];
+}
+
+export fn be32(value: number): number[] {
+  return [
+    Math.floor(value / 16777216) % 256,
+    Math.floor(value / 65536) % 256,
+    Math.floor(value / 256) % 256,
+    value % 256,
+  ];
+}
+
+export fn readBe16(bytes: number[], at: number): number {
+  return bytes[at] * 256 + bytes[at + 1];
+}
+
+export fn readBe32(bytes: number[], at: number): number {
+  return ((bytes[at] * 256 + bytes[at + 1]) * 256 + bytes[at + 2]) * 256 + bytes[at + 3];
+}
+
+// Range checks that refuse. A sequence number of 70000 or a counter of 0 is a
+// defect in the caller, and packing it would write a packet that looks valid.
+export fn check(mode: string, sequence: number, timestamp: number, ssrc: number,
+    counter: number): void {
+  nonceBytes(mode);
+  if (sequence < 0 || sequence >= UINT16) {
+    throw new Error("rtp: sequence out of range: " + String(sequence));
+  }
+  if (timestamp < 0 || timestamp >= UINT32) {
+    throw new Error("rtp: timestamp out of range: " + String(timestamp));
+  }
+  if (ssrc < 0 || ssrc >= UINT32) {
+    throw new Error("rtp: ssrc out of range: " + String(ssrc));
+  }
+  // The counter is the AEAD nonce. Zero never goes on the wire: discord.js
+  // increments before it encrypts, so the first packet a session sends uses 1.
+  if (counter < 1 || counter >= UINT32) {
+    throw new Error("rtp: nonce counter out of range: " + String(counter));
+  }
+}
+
+// The 12-byte RTP header: version, payload type, sequence, timestamp, ssrc.
+export fn header(sequence: number, timestamp: number, ssrc: number): number[] {
+  const out: number[] = [0x80, PAYLOAD_TYPE];
+  for (const b of be16(sequence)) { out.push(b); }
+  for (const b of be32(timestamp)) { out.push(b); }
+  for (const b of be32(ssrc)) { out.push(b); }
+  return out;
+}
+
+// BE32(counter) followed by zeroes, to the width the mode's cipher wants.
+export fn nonce(mode: string, counter: number): number[] {
+  const width: number = nonceBytes(mode);
+  if (counter < 1 || counter >= UINT32) {
+    throw new Error("rtp: nonce counter out of range: " + String(counter));
+  }
+  const out: number[] = [];
+  for (const b of be32(counter)) { out.push(b); }
+  while (out.length < width) { out.push(0); }
+  return out;
+}
+
+// header || body || BE32(counter). `body` is the ciphertext with its tag on the
+// end, which is what the AEAD returns and what this module cannot compute yet.
+export fn packet(mode: string, sequence: number, timestamp: number, ssrc: number,
+    counter: number, body: number[]): number[] {
+  check(mode, sequence, timestamp, ssrc, counter);
+  if (body.length <= TAG_BYTES) {
+    throw new Error("rtp: a body shorter than its own tag (" + String(body.length) + ")");
+  }
+  const out: number[] = header(sequence, timestamp, ssrc);
+  for (const b of body) { out.push(b); }
+  for (const b of be32(counter)) { out.push(b); }
+  return out;
+}
+
+// Splits a datagram back into its parts. Never throws: a packet off the network
+// is untrusted, so a bad one is an answer, not an exception. It cannot tell you
+// the ciphertext is authentic -- only the cipher can -- so `ok` means the
+// framing is consistent.
+export fn parse(wire: number[]): any {
+  if (wire.length < HEADER_BYTES + TAG_BYTES + 1 + TAIL_BYTES) {
+    return { ok: false, error: "rtp: " + String(wire.length) + " bytes is too short to be a packet" };
+  }
+  const version: number = Math.floor(wire[0] / 64);
+  if (version !== 2) {
+    return { ok: false, error: "rtp: version " + String(version) + ", wanted 2" };
+  }
+  const payloadType: number = wire[1] % 128;
+  if (payloadType !== PAYLOAD_TYPE) {
+    return { ok: false, error: "rtp: payload type " + String(payloadType) + ", wanted " + String(PAYLOAD_TYPE) };
+  }
+  const body: number[] = [];
+  for (let i = HEADER_BYTES; i < wire.length - TAIL_BYTES; i++) { body.push(wire[i]); }
+  return {
+    ok: true,
+    sequence: readBe16(wire, 2),
+    timestamp: readBe32(wire, 4),
+    ssrc: readBe32(wire, 8),
+    counter: readBe32(wire, wire.length - TAIL_BYTES),
+    body,
+  };
+}
+
+// The sequence and timestamp a sender advances between two 20 ms frames.
+export fn nextSequence(sequence: number): number {
+  return (sequence + 1) % UINT16;
+}
+
+export fn nextTimestamp(timestamp: number): number {
+  return (timestamp + FRAME_SAMPLES) % UINT32;
+}
+
+export fn hex(bytes: number[]): string {
+  const digits: string = "0123456789abcdef";
+  let out: string = "";
+  for (const b of bytes) {
+    if (b < 0 || b > 255 || Math.floor(b) !== b) {
+      throw new Error("rtp: " + String(b) + " is not a byte");
+    }
+    out += digits[Math.floor(b / 16)];
+    out += digits[b % 16];
+  }
+  return out;
+}
+
+export fn unhex(text: string): number[] {
+  const out: number[] = [];
+  if (text.length % 2 !== 0) { throw new Error("rtp: odd-length hex " + text); }
+  for (let i = 0; i < text.length; i += 2) {
+    out.push(parseInt(text.slice(i, i + 2), 16));
+  }
+  return out;
+}
+
+export fn sameBytes(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) { return false; }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) { return false; }
+  }
+  return true;
+}

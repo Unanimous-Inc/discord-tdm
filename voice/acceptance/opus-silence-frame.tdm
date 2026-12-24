@@ -1,0 +1,138 @@
+// opus-silence-frame.tdm - the first Tandem program to run when the FFI door opens.
+//
+// NOT YET RUNNABLE, and it does not pretend to be: it has never compiled, and
+// it does not pass until libopus answers. On a tree without the door,
+// `bin/tandem build voice/acceptance/opus-silence-frame.tdm` stops at the first
+// `extern` line with "Expected ';' after expression but found 'fn'".
+//
+// What it does, once the door exists: hand libopus one 20 ms frame at 48 kHz
+// stereo and compare what comes back against the C reference, which is
+// voice/tools/libopus_ref.py (libopus 1.6.1 on this box; rerun that tool to
+// check the numbers):
+//
+//   silence   3 bytes   sha256 0b6d18223c34da1d7be76eb55fc5c5fea9059b7d7ffa7cd98a76b2a49eb888d8
+//   tone      399 bytes sha256 c0cc42b88dffca6395b9fa0980770aaa618668655f037337fafeebc26f452cd7
+//
+// The second vector is the one with teeth. A three-byte silence frame proves
+// the call marshals something; a 399-byte frame proves it marshals a real
+// amount of data in both directions, and its digest is over 399 bytes.
+//
+// The declarations below follow the FFI lane's prototype of 2026-12-23
+// (`extern "c" fn name(args): ret;`, `cstring`, `unsafe { }`). Three things it
+// did not carry yet are spelled the only way that reads: an opaque `handle`, an
+// int16 `pcm` buffer going in, and an `out bytes` buffer coming back. If the
+// door lands with different spelling, these five lines are what changes; the
+// expected values do not.
+
+extern "c" fn opus_get_version_string(): cstring;
+extern "c" fn opus_encoder_create(fs: i32, channels: i32, application: i32, error: out i32): handle;
+extern "c" fn opus_encoder_destroy(encoder: handle): void;
+extern "c" fn opus_encode(encoder: handle, pcm: bytes, frame_samples: i32, out: bytes,
+    max_bytes: i32): i32;
+
+const RATE: i32 = 48000;
+const CHANNELS: i32 = 2;
+const FRAME_SAMPLES: i32 = 960;          // 20 ms at 48 kHz
+const APPLICATION_AUDIO: i32 = 2049;
+const MAX_FRAME_BYTES: i32 = 4000;
+
+const SILENCE_LENGTH: i32 = 3;
+const SILENCE_SHA256: string =
+  "0b6d18223c34da1d7be76eb55fc5c5fea9059b7d7ffa7cd98a76b2a49eb888d8";
+const TONE_LENGTH: i32 = 399;
+const TONE_SHA256: string =
+  "c0cc42b88dffca6395b9fa0980770aaa618668655f037337fafeebc26f452cd7";
+
+let passed: i32 = 0;
+let failed: i32 = 0;
+
+fn check(ok: boolean, label: string): void {
+  if (ok) { passed++; return; }
+  failed++;
+  println("FAIL: " + label);
+}
+
+fn hexOf(bytes: number[]): string {
+  const digits: string = "0123456789abcdef";
+  let out: string = "";
+  for (const b of bytes) {
+    out += digits[Math.floor(b / 16)];
+    out += digits[b % 16];
+  }
+  return out;
+}
+
+// 960 samples of nothing, interleaved stereo: 3840 zero bytes as int16.
+fn silencePcm(): number[] {
+  const pcm: number[] = [];
+  for (let i = 0; i < 960 * CHANNELS; i++) { pcm.push(0); }
+  return pcm;
+}
+
+// The same 440 Hz frame libopus_ref.py builds: sin() and round(), one value
+// held for both channels. The PCM digest is printed as well as the frame
+// digest because a mismatch has to say which side moved.
+fn tonePcm(): number[] {
+  const pcm: number[] = [];
+  for (let i = 0; i < 960; i++) {
+    const s: number = Math.round(Math.sin(2 * Math.PI * 440.0 * i / RATE) * 0.5 * 32767.0);
+    pcm.push(s);
+    pcm.push(s);
+  }
+  return pcm;
+}
+
+export async fn run(): void {
+  let version: string = "";
+  unsafe {
+    version = cstrText(opus_get_version_string());
+  }
+  println("libopus: " + version);
+  // libopus 1.6.1 produced the digests above. Another version is not a failure
+  // by itself, but it is the first thing to look at if a digest differs.
+  check(version.includes("1.6.1"), "libopus reports 1.6.1");
+
+  let error: i32 = 0;
+  let encoder: handle = 0;
+  unsafe {
+    encoder = opus_encoder_create(RATE, CHANNELS, APPLICATION_AUDIO, error);
+  }
+  check(encoder !== 0, "an encoder handle came back");
+  check(error === 0, "opus_encoder_create reported no error");
+
+  let silence: bytes = [];
+  let silenceLength: i32 = 0;
+  unsafe {
+    silenceLength = opus_encode(encoder, silencePcm(), FRAME_SAMPLES, silence, MAX_FRAME_BYTES);
+  }
+  check(silenceLength === SILENCE_LENGTH,
+    "silence frame is " + String(SILENCE_LENGTH) + " bytes");
+  if (silenceLength > 0) {
+    const frame: number[] = [];
+    for (let i = 0; i < silenceLength; i++) { frame.push(silence[i]); }
+    check(hexOf(frame) === "fcfffe", "silence frame bytes are fc ff fe");
+    // sha256 over the bytes, not over the printed form of them: hashing a
+    // number[] through the current crypto.sha256 hashes the text "252,255,254",
+    // which is why this line waits on the same marshalling fix the door needs.
+    check(crypto.sha256(silence) === SILENCE_SHA256, "silence frame sha256");
+  }
+
+  let tone: bytes = [];
+  let toneLength: i32 = 0;
+  unsafe {
+    toneLength = opus_encode(encoder, tonePcm(), FRAME_SAMPLES, tone, MAX_FRAME_BYTES);
+  }
+  check(toneLength === TONE_LENGTH, "tone frame is " + String(TONE_LENGTH) + " bytes");
+  if (toneLength > 0) {
+    check(crypto.sha256(tone) === TONE_SHA256, "tone frame sha256");
+  }
+
+  unsafe {
+    opus_encoder_destroy(encoder);
+  }
+
+  println("passed=" + String(passed) + " failed=" + String(failed));
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
