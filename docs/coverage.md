@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 147 rows, 147 of
-147 implemented, 146 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 150 rows, 150 of
+150 implemented, 149 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -227,6 +227,9 @@ nothing today.
 | G31 | `fetchGuildWidget(guildId)` | yes | yes | yes | GET on the public widget route, a `Widget`, and null for an empty answer |
 | G32 | `fetchSticker(stickerId)` | yes | yes | yes | GET on the sticker route, answered as a `Sticker` with its guild id |
 | G33 | `deleteWebhook(id, token)` | yes | yes | yes | DELETE on the token route, no bot authorization header |
+| G34 | `StageChannel.createStageInstance(options)` | yes | yes | yes | POST on the stage-instances collection route with the channel, topic and guild-only privacy default, answered as a `StageInstance` |
+| G35 | `VoiceChannel.sendSoundboardSound(sound, options)` | yes | yes | yes | POST on the channel's send-soundboard-sound route with `sound_id` and optional `volume` |
+| G36 | `Sticker.fetchPack()` | yes | yes | yes | GET on the sticker's pack route answered as a `StickerPack`, null for a guild sticker |
 
 ## H. Direct messages
 
