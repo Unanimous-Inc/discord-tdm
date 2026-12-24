@@ -5,8 +5,8 @@ discord.js taught everyone — guilds, channels, messages, interactions — in
 Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
-**Docs status:** documents discord-tdm against Tandem 4.12.1, checked against
-the tree at `5d43bff`. `./tools/parity-count.sh --check` holds every number in
+**Docs status:** documents discord-tdm against Tandem 4.12.0, checked against
+the tree at `885a203`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader.
 
@@ -117,7 +117,6 @@ difference between two runs is not a result.
 
 `interactions` runs one row per process on purpose: a program that ran all six
 rows used to end with exit 139 and no message past a few thousand `JSON.parse` calls
-
 or structure constructions. That was a Tandem collector fault — it read an object
 map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
 `b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the 59-line program
