@@ -119,4 +119,38 @@ export async fn run(): void {
     eq(refused.message, "Unknown Ban", "the reference's sentence");
     eq(refused.status, 404, "the status");
   });
+
+  // Bulk banning is one POST for a list of users, answered with two sets:
+  // the ones that were banned and the ones that failed, keyed by user id.
+  await area("bulk ban", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      banned_users: [
+        { user: { id: "1174109840999087000", username: "spammer" }, reason: "raid" },
+        { user: { id: "1174109840999087001", username: "alt" } },
+      ],
+      failed_users: [
+        { user: { id: "1174109840999087002", username: "admin" },
+          reason: "missing permissions" },
+      ],
+    }));
+    const result: any = wire.guild.bans.bulkCreate(
+      ["1174109840999087000", { id: "1174109840999087001" }, "1174109840999087002"],
+      { deleteMessageSeconds: 60, reason: "raid" });
+    eq(wire.fake.last.method, "POST", "bulk ban posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/900000000000000001/bulk-ban",
+      "on the guild's bulk-ban route");
+    eq(wire.fake.body(), {
+      user_ids: ["1174109840999087000", "1174109840999087001", "1174109840999087002"],
+      delete_message_seconds: 60,
+    }, "with the ids and the delete window");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "raid", "and its reason");
+    eq(result.bannedUsers.size, 2, "the two that were banned");
+    eq(result.failedUsers.size, 1, "and the one that failed");
+    eq(result.bannedUsers.get("1174109840999087000").reason, "raid",
+      "with Discord's reason on the ban");
+    eq(result.failedUsers.get("1174109840999087002").user.username, "admin",
+      "and the failed user mapped");
+  });
 }
