@@ -117,7 +117,6 @@ difference between two runs is not a result.
 
 `interactions` runs one row per process on purpose: a program that ran all six
 rows used to end with exit 139 and no message past a few thousand `JSON.parse` calls
-
 or structure constructions. That was a Tandem collector fault — it read an object
 map's key table as a coroutine and scanned it as a C stack — fixed in tandem at
 `b8ba9df`. `benchmarks/repro-json-parse-crash.tdm` is the 59-line program
@@ -151,7 +150,6 @@ claim fails a command rather than misinforming a reader.
 | case files under `tests/cases/` | 52 |
 | case areas | 445 |
 | assertions | 3752 |
-
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
