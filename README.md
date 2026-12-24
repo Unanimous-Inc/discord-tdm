@@ -8,7 +8,9 @@ carry TypeScript and a `node_modules` tree.
 **Docs status:** documents discord-tdm against Tandem 4.12.0, checked against
 the tree at `885a203`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
-stale count fails a command rather than misinforming a reader.
+stale count fails a command rather than misinforming a reader. The counts are
+derived, not hand-edited: after changing `src/` or `tests/`, run
+`./tools/parity-count.sh --fix` instead of editing a number yourself.
 
 **Voice** means two different things here, so this page says which one it has.
 Voice *channels* are modelled and voice *state* is tracked: `VoiceChannel`

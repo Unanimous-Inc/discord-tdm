@@ -5,6 +5,7 @@
 #
 #   ./tools/parity-count.sh           print the numbers
 #   ./tools/parity-count.sh --check   exit 1 when README.md's stated numbers disagree
+#   ./tools/parity-count.sh --fix     rewrite the stated numbers to match the tree
 #
 # The reference side is tools/reference-surface.txt: the names discord.js 14.28.1
 # exports, taken from the package's typings/index.d.ts and committed here because
@@ -190,8 +191,15 @@ echo
 echo "missing members on classes that do exist:"
 printf '%s\n' "$counts" | awk '/^MISSING_BEGIN$/{f=1;next} /^MISSING_END$/{f=0} f'
 
-if [ "${1:-}" = "--check" ]; then
+mode=${1:-}
+case "$mode" in
+  ""|--check|--fix) ;;
+  *) echo "usage: $0 [--check|--fix]" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = "--check" ] || [ "$mode" = "--fix" ]; then
   status=0
+  changed=0
 
   # Every derivable number states itself in README.md's parity table, one row
   # per measure. The row's first cell is matched whole, so a measure cannot be
@@ -206,8 +214,25 @@ if [ "${1:-}" = "--check" ]; then
       echo "README.md: no row for '$label'" >&2
       status=1
     elif [ "$stated" != "$actual" ]; then
-      echo "README.md: '$label' says $stated, the tree says $actual" >&2
-      status=1
+      if [ "$mode" = "--fix" ]; then
+        tmp=$(mktemp)
+        awk -F'|' -v l="$label" -v v="$actual" '
+          BEGIN { OFS = "|" }
+          {
+            cell = $2; gsub(/^ +| +$/, "", cell); gsub(/`/, "", cell)
+            if (!done && cell == l) {
+              $3 = " " v " "
+              done = 1
+            }
+            print
+          }
+        ' README.md > "$tmp" && mv "$tmp" README.md
+        echo "README.md: '$label' $stated -> $actual"
+        changed=1
+      else
+        echo "README.md: '$label' says $stated, the tree says $actual" >&2
+        status=1
+      fi
     fi
   }
 
@@ -227,9 +252,37 @@ if [ "${1:-}" = "--check" ]; then
   stated_cov=$(tr '\n' ' ' < docs/coverage.md | grep -o -E '[0-9]+ rows, [0-9]+ of [0-9]+ implemented, [0-9]+ full, [0-9]+ partial, [0-9]+ not at all' | head -1)
   actual_cov="$cov_rows rows, $cov_impl of $cov_total implemented, $cov_full full, $cov_partial partial, $cov_none not at all"
   if [ "$stated_cov" != "$actual_cov" ]; then
-    echo "docs/coverage.md: says '$stated_cov'" >&2
-    echo "docs/coverage.md: coverage-count.sh says '$actual_cov'" >&2
-    status=1
+    if [ "$mode" = "--fix" ]; then
+      if [ -z "$stated_cov" ]; then
+        echo "docs/coverage.md: no coverage totals sentence" >&2
+        status=1
+      else
+        tmp=$(mktemp)
+        awk -v from="$stated_cov" -v to="$actual_cov" '
+          BEGIN {
+            n = split(from, part, " ")
+            pattern = part[1]
+            for (i = 2; i <= n; i++) { pattern = pattern "[[:space:]]+" part[i] }
+          }
+          { buf = (NR == 1 ? $0 : buf "\n" $0) }
+          END {
+            sub(pattern, to, buf)
+            printf "%s\n", buf
+          }
+        ' docs/coverage.md > "$tmp" && mv "$tmp" docs/coverage.md
+        echo "docs/coverage.md: '$stated_cov' -> '$actual_cov'"
+        changed=1
+      fi
+    else
+      echo "docs/coverage.md: says '$stated_cov'" >&2
+      echo "docs/coverage.md: coverage-count.sh says '$actual_cov'" >&2
+      status=1
+    fi
+  fi
+
+  if [ "$mode" = "--fix" ]; then
+    [ "$changed" -eq 0 ] && echo "README.md and docs/coverage.md already match the tree"
+    exit "$status"
   fi
 
   # A matrix whose row ids repeat cannot be counted, and a repeated id is
