@@ -146,15 +146,15 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 123 |
-| class members | 1665 |
+| class members | 1668 |
 | case files under `tests/cases/` | 52 |
-| case areas | 446 |
-| assertions | 3765 |
+| case areas | 448 |
+| assertions | 3780 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
 | reference classes present here | 72 |
-| reference members not here | 304 |
+| reference members not here | 301 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
@@ -739,7 +739,11 @@ and `guild.pruneMembers({ days: 7, computePruneCount: true, includeRoles },
 reason)` kicks them and answers the count. An announcement channel follows
 another with `target.addFollower(webhookChannelId)`, which answers a
 `FollowedChannel` carrying the target `channelId` and the `webhookId` it posts
-through.
+through. A stage channel opens its instance with
+`stage.createStageInstance({ topic })`, which posts `/stage-instances` and
+answers a `StageInstance`; a bot in a voice channel plays a soundboard sound with
+`voice.sendSoundboardSound(soundId, { volume })`; and a standard sticker fetches
+its pack with `sticker.fetchPack()`.
 
 `fetchAuditLogs` takes `{ limit, before, userId, actionType }` and answers
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by

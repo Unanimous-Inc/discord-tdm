@@ -722,6 +722,38 @@ export async fn run(): void {
       "which is the @me route");
   });
 
+  // Creating a stage instance and playing a soundboard sound in a voice
+  // channel: two POSTs the reference has and the tree had no method for.
+  await area("stage-and-soundboard", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ id: "940000000000000009",
+      guild_id: "900000000000000001", channel_id: "910000000000000009",
+      topic: "Demo", privacy_level: 2, send_start_notification: false,
+      created_by: "1" }));
+    const stage = new StageChannel(wire.client, channelData("910000000000000009",
+      { type: 13, name: "stage", bitrate: 64000, user_limit: 100 }));
+    const instance: any = stage.createStageInstance({ topic: "Demo" });
+    eq(wire.fake.last.method, "POST", "creating a stage instance posts");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/stage-instances",
+      "on the stage-instances collection route");
+    eq(wire.fake.body(),
+      { channel_id: "910000000000000009", topic: "Demo", privacy_level: 2 },
+      "with the channel, the topic and guild-only privacy");
+    check(instance is StageInstance, "the answer is a StageInstance");
+    eq(instance.topic, "Demo", "carrying its topic");
+
+    wire.fake.answer(204, "");
+    const voice = new VoiceChannel(wire.client, channelData("910000000000000010",
+      { type: 2, name: "voice", bitrate: 64000, user_limit: 0 }));
+    voice.sendSoundboardSound("123456789012345678", { volume: 0.5 });
+    eq(wire.fake.last.method, "POST", "a soundboard sound posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/910000000000000010/send-soundboard-sound",
+      "on the channel's send-soundboard-sound route");
+    eq(wire.fake.body(), { sound_id: "123456789012345678", volume: 0.5 },
+      "naming the sound and its volume");
+  });
+
   // An announcement channel follows another by posting through a webhook of
   // the target: POST /channels/{id}/followers answers the followed channel.
   await area("channel-follow", () => {

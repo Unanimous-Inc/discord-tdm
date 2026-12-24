@@ -1108,6 +1108,28 @@ export async fn run(): void {
 
   // Ending a poll is a POST with no body: the channel and the message name it,
   // and Discord answers the message so the caller can show the closed poll.
+  await area("sticker-pack-fetch", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({ id: "710982414301790230", name: "Plain",
+      sku_id: "710982414301790231", description: "no cover or banner",
+      stickers: [] }));
+    const sticker = new Sticker({ id: "749054660769218641", name: "dot",
+      description: "", tags: "dot", format_type: 1, available: true,
+      pack_id: "710982414301790230" }, wire.client, "");
+    const pack: any = sticker.fetchPack();
+    eq(wire.fake.last.method, "GET", "fetchPack gets");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/sticker-packs/710982414301790230",
+      "on the sticker's own pack route");
+    check(pack is StickerPack, "the answer is a StickerPack");
+    eq(pack.name, "Plain", "with the pack's name");
+
+    const guildSticker = new Sticker({ id: "1", name: "g", description: "",
+      tags: "g", format_type: 1, available: true, guild_id: "9" },
+      wire.client, "9");
+    eq(guildSticker.fetchPack(), null, "a guild sticker has no pack to fetch");
+  });
+
   await area("client-fetches", () => {
     const wire: any = wired();
     wire.fake.answer(200, JSON.stringify({ enabled: true, channel_id: "300000000000000001" }));

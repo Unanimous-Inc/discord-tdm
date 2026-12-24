@@ -50,6 +50,8 @@ export const Routes = {
   channelPin: (id: string, messageId: string): string =>
     "/channels/" + id + "/pins/" + messageId,
   channelTyping: (id: string): string => "/channels/" + id + "/typing",
+  channelSoundboardSend: (id: string): string =>
+    "/channels/" + id + "/send-soundboard-sound",
   channelThreads: (id: string): string => "/channels/" + id + "/threads",
   channelMessageThread: (id: string, messageId: string): string =>
     "/channels/" + id + "/messages/" + messageId + "/threads",
@@ -158,6 +160,7 @@ export const Routes = {
   // both, and the caller supplies or omits the body.
   stageInstance: (channelId: string): string =>
     "/stage-instances/" + channelId,
+  stageInstances: (): string => "/stage-instances",
 
   gateway: (): string => "/gateway",
   voiceRegions: (): string => "/voice/regions",

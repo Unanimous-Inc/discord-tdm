@@ -1734,6 +1734,18 @@ export class VoiceChannel extends Channel {
     this.userLimit = optional(data, "user_limit", 0);
     this.rtcRegion = optional(data, "rtc_region", "");
   }
+
+  // A sound played in the voice channel the bot sits in: one POST answers 204,
+  // and the sound may be a soundboard sound or its id.
+  sendSoundboardSound(sound: any, options: any = null): void {
+    const soundId: string = kind sound === "string"
+      ? sound : optional(sound, "id", "");
+    const body: any = { sound_id: soundId };
+    if (options !== null && options.volume !== undefined) {
+      body.volume = options.volume;
+    }
+    this.client.rest.post(Routes.channelSoundboardSend(this.id), { body: body });
+  }
 }
 
 export class StageChannel extends VoiceChannel {
@@ -1742,6 +1754,28 @@ export class StageChannel extends VoiceChannel {
   constructor(client: any, data: any) {
     super(client, data);
     this.topic = optional(data, "topic", "");
+  }
+
+  // Starting a stage instance is a POST on the collection route with the
+  // channel in the body; discord.js defaults the privacy level to guild-only.
+  createStageInstance(options: any = null): StageInstance {
+    const body: any = { channel_id: this.id };
+    body.privacy_level = 2;
+    if (options !== null) {
+      if (options.topic !== undefined) { body.topic = options.topic; }
+      if (options.privacyLevel !== undefined) {
+        body.privacy_level = options.privacyLevel;
+      }
+      if (options.sendStartNotification !== undefined) {
+        body.send_start_notification = options.sendStartNotification;
+      }
+      if (options.guildScheduledEventId !== undefined) {
+        body.guild_scheduled_event_id = options.guildScheduledEventId;
+      }
+    }
+    const data: any = this.client.rest.post(Routes.stageInstances(),
+      { body: body });
+    return new StageInstance(this.client, data);
   }
 }
 
@@ -2224,6 +2258,13 @@ export class Sticker {
     if (this.client === null) { return null; }
     const data: any = this.client.rest.get(Routes.sticker(this.id));
     return new Sticker(data, this.client, optional(data, "guild_id", ""));
+  }
+
+  // The pack this sticker belongs to, from its own route: a standard sticker
+  // names its pack in the payload, a guild sticker has none.
+  fetchPack(): any {
+    if (this.client === null || this.packId === "") { return null; }
+    return new StickerPack(this.client.rest.get(Routes.stickerPack(this.packId)));
   }
 
   // Who uploaded it, from the guild's own sticker route: the payloads that carry

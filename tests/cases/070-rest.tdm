@@ -179,6 +179,9 @@ export async fn run(): void {
     eq(Routes.sticker("1"), "/stickers/1", "a sticker");
     eq(Routes.stickerPack("1"), "/sticker-packs/1", "a sticker pack");
     eq(Routes.stageInstance("1"), "/stage-instances/1", "a stage instance by channel");
+    eq(Routes.stageInstances(), "/stage-instances", "the collection a stage instance is created on");
+    eq(Routes.channelSoundboardSend("1"), "/channels/1/send-soundboard-sound",
+      "sending a soundboard sound in a channel");
 
     eq(Routes.gateway(), "/gateway", "the gateway");
     eq(Routes.gatewayBot(), "/gateway/bot", "the bot gateway, which answers a shard count");
