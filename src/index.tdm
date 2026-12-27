@@ -64,7 +64,7 @@ export {
   ThreadMemberManager,
   SoundboardSound,
   VoiceRegion,
-  AutoModerationRule,
+  AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
