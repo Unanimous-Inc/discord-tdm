@@ -304,7 +304,7 @@ export async fn run(): void {
       guild_id: "900000000000000099", position: 0, bitrate: 64000, user_limit: 100,
     });
     answered(wire.fake, instancePayload({ id: "940000000000000009",
-      channel_id: "910000000000000099" }));
+      channel_id: "910000000000000099", topic: "Direct" }));
     const direct: any = orphan.createStageInstance({ topic: "Direct" });
     eq(direct.topic, "Direct", "an uncached guild creates directly");
     eq(wire.fake.body().channel_id, "910000000000000099", "on its own channel");
@@ -323,7 +323,9 @@ export async fn run(): void {
     check(wire.guild.stageInstances.cache.get(INSTANCE_ID) === created.first,
       "and the instance is cached before the handler runs");
 
-    wire.client._dispatch("STAGE_INSTANCE_UPDATE", { id: INSTANCE_ID, topic: "Renamed" });
+    wire.client._dispatch("STAGE_INSTANCE_UPDATE", {
+      id: INSTANCE_ID, guild_id: GUILD_ID, channel_id: STAGE_ID, topic: "Renamed",
+    });
     eq(updated.fired, 1, "a stage update reaches its handler");
     check(updated.first === created.first, "with the same cached object");
     eq(created.first.topic, "Renamed", "patched with the update");
