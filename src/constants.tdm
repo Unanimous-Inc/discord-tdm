@@ -592,6 +592,34 @@ export const SortOrderType = { LatestActivity: 0, CreationDate: 1 };
 
 export const ForumLayoutType = { NotSet: 0, ListView: 1, GalleryView: 2 };
 
+// Monetization: what a SKU is, what its flags say, what kind of entitlement it
+// is, and who owns one. discord-api-types' own numbers.
+export const SKUType = {
+  Durable: 2,
+  Consumable: 3,
+  Subscription: 5,
+  SubscriptionGroup: 6,
+};
+
+export const SKUFlags = {
+  Available: 4,
+  GuildSubscription: 128,
+  UserSubscription: 256,
+};
+
+export const EntitlementType = {
+  Purchase: 1,
+  PremiumSubscription: 2,
+  DeveloperGift: 3,
+  TestModePurchase: 4,
+  FreePurchase: 5,
+  UserGift: 6,
+  PremiumPurchase: 7,
+  ApplicationSubscription: 8,
+};
+
+export const EntitlementOwnerType = { Guild: 1, User: 2 };
+
 // The two modes an onboarding flow can run in: the default counts only the
 // default channels towards Discord's limits, the advanced mode counts the
 // default channels and the questions. A prompt is either a multiple-choice
