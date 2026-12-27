@@ -10,7 +10,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
-  GuildScheduledEventStatus } from "./constants.tdm";
+  GuildScheduledEventStatus, GuildScheduledEventEntityType } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 import { WebhookType } from "./constants.tdm";
 
@@ -5196,6 +5196,40 @@ export class Poll {
   }
 }
 
+// The subscribers of a scheduled event, keyed by user id: the user resolved
+// through the client's cache and the member (when Discord sends one) as a
+// GuildMember of the event's guild.
+fn scheduledEventSubscribers(client: any, guildId: string, eventId: string,
+                             options: any): Collection {
+  const query: string[] = [];
+  if (options !== null && options !== undefined) {
+    if (options.limit !== undefined) { query.push("limit=" + String(options.limit)); }
+    if (options.withMember !== undefined) {
+      query.push("with_member=" + (options.withMember ? "true" : "false"));
+    }
+    if (options.before !== undefined) { query.push("before=" + String(options.before)); }
+    if (options.after !== undefined) { query.push("after=" + String(options.after)); }
+  }
+  const data: any = client.rest.get(
+    Routes.guildScheduledEventUsers(guildId, eventId),
+    query.length === 0 ? null : { query: query.join("&") });
+  const out: Collection = new Collection();
+  for (const raw of data ?? []) {
+    const user: any = client._resolveUser(raw.user);
+    let member: any = null;
+    if (raw.member !== undefined && raw.member !== null) {
+      raw.member.user = raw.user;
+      member = new GuildMember(client, guildId, raw.member);
+    }
+    out.set(user.id, {
+      guildScheduledEventId: raw.guild_scheduled_event_id ?? eventId,
+      user: user,
+      member: member,
+    });
+  }
+  return out;
+}
+
 export class GuildScheduledEvent {
   client: any;
   raw: any;
@@ -5337,12 +5371,7 @@ export class GuildScheduledEvent {
     const data: any = this.client.rest.patch(
       Routes.guildScheduledEvent(this.guildId, this.id),
       { body: body, reason: reason });
-    this.raw = data;
-    if (data.name !== undefined) { this.name = data.name; }
-    if (data.status !== undefined) { this.status = data.status; }
-    if (data.entity_metadata !== undefined) {
-      this.entityMetadata = data.entity_metadata;
-    }
+    this._patch(data);
     return this;
   }
 
@@ -5419,9 +5448,7 @@ export class GuildScheduledEvent {
   fetch(options: any = null): GuildScheduledEvent {
     const data = this.client.rest.get(
       Routes.guildScheduledEvent(this.guildId, this.id), fetchOptions(options));
-    this.raw = data;
-    this.name = data.name;
-    this.status = data.status;
+    this._patch(data);
     return this;
   }
 
@@ -5430,9 +5457,39 @@ export class GuildScheduledEvent {
       Routes.guildScheduledEvent(this.guildId, this.id));
   }
 
-  fetchSubscribers(): any {
-    return this.client.rest.get(
-      Routes.guildScheduledEventUsers(this.guildId, this.id));
+  // The subscribers of the event, keyed by user id, each with the user and
+  // (when Discord sends it) the member in this guild.
+  fetchSubscribers(options: any = null): Collection {
+    return scheduledEventSubscribers(this.client, this.guildId, this.id, options);
+  }
+
+  // An invite to the event: in the event's own channel, or in the channel the
+  // caller names for an external event, which has none. The link carries the
+  // event id so Discord shows the event on the invite.
+  createInviteURL(options: any = null): string {
+    let channelId: string = this.channelId;
+    if (this.entityType === GuildScheduledEventEntityType.External) {
+      if (options === null || options.channel === undefined || options.channel === null) {
+        throw new Error(
+          "GuildScheduledEvent.createInviteURL: an external event needs a channel");
+      }
+      channelId = kind options.channel === "string" ? options.channel : options.channel.id;
+    }
+    if (channelId === "") {
+      throw new Error("GuildScheduledEvent.createInviteURL: the event has no channel");
+    }
+    const body: any = {};
+    let reason: string = "";
+    if (options !== null) {
+      if (options.maxAge !== undefined) { body.max_age = options.maxAge; }
+      if (options.maxUses !== undefined) { body.max_uses = options.maxUses; }
+      if (options.temporary !== undefined) { body.temporary = options.temporary; }
+      if (options.unique !== undefined) { body.unique = options.unique; }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    const data: any = this.client.rest.post(Routes.channelInvites(channelId),
+      { body: body, reason: reason });
+    return "https://discord.gg/" + (data.code ?? "") + "?event=" + this.id;
   }
 }
 
