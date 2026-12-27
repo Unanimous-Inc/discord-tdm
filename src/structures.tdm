@@ -5774,6 +5774,44 @@ export class GuildOnboardingPromptOption {
   }
 }
 
+// One question in a guild's onboarding flow: its title, whether it takes one
+// answer or many, whether it is required, whether it shows on the way in, and
+// the options a member picks from. The options are a Collection keyed by id,
+// as the reference answers them.
+export class GuildOnboardingPrompt {
+  client: any;
+  raw: any;
+  guildId: string;
+  id: string;
+  options: Collection = new Collection();
+  title: string;
+  singleSelect: boolean;
+  required: boolean;
+  inOnboarding: boolean;
+  type: number;
+
+  constructor(client: any, data: any, guildId: string) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = data.id ?? "";
+    this.title = data.title ?? "";
+    this.singleSelect = data.single_select === true;
+    this.required = data.required === true;
+    this.inOnboarding = data.in_onboarding === true;
+    this.type = data.type ?? 0;
+    for (const option of data.options ?? []) {
+      const struct = new GuildOnboardingPromptOption(client, option, guildId);
+      this.options.set(struct.id, struct);
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+}
+
 // ---- monetization ---------------------------------------------------------
 
 // What an application sells. `type` is 4 (durable) or 5 (consumable), and the
