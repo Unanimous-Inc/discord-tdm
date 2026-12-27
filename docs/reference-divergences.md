@@ -349,3 +349,36 @@ pull request.
 - **If you change it:** put `Template` back only with a second class for the reference's
   `GuildTemplate`, and rewrite this entry in the same pull request; do not add
   `serializedSourceGuild` or a numeric `createdAt` back as aliases.
+
+## The invite's guild, channel and target application are this tree's structures (a shape change, not a value divergence)
+
+The fifth entry here that is not a value divergence: after it the tree answers what the
+reference answers, with the shapes below recorded because an earlier unit shipped the raw
+payloads.
+
+- **What changed:** `Invite` used to carry the raw `guild` and `channel` payloads and only the
+  code/guild/channel/inviter/uses/maxUses/maxAge/temporary fields and the two timestamps. It now
+  carries the reference's fields: `type`, `guild` as the cached `Guild` or an `InviteGuild`,
+  `channel` as a channel structure (the raw object is kept only when the payload has no `type`),
+  `channelId`, `inviterId`, `targetType`, `targetUser`, `targetApplication`, `roles` as a
+  `Collection` of `Role`s or `InviteRole`s, `presenceCount`, `memberCount`, `flags` as an
+  `InviteFlagsBitField`, `stageInstance` as an `InviteStageInstance`, `guildScheduledEvent` as a
+  `GuildScheduledEvent`, `deletable`, `toJSON()`, and `delete()` answers the invite rather than
+  the raw answer. `client.fetchInvite`, `guild.invites.fetch` and `guild.invites.delete` accept a
+  link as well as a code.
+- **Why:** the reference's `Invite` is the structure a bot reads `targetUser`, `presenceCount`,
+  `channelId` and `deletable` off; the tree's was the raw payload with a handful of fields.
+  `InviteGuild` is a `Guild` here because the tree has no `AnonymousGuild`; `InviteRole` is a
+  `Role` with an empty guild id because the tree has no `BaseRole`; `targetApplication` stays the
+  raw payload because the tree has no `IntegrationApplication`/`Application`; `deletable` answers
+  false rather than throwing `GuildUncachedMe` when the bot's member is not cached, the way
+  `Role.editable` does; `flags` is not frozen because the tree's `BitField` has no `freeze()`;
+  and `InvitesPattern` is a RegExp in the reference while Tandem has no RegExp, so
+  `resolveInviteCode` reads the same links by hand.
+- **What the cases pin:** `tests/cases/335-invites.tdm` — the fields, the partial payload, the
+  guild/channel resolution, the roles, the flags bitfield, the stage instance and scheduled
+  event, `deletable` in each permission case, `delete`, `toJSON`, the job status,
+  `resolveInviteCode`, the link resolution in `fetchInvite` and the invite manager, and the
+  exports.
+- **If you change it:** put the raw payloads back only with a second structure for the
+  reference's `Invite`, and rewrite this entry in the same pull request.
