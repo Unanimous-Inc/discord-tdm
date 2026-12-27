@@ -967,7 +967,7 @@ is different is writing to people on purpose, so that is what `DMSuite` adds: a
 gate, a queue and a typed failure.
 
 ```tandem
-import { DMSuite, dmCommand, dmSettingsCommand } from "./src/index.tdm";
+import { DMSuite, dmCommand, dmSettingsCommand } from "discord-tdm";
 
 const dms = new DMSuite(bot, { store: "./dm-gate.json" }).attach();
 
