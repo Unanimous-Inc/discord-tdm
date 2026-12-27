@@ -1607,6 +1607,7 @@ export class Discord extends Client {
   static GuildOnboardingPrompt: any = null;
   static GuildOnboardingPromptOption: any = null;
   static StageInstance: any = null;
+  static StageInstanceManager: any = null;
   static AutoModerationRule: any = null;
   static AutoModerationRuleManager: any = null;
   static AutoModerationActionExecution: any = null;
