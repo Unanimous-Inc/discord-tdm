@@ -1583,6 +1583,11 @@ export class Discord extends Client {
   static Webhook: any = null;
   static Presence: any = null;
   static ApplicationCommand: any = null;
+  static ClientApplication: any = null;
+  static EntitlementManager: any = null;
+  static SKU: any = null;
+  static SKUFlagsBitField: any = null;
+  static Entitlement: any = null;
   static Collection: any = null;
   static Permissions: any = null;
   static Embed: any = null;
