@@ -193,3 +193,52 @@ caller who wrote code against that field finds the reason here instead of in a c
   snowflake on the joined-private list goes out as the id, and `"yesterday"` throws without sending.
 - **If you change it:** add the host date parser to `parseTimestamp` (or a shared helper) in one unit
   and rewrite this entry; do not accept a spelling in one manager and refuse it in another.
+
+## `SKU#flags` stays a number
+
+- **The reference:** `SKU#flags` is a `SKUFlagsBitField` built from the payload's `flags` word.
+- **This tree:** `SKU#flags` is the number the payload carried, like every other flags field in the
+  tree (`Guild#flags`, `User#flags`, `ApplicationCommand#flags`), and `SKUFlagsBitField` is the
+  exported helper that reads it: `new SKUFlagsBitField(sku.flags).has(SKUFlags.Available)`.
+- **Why:** a single field answering a bitfield while every neighbour answers a number is the one
+  exception a caller has to remember. The helper is the same class the reference exports, so a
+  ported caller wraps the number in one call.
+- **What the case pins:** `tests/cases/310-entitlements-manager.tdm`, area `sku-flags` — `SKU#flags`
+  is the number, and `SKUFlagsBitField` resolves a number, a name, a list and a bitfield and reads
+  bits.
+- **If you change it:** wrap the field in the bitfield for every flags field in one unit, update
+  this entry and the case together.
+
+## Absent fields on an entitlement and an application read as empty
+
+- **The reference:** an entitlement's `guildId` and `userId` are `null` when the payload carries
+  none, and `startsAt`/`endsAt` are `Date | null`; an application's `guildId`, `icon` and `cover`
+  are `null` when absent.
+- **This tree:** the same convention as the user entry above — `guildId` and `userId` read as `""`,
+  `startsTimestamp`/`endsTimestamp` as `0`, and the `startsAt`/`endsAt` getters answer a `Date` or
+  `null`; `ClientApplication#guildId`, `icon` and `cover` read as `""` and `iconURL()`/`coverURL()`
+  answer `null` when there is no hash.
+- **Why:** a typed field holding `undefined` is a runtime type error in this language, so every
+  field has a value and the getters answer the reference's `null` where the reference has one.
+- **What the case pins:** `tests/cases/310-entitlements-manager.tdm`, areas
+  `entitlement-predicates` and `application-fields` — the getters answer `null` for an absent
+  start, end, guild, icon or cover, and the predicates (`isTest`, `isUserSubscription`,
+  `isGuildSubscription`) read the same empty forms.
+- **If you change it:** change the convention for every structure in one unit, and update this
+  entry.
+
+## `entitlementUpdate` emits one argument
+
+- **The reference:** `entitlementUpdate` emits `(oldEntitlement, newEntitlement)`.
+- **This tree:** every update event emits one argument, the structure that was patched
+  (`guildUpdate`, `channelUpdate`, `stageInstanceUpdate`, `autoModerationRuleUpdate` and now
+  `entitlementUpdate`), and the cached object is patched in place before the handler runs, so a
+  handler holding the old object already sees the new state.
+- **Why:** the tree-wide convention is one argument for every update event; a second argument on
+  one event would be the exception, and the old object is the same object the handler already
+  holds.
+- **What the case pins:** `tests/cases/310-entitlements-manager.tdm`, area `gateway-events` — the
+  handler receives the cached `Entitlement`, patched with the update, and the same object stays in
+  `client.application.entitlements.cache`.
+- **If you change it:** change every update event in one unit and rewrite this entry; do not add a
+  second argument to one event alone.

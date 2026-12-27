@@ -24,7 +24,8 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
+  SKU, Entitlement, ClientApplication, EntitlementManager, SKUFlagsBitField,
+  Emoji, GuildEmoji, StickerPack, VoiceRegion,
   SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
   Sticker, Widget, AutoModerationRule, AutoModerationActionExecution,
   StageInstance,
@@ -998,8 +999,11 @@ export class Client extends Emitter {
   _shardReady(shard: Shard, data: any): void {
     if (this.user === null) {
       this.user = this._resolveUser(data.user);
-      this.application = data.application;
-      this.applicationId = data.application.id;
+      // The READY payload's application is built as the reference's
+      // `ClientApplication`, so `client.application.entitlements` is the door to
+      // what the application sells and who owns it.
+      this.application = new ClientApplication(this, data.application);
+      this.applicationId = this.application.id;
     }
     if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
     this._emitOne(Events.ShardReady, shard);
@@ -1269,6 +1273,39 @@ export class Client extends Emitter {
       return;
     }
 
+    // An entitlement answers the reference's structure: a create or update
+    // lands in `client.application.entitlements.cache` before the handler runs,
+    // and a delete leaves it and emits the entitlement that was there.
+    if (event === "entitlementCreate" || event === "entitlementUpdate") {
+      const app: any = this.application;
+      const manager: any = app === null || app === undefined
+        ? null : app.entitlements;
+      let entitlement: any = null;
+      if (manager !== null && manager !== undefined) {
+        entitlement = manager._add(data, true);
+      } else {
+        entitlement = new Entitlement(this, data);
+      }
+      this._emitOne(event === "entitlementCreate"
+        ? Events.EntitlementCreate : Events.EntitlementUpdate, entitlement);
+      return;
+    }
+
+    if (event === "entitlementDelete") {
+      const app: any = this.application;
+      const manager: any = app === null || app === undefined
+        ? null : app.entitlements;
+      let entitlement: any = null;
+      if (manager !== null && manager !== undefined) {
+        entitlement = manager._add(data, false);
+        manager.cache.delete(entitlement.id);
+      } else {
+        entitlement = new Entitlement(this, data);
+      }
+      this._emitOne(Events.EntitlementDelete, entitlement);
+      return;
+    }
+
     if (event === "inviteCreate") {
       this._emitOne(Events.InviteCreate, new Invite(this, data));
       return;
@@ -1442,59 +1479,41 @@ export class Client extends Emitter {
 
   // ---- monetization -------------------------------------------------------
 
-  // What the application sells, keyed by SKU id.
-  fetchSKUs(): Collection {
-    const data: any = this.rest.get(Routes.applicationSKUs(this.applicationId));
-    const out: Collection = new Collection();
-    for (const sku of data ?? []) {
-      out.set(sku.id, new SKU(this, sku));
-    }
-    return out;
+  // The application's entitlement manager: the client's own application when
+  // READY built one, else a bare application carrying the id the client was
+  // given, so the client-level doors work before READY too.
+  _entitlements(): EntitlementManager {
+    const app: any = this.application !== null && this.application !== undefined
+      ? this.application : new ClientApplication(this, { id: this.applicationId });
+    return app.entitlements;
   }
 
-  // Who owns what, one page. A bot asks by guild or by user - never both, the
-  // API refuses that - so the filter it needs is the one it passes.
+  // What the application sells, keyed by SKU id, through the application.
+  fetchSKUs(): Collection {
+    const app: any = this.application !== null && this.application !== undefined
+      ? this.application : new ClientApplication(this, { id: this.applicationId });
+    return app.fetchSKUs();
+  }
+
+  // Who owns what, one page, through the application's entitlement manager.
   fetchEntitlements(options: any = null): Collection {
-    const parts: string[] = [];
-    if (options !== null) {
-      if (options.skuIds !== undefined) {
-        const ids: string[] = [];
-        for (const id of options.skuIds) { ids.push("sku_ids=" + id); }
-        if (ids.length > 0) { parts.push(ids.join("&")); }
-      }
-      if (options.userId !== undefined) { parts.push("user_id=" + options.userId); }
-      if (options.guildId !== undefined) { parts.push("guild_id=" + options.guildId); }
-      if (options.before !== undefined) { parts.push("before=" + options.before); }
-      if (options.after !== undefined) { parts.push("after=" + options.after); }
-      if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
-      if (options.excludeEnded !== undefined) {
-        parts.push("exclude_ended=" + (options.excludeEnded === true ? "true" : "false"));
-      }
-    }
-    const data: any = this.rest.get(Routes.applicationEntitlements(this.applicationId),
-      parts.length === 0 ? null : { query: parts.join("&") });
-    const out: Collection = new Collection();
-    for (const item of data ?? []) {
-      out.set(item.id, new Entitlement(this, item));
-    }
-    return out;
+    return this._entitlements().fetch(options);
   }
 
   fetchEntitlement(id: string, options: any = null): Entitlement {
-    return new Entitlement(this, this.rest.get(
-      Routes.applicationEntitlement(this.applicationId, id), fetchOptions(options)));
+    return this._entitlements().fetch(id, options);
   }
 
   // A test entitlement is the only one a bot can create, and it is how a paid
   // path is exercised without paying: ownerType is "guild" or "user".
   createTestEntitlement(options: any): Entitlement {
-    const body: any = {
-      sku_id: options.skuId,
-      owner_id: options.ownerId,
-      owner_type: options.ownerType === "guild" ? 1 : 2,
-    };
-    return new Entitlement(this, this.rest.post(
-      Routes.applicationEntitlements(this.applicationId), { body: body }));
+    const request: any = { sku: options.skuId };
+    if (options.ownerType === "guild") {
+      request.guild = options.ownerId;
+    } else {
+      request.user = options.ownerId;
+    }
+    return this._entitlements().createTest(request);
   }
 
   // ---- lifecycle ----------------------------------------------------------
@@ -1564,6 +1583,11 @@ export class Discord extends Client {
   static Webhook: any = null;
   static Presence: any = null;
   static ApplicationCommand: any = null;
+  static ClientApplication: any = null;
+  static EntitlementManager: any = null;
+  static SKU: any = null;
+  static SKUFlagsBitField: any = null;
+  static Entitlement: any = null;
   static Collection: any = null;
   static Permissions: any = null;
   static Embed: any = null;

@@ -17,7 +17,8 @@ export {
   GuildScheduledEventRecurrenceRuleMonth,
   AutoModerationRuleEventType, AutoModerationRuleTriggerType,
   AutoModerationRuleKeywordPresetType, AutoModerationActionType, SortOrderType,
-  ForumLayoutType, GuildOnboardingMode, GuildOnboardingPromptType,
+  ForumLayoutType, SKUType, SKUFlags, EntitlementType, EntitlementOwnerType,
+  GuildOnboardingMode, GuildOnboardingPromptType,
   StickerType, StickerFormatType, WebhookType, InviteType,
   AuditLogEvent, OAuth2Scopes, TimestampStyles, HeadingLevel, InteractionContextType,
   ApplicationIntegrationType,
@@ -68,6 +69,7 @@ export {
   VoiceRegion,
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
+  ClientApplication, EntitlementManager, SKUFlagsBitField,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
 

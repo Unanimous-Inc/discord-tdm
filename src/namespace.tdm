@@ -11,6 +11,7 @@ import {
   Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   GuildScheduledEventManager,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
+  ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, Entitlement,
   StageInstance, StageInstanceManager, AutoModerationRule, AutoModerationRuleManager,
   AutoModerationActionExecution, WebhookClient, ThreadMember, AuditLogEntry,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
@@ -53,6 +54,11 @@ Discord.Forum = ForumChannel;
 Discord.ThreadManager = ThreadManager;
 Discord.GuildTextThreadManager = GuildTextThreadManager;
 Discord.GuildForumThreadManager = GuildForumThreadManager;
+Discord.ClientApplication = ClientApplication;
+Discord.EntitlementManager = EntitlementManager;
+Discord.SKU = SKU;
+Discord.SKUFlagsBitField = SKUFlagsBitField;
+Discord.Entitlement = Entitlement;
 Discord.Voice = VoiceChannel;
 Discord.Attachment = Attachment;
 Discord.Emoji = Emoji;

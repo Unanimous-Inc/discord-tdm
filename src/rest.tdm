@@ -5,6 +5,8 @@ import { DiscordAPIError, HTTPError, RateLimitError, RequestAbortedError,
 
 export const Routes = {
   application: (id: string): string => "/applications/" + id,
+  // The application the token belongs to: the one route that needs no id.
+  currentApplication: (): string => "/applications/@me",
   applicationCommands: (id: string): string =>
     "/applications/" + id + "/commands",
   applicationCommand: (id: string, commandId: string): string =>
