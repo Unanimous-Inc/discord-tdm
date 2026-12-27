@@ -7221,6 +7221,8 @@ export class Entitlement {
 
   _patch(data: any): void {
     if (present(data, "sku_id")) { this.skuId = data.sku_id; }
+    if (present(data, "application_id")) { this.applicationId = data.application_id; }
+    if (present(data, "type")) { this.type = data.type; }
     if (present(data, "user_id")) { this.userId = data.user_id; }
     if (present(data, "guild_id")) { this.guildId = data.guild_id; }
     if (present(data, "consumed")) { this.consumed = data.consumed === true; }
