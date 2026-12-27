@@ -549,7 +549,7 @@ answers both from the user behind them, so a bot that greets a new member never
 has to look the user up first.
 
 ```tandem
-import { DMChannel, GuildMember } from "./src/index.tdm";
+import { DMChannel, GuildMember } from "discord-tdm";
 
 const member: GuildMember = guild.members.get(id);
 const dm: DMChannel = member.createDM();     // POST, the channel comes back
