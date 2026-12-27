@@ -242,3 +242,46 @@ caller who wrote code against that field finds the reason here instead of in a c
   `client.application.entitlements.cache`.
 - **If you change it:** change every update event in one unit and rewrite this entry; do not add a
   second argument to one event alone.
+
+## An emoji's identifier is `name:id`
+
+- **The reference:** `Emoji#identifier` prefixes an animated emoji with `a:`, so an animated custom emoji
+  identifies as `a:name:id` and a still one as `name:id`.
+- **This tree:** `Emoji#identifier` — and `GuildEmoji#identifier` and `ApplicationEmoji#identifier`
+  with it — is `name:id` for both, the form Discord's reaction routes take; `toString()` carries the
+  `a:` prefix for an animated emoji (`<a:name:id>`).
+- **Why:** the identifier is what a route or a reaction is addressed by, and the tree has always sent
+  `name:id` there; `tests/cases/111-messages.tdm` pins that form for a custom emoji.
+- **What the cases pin:** `tests/cases/111-messages.tdm` pins `name:id` for a custom emoji and the
+  name alone for a unicode one; `tests/cases/315-application-emojis.tdm` pins `name:id` for an
+  application emoji and `<a:name:id>` for its display form.
+- **If you change it:** change `Emoji#identifier` for every emoji in one unit, update the reaction
+  route callers and both cases, and rewrite this entry.
+
+## `ApplicationEmoji#imageURL` takes a size number
+
+- **The reference:** `ApplicationEmoji#imageURL(options)` takes an options object (`{ extension, size }`)
+  and answers a string.
+- **This tree:** `ApplicationEmoji` extends `Emoji`, whose `imageURL(size: number = 128)` takes a size
+  number and always carries `?size=` (see the size-query entry above); the emoji's id is always
+  present, so the answer is a string.
+- **Why:** one `imageURL` shape for every emoji in the tree; a second signature on one emoji would be
+  the exception a caller has to remember.
+- **What the case pins:** `tests/cases/315-application-emojis.tdm`, area `emoji-fields` — the url
+  with the default size and with `256`, and the animated `.gif` form.
+- **If you change it:** change `Emoji#imageURL` for every emoji in one unit, update the existing
+  `117-payloads` assertions and this entry together.
+
+## `ApplicationEmojiManager.delete` removes the emoji from the cache
+
+- **The reference:** `ApplicationEmojiManager#delete` sends the DELETE and leaves the cache entry in
+  place.
+- **This tree:** `delete(emoji)` sends the DELETE and removes the emoji from `emojis.cache`, and
+  `ApplicationEmoji#delete()` answers the same object.
+- **Why:** application emojis have no gateway event that would ever remove a deleted one from the
+  cache, so an entry left behind would be handed out forever; the tree's `GuildEmojiManager#delete`
+  already removes its entry for the same reason.
+- **What the case pins:** `tests/cases/315-application-emojis.tdm`, areas `manager-edit-delete` and
+  `emoji-methods` — the DELETE goes out and the cache no longer holds the emoji.
+- **If you change it:** leave the cache alone only with a gateway event or a sweep that removes the
+  entry, and rewrite this entry in the same pull request.
