@@ -1,0 +1,6 @@
+entry: src/index.tdm
+deps: []
+targets[1]:
+  - name: discord-tdm
+    kind: library
+    roots[1]: src
