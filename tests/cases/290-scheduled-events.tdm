@@ -248,7 +248,7 @@ export async fn run(): void {
     check(forced === cached, "the same object is answered");
 
     // withUserCount false asks for no count.
-    answered(wire.fake, eventPayload());
+    answered(wire.fake, eventPayload({ name: "renamed" }));
     wire.guild.scheduledEvents.fetch({
       guildScheduledEvent: EVENT_ID, force: true, withUserCount: false,
     });
@@ -268,7 +268,7 @@ export async fn run(): void {
 
   await area("manager-edit", () => {
     const wire = wired();
-    answered(wire.fake, [eventPayload()]);
+    answered(wire.fake, eventPayload());
     const event: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
 
     answered(wire.fake, eventPayload({
@@ -338,7 +338,7 @@ export async fn run(): void {
 
   await area("manager-delete", () => {
     const wire = wired();
-    answered(wire.fake, [eventPayload()]);
+    answered(wire.fake, eventPayload());
     wire.guild.scheduledEvents.fetch(EVENT_ID);
 
     wire.fake.reset();
@@ -353,7 +353,7 @@ export async fn run(): void {
       "and the event leaves the cache");
 
     // The event's own delete goes through the manager and answers itself.
-    answered(wire.fake, [eventPayload()]);
+    answered(wire.fake, eventPayload());
     const again: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
     wire.fake.reset();
     wire.fake.answer(204, "");
@@ -425,7 +425,7 @@ export async fn run(): void {
 
   await area("event-methods", () => {
     const wire = wired();
-    answered(wire.fake, [eventPayload()]);
+    answered(wire.fake, eventPayload());
     const event: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
 
     // event.edit goes through the manager when the guild is cached, so the
