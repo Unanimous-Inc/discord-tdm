@@ -1,0 +1,404 @@
+// Auto moderation as a manager and a structure: the rules a guild owns, the
+// actions they run, and the gateway frames that report them.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/295-auto-moderation.tdm
+//
+// `guild.fetchAutoModerationRules()` and `guild.createAutoModerationRule()` were
+// the only doors to a rule, and the gateway handed handlers raw snake_case
+// frames. discord.js answers `guild.autoModerationRules` as a manager that owns
+// the cache and the routes, and an execution as `AutoModerationActionExecution`.
+// These areas pin the manager, the rule's guild and manager delegation, the
+// execution structure and the four gateway events.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Guild, AutoModerationRule, AutoModerationRuleManager,
+  AutoModerationActionExecution, User, GuildMember,
+} from "../../src/structures.tdm";
+import {
+  Events, AutoModerationRuleEventType, AutoModerationRuleTriggerType,
+  AutoModerationRuleKeywordPresetType, AutoModerationActionType,
+} from "../../src/constants.tdm";
+import { hasKey, SnowflakeUtil } from "../../src/core.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_ID = "910000000000000001";
+const ROLE_ID = "930000000000000001";
+const USER_ID = "1174109840999087000";
+const RULE_ID = "950000000000000001";
+
+fn userData(id: string = USER_ID): any {
+  return {
+    id: id, username: "arti", discriminator: "0", global_name: "Arti",
+    avatar: null, bot: false,
+  };
+}
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild: any = new Guild(client, {
+    id: GUILD_ID, name: "g",
+    roles: [{
+      id: ROLE_ID, name: "mods", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    }],
+    channels: [
+      { id: CHANNEL_ID, type: 0, name: "general", guild_id: GUILD_ID, position: 0 },
+    ],
+    members: [{
+      user: userData(), roles: [], joined_at: "2024-01-01T00:00:00+00:00",
+      nick: "Arti",
+    }],
+  });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn rulePayload(extra: any = null): any {
+  const out: any = {
+    id: RULE_ID, guild_id: GUILD_ID, name: "no invite links",
+    creator_id: USER_ID, event_type: AutoModerationRuleEventType.MessageSend,
+    trigger_type: AutoModerationRuleTriggerType.Keyword,
+    trigger_metadata: { keyword_filter: ["discord.gg/"] },
+    actions: [{ type: AutoModerationActionType.BlockMessage, metadata: {} }],
+    enabled: false, exempt_roles: [], exempt_channels: [],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+fn watcher(bot: any, name: string): any {
+  const box: any = { fired: 0, first: null };
+  bot.on(name, (...args: any[]) => {
+    box.fired++;
+    if (box.first === null && args.length > 0) { box.first = args[0]; }
+  });
+  return box;
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("enums", () => {
+    eq(AutoModerationRuleEventType.MessageSend, 1, "a message send is 1");
+    eq(AutoModerationRuleEventType.MemberUpdate, 2, "a member update is 2");
+    eq(AutoModerationRuleTriggerType.Keyword, 1, "keyword is 1");
+    eq(AutoModerationRuleTriggerType.Spam, 3, "spam is 3");
+    eq(AutoModerationRuleTriggerType.KeywordPreset, 4, "keyword preset is 4");
+    eq(AutoModerationRuleTriggerType.MentionSpam, 5, "mention spam is 5");
+    eq(AutoModerationRuleTriggerType.MemberProfile, 6, "member profile is 6");
+    eq(AutoModerationRuleKeywordPresetType.Profanity, 1, "profanity is 1");
+    eq(AutoModerationRuleKeywordPresetType.SexualContent, 2, "sexual content is 2");
+    eq(AutoModerationRuleKeywordPresetType.Slurs, 3, "slurs is 3");
+    eq(AutoModerationActionType.BlockMessage, 1, "block message is 1");
+    eq(AutoModerationActionType.SendAlertMessage, 2, "send alert is 2");
+    eq(AutoModerationActionType.Timeout, 3, "timeout is 3");
+    eq(AutoModerationActionType.BlockMemberInteraction, 4, "block interaction is 4");
+  });
+
+  await area("manager-create", () => {
+    const wire = wired();
+    check(wire.guild.autoModerationRules is AutoModerationRuleManager,
+      "guild.autoModerationRules is an AutoModerationRuleManager");
+    check(wire.guild.autoModerationRules.guild === wire.guild,
+      "and resolves the guild it belongs to");
+
+    answered(wire.fake, rulePayload());
+    const rule: any = wire.guild.autoModerationRules.create({
+      name: "no invite links", eventType: 1, triggerType: 1,
+      triggerMetadata: { keywordFilter: ["discord.gg/"] },
+      actions: [{
+        type: AutoModerationActionType.SendAlertMessage,
+        metadata: {
+          channel: wire.guild.channels.get(CHANNEL_ID), customMessage: "no",
+        },
+      }],
+      exemptRoles: [wire.guild.roles.get(ROLE_ID), "930000000000000002"],
+      exemptChannels: [wire.guild.channels.get(CHANNEL_ID)],
+      reason: "invite spam",
+    });
+    check(rule is AutoModerationRule, "create answers an AutoModerationRule");
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/auto-moderation/rules",
+      "on the guild's rules route");
+    const body: any = wire.fake.body();
+    eq(body.trigger_type, 1, "triggerType goes out as trigger_type");
+    eq(body.trigger_metadata.keyword_filter, ["discord.gg/"], "the keywords travel");
+    eq(body.actions[0].metadata.channel_id, CHANNEL_ID,
+      "an action's channel structure resolves to channel_id");
+    eq(body.actions[0].metadata.custom_message, "no", "and its custom message");
+    check(!hasKey(body.actions[0].metadata, "channel"),
+      "no camelCase channel reaches the wire");
+    eq(body.exempt_roles, [ROLE_ID, "930000000000000002"],
+      "exempt roles resolve structures to ids and keep bare ids");
+    eq(body.exempt_channels, [CHANNEL_ID], "and so do exempt channels");
+    check(!hasKey(body, "enabled"),
+      "enabled is left out when the caller did not set it");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "invite%20spam", "and its reason");
+    check(wire.guild.autoModerationRules.cache.get(RULE_ID) === rule,
+      "the new rule lands in the manager's cache");
+  });
+
+  await area("manager-fetch", () => {
+    const wire = wired();
+    answered(wire.fake, [rulePayload()]);
+    const all: any = wire.guild.autoModerationRules.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/auto-moderation/rules",
+      "fetch with no options asks the guild's rules route");
+    eq(all.size, 1, "and answers a collection keyed by id");
+    check(all.get(RULE_ID) is AutoModerationRule, "of structures");
+    check(wire.guild.autoModerationRules.cache.get(RULE_ID) === all.get(RULE_ID),
+      "cached by the manager");
+
+    wire.fake.reset();
+    const cached: any = wire.guild.autoModerationRules.fetch(RULE_ID);
+    check(cached === all.get(RULE_ID), "a cached rule answers the same object");
+    eq(wire.fake.count, 0, "with no request");
+
+    answered(wire.fake, rulePayload({ name: "renamed" }));
+    const forced: any = wire.guild.autoModerationRules.fetch({
+      autoModerationRule: RULE_ID, force: true,
+    });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID +
+        "/auto-moderation/rules/" + RULE_ID,
+      "a forced fetch asks the rule's route");
+    eq(forced.name, "renamed", "and patches the cached rule");
+    check(forced === cached, "the same object is answered");
+
+    answered(wire.fake, rulePayload({ name: "fresh" }));
+    const fresh: any = wire.guild.autoModerationRules.fetch({
+      autoModerationRule: cached, force: true, cache: false,
+    });
+    eq(fresh.name, "fresh", "a structure resolves to its id");
+    check(fresh !== cached, "cache false answers a new object");
+    eq(wire.guild.autoModerationRules.cache.get(RULE_ID).name, "renamed",
+      "and leaves the cached one alone");
+
+    answered(wire.fake, [rulePayload({ name: "uncached" })]);
+    const listed: any = wire.guild.autoModerationRules.fetch({ cache: false });
+    eq(listed.get(RULE_ID).name, "uncached",
+      "a list fetch with cache false answers new rules");
+    eq(wire.guild.autoModerationRules.cache.get(RULE_ID).name, "renamed",
+      "and leaves the cache alone");
+  });
+
+  await area("manager-edit", () => {
+    const wire = wired();
+    answered(wire.fake, rulePayload());
+    const rule: any = wire.guild.autoModerationRules.fetch(RULE_ID);
+
+    answered(wire.fake, rulePayload({ name: "renamed", enabled: true }));
+    const edited: any = wire.guild.autoModerationRules.edit(RULE_ID, {
+      name: "renamed", enabled: true,
+      actions: [{ type: 3, metadata: { durationSeconds: 600 } }],
+      reason: "tighten it",
+    });
+    eq(wire.fake.last.method, "PATCH", "editing is a PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID +
+        "/auto-moderation/rules/" + RULE_ID,
+      "on the rule's route");
+    eq(wire.fake.body(), {
+      name: "renamed", enabled: true,
+      actions: [{ type: 3, metadata: { duration_seconds: 600 } }],
+    }, "with the API's keys and only what was given");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "tighten%20it", "and its reason");
+    check(edited === rule, "the cached rule is the one answered");
+    eq(rule.name, "renamed", "and it reads the change back");
+
+    // An uncached edit builds and caches the rule.
+    wire.guild.autoModerationRules.cache.delete(RULE_ID);
+    answered(wire.fake, rulePayload({ name: "rebuilt" }));
+    const rebuilt: any = wire.guild.autoModerationRules.edit(rule, { name: "rebuilt" });
+    eq(rebuilt.name, "rebuilt", "a structure resolves to its id");
+    check(wire.guild.autoModerationRules.cache.get(RULE_ID) === rebuilt,
+      "and an uncached edit caches the answer");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.autoModerationRules.edit("", { name: "x" }); } catch (e) { threw = true; }
+    check(threw, "editing with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-delete", () => {
+    const wire = wired();
+    answered(wire.fake, rulePayload());
+    wire.guild.autoModerationRules.fetch(RULE_ID);
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    wire.guild.autoModerationRules.delete(RULE_ID, "no longer needed");
+    eq(wire.fake.last.method, "DELETE", "deleting is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID +
+        "/auto-moderation/rules/" + RULE_ID,
+      "on the rule's route");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "no%20longer%20needed",
+      "with its reason");
+    eq(wire.guild.autoModerationRules.cache.has(RULE_ID), false,
+      "and the rule leaves the cache");
+
+    // The rule's own delete goes through the manager.
+    answered(wire.fake, rulePayload());
+    const again: any = wire.guild.autoModerationRules.fetch(RULE_ID);
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    again.delete("gone");
+    eq(wire.fake.last.method, "DELETE", "rule.delete deletes");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "gone", "with the reason");
+    eq(wire.guild.autoModerationRules.cache.has(RULE_ID), false, "and leaves the cache");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.autoModerationRules.delete(""); } catch (e) { threw = true; }
+    check(threw, "deleting with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("rule-structure", () => {
+    const wire = wired();
+    const rule: any = new AutoModerationRule(wire.client, rulePayload());
+    check(rule is AutoModerationRule, "the rule is an AutoModerationRule");
+    eq(rule.guildId, GUILD_ID, "it names its guild");
+    check(rule.guild === wire.guild, "and resolves the cached guild");
+    eq(rule.triggerType, AutoModerationRuleTriggerType.Keyword, "its trigger type");
+    eq(rule.eventType, AutoModerationRuleEventType.MessageSend, "its event type");
+    eq(rule.creatorId, USER_ID, "its creator");
+    eq(rule.enabled, false, "and its enabled state");
+    eq(rule.createdTimestamp, SnowflakeUtil.timestamp(RULE_ID),
+      "createdTimestamp comes from the id");
+    eq(rule.createdAt.getTime(), rule.createdTimestamp, "and createdAt is that date");
+
+    // A partial payload keeps the defaults rather than stopping on undefined.
+    const bare: any = new AutoModerationRule(wire.client, {
+      id: RULE_ID, guild_id: GUILD_ID,
+    });
+    eq(bare.name, "", "a nameless rule reads empty");
+    eq(bare.enabled, false, "and is disabled");
+    eq(bare.triggerType, 0, "with no trigger type");
+    eq(bare.actions.length, 0, "and no actions");
+    eq(bare.exemptRoles.length, 0, "and no exempt roles");
+
+    // edit goes through the manager when the guild is cached.
+    answered(wire.fake, rulePayload());
+    const cached: any = wire.guild.autoModerationRules.fetch(RULE_ID);
+    answered(wire.fake, rulePayload({ name: "via manager" }));
+    const edited: any = cached.edit({ name: "via manager" });
+    check(edited === cached, "rule.edit answers the cached rule");
+    eq(cached.name, "via manager", "and patches it");
+  });
+
+  await area("action-execution", () => {
+    const wire = wired();
+    answered(wire.fake, rulePayload());
+    const rule: any = wire.guild.autoModerationRules.fetch(RULE_ID);
+    wire.client.users.set(USER_ID, new User(wire.client, userData()));
+
+    const execution: any = new AutoModerationActionExecution(wire.client, {
+      guild_id: GUILD_ID, rule_id: RULE_ID, rule_trigger_type: 1,
+      user_id: USER_ID, channel_id: CHANNEL_ID, message_id: "920000000000000001",
+      alert_system_message_id: "920000000000000002", content: "join discord.gg/",
+      matched_keyword: "discord.gg/", matched_content: "discord.gg/",
+      action: {
+        type: AutoModerationActionType.SendAlertMessage,
+        metadata: { channel_id: CHANNEL_ID, custom_message: "no invites" },
+      },
+    });
+    check(execution is AutoModerationActionExecution,
+      "the execution is an AutoModerationActionExecution");
+    eq(execution.guildId, GUILD_ID, "it names its guild");
+    check(execution.guild === wire.guild, "and resolves the cached guild");
+    eq(execution.action.type, AutoModerationActionType.SendAlertMessage,
+      "the action type");
+    eq(execution.action.metadata.channelId, CHANNEL_ID,
+      "its channel id in camelCase");
+    eq(execution.action.metadata.customMessage, "no invites", "its custom message");
+    eq(execution.action.metadata.durationSeconds, null,
+      "and a missing duration is null");
+    eq(execution.ruleId, RULE_ID, "the rule id");
+    eq(execution.ruleTriggerType, 1, "the trigger type");
+    eq(execution.userId, USER_ID, "the user id");
+    eq(execution.channelId, CHANNEL_ID, "the channel id");
+    eq(execution.messageId, "920000000000000001", "the message id");
+    eq(execution.alertSystemMessageId, "920000000000000002", "the alert message id");
+    eq(execution.content, "join discord.gg/", "the content");
+    eq(execution.matchedKeyword, "discord.gg/", "the matched keyword");
+    eq(execution.matchedContent, "discord.gg/", "and the matched content");
+
+    check(execution.autoModerationRule === rule,
+      "the rule resolves from the manager cache");
+    check(execution.channel === wire.guild.channels.get(CHANNEL_ID),
+      "the channel from the guild");
+    check(execution.user === wire.client.users.get(USER_ID),
+      "the user from the client cache");
+    check(execution.member is GuildMember, "the member from the guild");
+    eq(execution.member.nickname, "Arti", "with its nickname");
+
+    // A frame with no channel, message or rule answers null rather than a
+    // half-built object.
+    const bare: any = new AutoModerationActionExecution(wire.client, {
+      guild_id: GUILD_ID, rule_id: "950000000000000099",
+      user_id: "1174109840999087001", action: { type: 1 },
+    });
+    eq(bare.channelId, null, "an absent channel id is null");
+    eq(bare.messageId, null, "an absent message id is null");
+    eq(bare.alertSystemMessageId, null, "an absent alert id is null");
+    eq(bare.matchedKeyword, null, "an absent keyword is null");
+    eq(bare.matchedContent, null, "an absent matched content is null");
+    eq(bare.action.metadata.channelId, null, "an absent action channel is null");
+    eq(bare.autoModerationRule, null, "an uncached rule answers null");
+    eq(bare.channel, null, "an absent channel answers null");
+    eq(bare.user, null, "an uncached user answers null");
+    eq(bare.member, null, "and an uncached member answers null");
+  });
+
+  await area("gateway-events", () => {
+    const wire = wired();
+    const created = watcher(wire.client, Events.AutoModerationRuleCreate);
+    const updated = watcher(wire.client, Events.AutoModerationRuleUpdate);
+    const deleted = watcher(wire.client, Events.AutoModerationRuleDelete);
+    const executed = watcher(wire.client, Events.AutoModerationActionExecution);
+
+    wire.client._dispatch("AUTO_MODERATION_RULE_CREATE", rulePayload());
+    eq(created.fired, 1, "a rule create reaches its handler");
+    check(created.first is AutoModerationRule, "with an AutoModerationRule");
+    eq(created.first.id, RULE_ID, "carrying the rule's id");
+    check(wire.guild.autoModerationRules.cache.get(RULE_ID) === created.first,
+      "and the rule is cached before the handler runs");
+
+    wire.client._dispatch("AUTO_MODERATION_RULE_UPDATE", rulePayload({ name: "renamed" }));
+    eq(updated.fired, 1, "a rule update reaches its handler");
+    check(updated.first === created.first, "with the same cached object");
+    eq(created.first.name, "renamed", "patched with the update");
+
+    wire.client._dispatch("AUTO_MODERATION_RULE_DELETE", rulePayload());
+    eq(deleted.fired, 1, "a rule delete reaches its handler");
+    check(deleted.first === created.first, "with the rule that was cached");
+    eq(wire.guild.autoModerationRules.cache.has(RULE_ID), false,
+      "and the rule leaves the cache");
+
+    wire.client._dispatch("AUTO_MODERATION_ACTION_EXECUTION", {
+      guild_id: GUILD_ID, rule_id: RULE_ID, rule_trigger_type: 1, user_id: USER_ID,
+      channel_id: CHANNEL_ID, content: "bad", matched_keyword: "bad",
+      action: { type: 1, metadata: {} },
+    });
+    eq(executed.fired, 1, "an execution reaches its handler");
+    check(executed.first is AutoModerationActionExecution,
+      "with an AutoModerationActionExecution");
+    eq(executed.first.matchedKeyword, "bad", "carrying the matched keyword");
+    eq(executed.first.channelId, CHANNEL_ID, "and the channel id");
+  });
+}
