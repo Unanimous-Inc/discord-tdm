@@ -26,7 +26,8 @@ import {
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
   SKU, Entitlement, ClientApplication, EntitlementManager, SKUFlagsBitField,
   Emoji, GuildEmoji, StickerPack, VoiceRegion,
-  SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
+  SoundboardSound, GuildPreview, PresenceManager, VoiceState, GuildTemplate,
+  resolveTemplateCode,
   Sticker, Widget, AutoModerationRule, AutoModerationActionExecution,
   StageInstance,
 } from "./structures.tdm";
@@ -625,11 +626,21 @@ export class Client extends Emitter {
     return new Invite(this, data);
   }
 
-  // A guild template by its code, on the same route a guild's templates live
-  // under with the code in place of the guild id.
-  fetchTemplate(code: string): Template {
+  // A guild template by its code or its link, on the same route a guild's
+  // templates live under with the code in place of the guild id. The reference
+  // runs `GuildTemplatesPattern` over the input to pull the code out of a
+  // `discord.new` or `discord.com/template` link; `resolveTemplateCode` reads
+  // the same two shapes without a RegExp.
+  fetchGuildTemplate(template: string): GuildTemplate {
+    const code: string = resolveTemplateCode(template);
     const data: any = this.rest.get(Routes.template(code));
-    return new Template(data);
+    return new GuildTemplate(this, data);
+  }
+
+  // The older name for the same read, kept so a caller written against it
+  // keeps working.
+  fetchTemplate(code: string): GuildTemplate {
+    return this.fetchGuildTemplate(code);
   }
 
   // ---- commands -----------------------------------------------------------
