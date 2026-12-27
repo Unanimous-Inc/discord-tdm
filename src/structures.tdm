@@ -1388,12 +1388,19 @@ export class TextChannel extends Channel {
   rateLimitPerUser: number = 0;
   lastMessageId: string = "";
   messages: Collection = new Collection();
+  // How long a new thread in this channel lives without a message, as the
+  // channel payload states it; the threads manager defaults a create to it.
+  defaultAutoArchiveDuration: number = 0;
+  threads: any;
 
   constructor(client: any, data: any) {
     super(client, data);
     this.topic = optional(data, "topic", "");
     this.rateLimitPerUser = optional(data, "rate_limit_per_user", 0);
     this.lastMessageId = optional(data, "last_message_id", "");
+    this.defaultAutoArchiveDuration =
+      optional(data, "default_auto_archive_duration", 0);
+    this.threads = new GuildTextThreadManager(this);
   }
 
   _patch(data: any): void {
@@ -1405,6 +1412,9 @@ export class TextChannel extends Channel {
     }
     if (present(data, "last_message_id")) {
       this.lastMessageId = data.last_message_id;
+    }
+    if (present(data, "default_auto_archive_duration")) {
+      this.defaultAutoArchiveDuration = data.default_auto_archive_duration;
     }
   }
 
@@ -1618,17 +1628,9 @@ export class TextChannel extends Channel {
 
   // Discord has no per-channel active-thread route: the active threads of a
   // guild are answered by one guild route, and a channel keeps the ones whose
-  // parent it is.
+  // parent it is. The manager owns the call; this is the channel's short door.
   fetchActiveThreads(): Collection {
-    const out: Collection = new Collection();
-    if (this.guildId === "") { return out; }
-    const data: any = this.client.rest.get(Routes.guildActiveThreads(this.guildId));
-    const list: any[] = data === null || data === undefined ? [] : data.threads;
-    for (const raw of list) {
-      if (raw.parent_id !== this.id) { continue; }
-      out.set(raw.id, new ThreadChannel(this.client, raw));
-    }
-    return out;
+    return this.threads.fetchActive().threads;
   }
 
   // `createWebhook({ name, avatar, reason })`, the same rule: the two fields the
@@ -1866,7 +1868,6 @@ export class ForumChannel extends TextChannel {
   defaultReactionEmoji: any = null;
   defaultSortOrder: number = 0;
   defaultForumLayout: number = 0;
-  threads: Collection = new Collection();
 
   constructor(client: any, data: any) {
     super(client, data);
@@ -1874,6 +1875,9 @@ export class ForumChannel extends TextChannel {
     this.defaultReactionEmoji = optional(data, "default_reaction_emoji", null);
     this.defaultSortOrder = optional(data, "default_sort_order", 0);
     this.defaultForumLayout = optional(data, "default_forum_layout", 0);
+    // A forum's threads are posts: the same manager with the forum's own
+    // create, which takes the opening message Discord requires.
+    this.threads = new GuildForumThreadManager(this);
   }
 }
 
