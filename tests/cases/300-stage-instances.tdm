@@ -1,0 +1,348 @@
+// Stage instances as a manager on the guild: starting, reading, changing and
+// ending a stage, and the gateway frames that report it.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/300-stage-instances.tdm
+//
+// `stage.createStageInstance()` was the only door to a stage instance, the
+// instance had no `guildScheduledEvent` getter and stopped on a partial payload,
+// and the three stage gateway events handed handlers raw snake_case frames.
+// discord.js answers `guild.stageInstances` as a manager keyed by the channel
+// each instance belongs to. These areas pin the manager, the structure and the
+// three gateway events.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Guild, StageInstance, StageInstanceManager, StageChannel,
+  GuildScheduledEvent,
+} from "../../src/structures.tdm";
+import { Events } from "../../src/constants.tdm";
+import { SnowflakeUtil } from "../../src/core.tdm";
+
+const GUILD_ID = "900000000000000001";
+const STAGE_ID = "910000000000000001";
+const STAGE_B = "910000000000000002";
+const INSTANCE_ID = "940000000000000001";
+const EVENT_ID = "980000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild: any = new Guild(client, {
+    id: GUILD_ID, name: "g",
+    channels: [
+      { id: STAGE_ID, type: 13, name: "stage", guild_id: GUILD_ID, position: 0,
+        bitrate: 64000, user_limit: 100 },
+      { id: STAGE_B, type: 13, name: "stage two", guild_id: GUILD_ID, position: 1,
+        bitrate: 64000, user_limit: 100 },
+    ],
+  });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn instancePayload(extra: any = null): any {
+  const out: any = {
+    id: INSTANCE_ID, guild_id: GUILD_ID, channel_id: STAGE_ID,
+    topic: "Ask anything", privacy_level: 2, send_start_notification: false,
+    created_by: "1174109840999087000", guild_scheduled_event_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+fn watcher(bot: any, name: string): any {
+  const box: any = { fired: 0, first: null };
+  bot.on(name, (...args: any[]) => {
+    box.fired++;
+    if (box.first === null && args.length > 0) { box.first = args[0]; }
+  });
+  return box;
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("manager-create", () => {
+    const wire = wired();
+    check(wire.guild.stageInstances is StageInstanceManager,
+      "guild.stageInstances is a StageInstanceManager");
+    check(wire.guild.stageInstances.guild === wire.guild,
+      "and resolves the guild it belongs to");
+
+    answered(wire.fake, instancePayload());
+    const instance: any = wire.guild.stageInstances.create(
+      wire.guild.channels.get(STAGE_ID), {
+        topic: "Ask anything", sendStartNotification: true,
+        guildScheduledEvent: EVENT_ID,
+      });
+    check(instance is StageInstance, "create answers a StageInstance");
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/stage-instances",
+      "on the stage-instances collection route");
+    eq(wire.fake.body(), {
+      channel_id: STAGE_ID, topic: "Ask anything", privacy_level: 2,
+      send_start_notification: true, guild_scheduled_event_id: EVENT_ID,
+    }, "with the channel, the topic, guild-only privacy and the event");
+    check(wire.guild.stageInstances.cache.get(INSTANCE_ID) === instance,
+      "the new instance lands in the manager's cache");
+
+    // A bare channel id passes through, and a scheduled event structure
+    // resolves to its id.
+    answered(wire.fake, instancePayload({ id: "940000000000000002" }));
+    const event: any = new GuildScheduledEvent(wire.client, {
+      id: EVENT_ID, guild_id: GUILD_ID, name: "town hall",
+      scheduled_start_time: "2024-03-01T18:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 2,
+    });
+    wire.guild.stageInstances.create(STAGE_B, {
+      topic: "Second", privacyLevel: 2, guildScheduledEvent: event,
+    });
+    eq(wire.fake.body().channel_id, STAGE_B, "a channel id passes through");
+    eq(wire.fake.body().guild_scheduled_event_id, EVENT_ID,
+      "and an event structure resolves to its id");
+
+    // No channel is refused before any request.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.stageInstances.create("", { topic: "nowhere" }); } catch (e) { threw = true; }
+    check(threw, "creating with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-fetch", () => {
+    const wire = wired();
+    answered(wire.fake, instancePayload());
+    const fetched: any = wire.guild.stageInstances.fetch(STAGE_ID);
+    check(fetched is StageInstance, "fetch answers a StageInstance");
+    eq(wire.fake.last.method, "GET", "fetching is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/stage-instances/" + STAGE_ID,
+      "on the channel's stage-instance route");
+    check(wire.guild.stageInstances.cache.get(INSTANCE_ID) === fetched,
+      "and caches the instance");
+
+    // A cached instance answers without a request, found by its channel.
+    wire.fake.reset();
+    const cached: any = wire.guild.stageInstances.fetch(
+      wire.guild.channels.get(STAGE_ID));
+    check(cached === fetched, "a cached instance answers the same object");
+    eq(wire.fake.count, 0, "with no request");
+
+    answered(wire.fake, instancePayload({ topic: "Renamed" }));
+    const forced: any = wire.guild.stageInstances.fetch(STAGE_ID, { force: true });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/stage-instances/" + STAGE_ID,
+      "a forced fetch asks the route again");
+    eq(forced.topic, "Renamed", "and patches the cached instance");
+    check(forced === cached, "the same object is answered");
+
+    answered(wire.fake, instancePayload({ topic: "Fresh" }));
+    const fresh: any = wire.guild.stageInstances.fetch(STAGE_ID, {
+      force: true, cache: false,
+    });
+    eq(fresh.topic, "Fresh", "cache false answers a new object");
+    check(fresh !== cached, "not the cached one");
+    eq(wire.guild.stageInstances.cache.get(INSTANCE_ID).topic, "Renamed",
+      "and leaves the cached one alone");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.stageInstances.fetch(""); } catch (e) { threw = true; }
+    check(threw, "fetching with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-edit", () => {
+    const wire = wired();
+    answered(wire.fake, instancePayload());
+    const instance: any = wire.guild.stageInstances.fetch(STAGE_ID);
+
+    answered(wire.fake, instancePayload({ topic: "New topic", privacy_level: 1 }));
+    const edited: any = wire.guild.stageInstances.edit(STAGE_ID, {
+      topic: "New topic", privacyLevel: 1,
+    });
+    eq(wire.fake.last.method, "PATCH", "editing is a PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/stage-instances/" + STAGE_ID,
+      "on the channel's stage-instance route");
+    eq(wire.fake.body(), { topic: "New topic", privacy_level: 1 },
+      "with privacy_level, not the caller's key");
+    check(edited === instance, "the cached instance is the one answered");
+    eq(instance.topic, "New topic", "and it reads the change back");
+    eq(instance.privacyLevel, 1, "and its new privacy level");
+
+    // An uncached edit builds and caches the instance.
+    wire.guild.stageInstances.cache.delete(INSTANCE_ID);
+    answered(wire.fake, instancePayload({ id: "940000000000000003", topic: "Rebuilt" }));
+    const rebuilt: any = wire.guild.stageInstances.edit(
+      wire.guild.channels.get(STAGE_ID), { topic: "Rebuilt" });
+    eq(rebuilt.topic, "Rebuilt", "a channel structure resolves to its id");
+    check(wire.guild.stageInstances.cache.get("940000000000000003") === rebuilt,
+      "and an uncached edit caches the answer");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.stageInstances.edit("", { topic: "x" }); } catch (e) { threw = true; }
+    check(threw, "editing with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-delete", () => {
+    const wire = wired();
+    answered(wire.fake, instancePayload());
+    wire.guild.stageInstances.fetch(STAGE_ID);
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    wire.guild.stageInstances.delete(STAGE_ID);
+    eq(wire.fake.last.method, "DELETE", "deleting is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/stage-instances/" + STAGE_ID,
+      "on the channel's stage-instance route");
+    eq(wire.guild.stageInstances.cache.has(INSTANCE_ID), false,
+      "and the instance leaves the cache");
+
+    // The instance's own delete goes through the manager and answers itself.
+    answered(wire.fake, instancePayload());
+    const again: any = wire.guild.stageInstances.fetch(STAGE_ID);
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    const gone: any = again.delete();
+    check(gone === again, "instance.delete answers the instance");
+    eq(wire.fake.last.method, "DELETE", "and deletes it");
+    eq(wire.guild.stageInstances.cache.has(INSTANCE_ID), false, "leaving the cache");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.stageInstances.delete(""); } catch (e) { threw = true; }
+    check(threw, "deleting with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("structure", () => {
+    const wire = wired();
+    const event: any = new GuildScheduledEvent(wire.client, {
+      id: EVENT_ID, guild_id: GUILD_ID, name: "town hall",
+      scheduled_start_time: "2024-03-01T18:00:00+00:00", privacy_level: 2,
+      status: 1, entity_type: 2,
+    });
+    wire.guild.scheduledEvents.cache.set(EVENT_ID, event);
+
+    const stage: any = new StageInstance(wire.client, instancePayload({
+      guild_scheduled_event_id: EVENT_ID, send_start_notification: true,
+    }));
+    check(stage is StageInstance, "the instance is a StageInstance");
+    eq(stage.guildId, GUILD_ID, "it names its guild");
+    check(stage.guild === wire.guild, "and resolves the cached guild");
+    check(stage.channel === wire.guild.channels.get(STAGE_ID),
+      "and the cached stage channel");
+    eq(stage.topic, "Ask anything", "its topic");
+    eq(stage.privacyLevel, 2, "its privacy level");
+    eq(stage.discoverableDisabled, true,
+      "send_start_notification maps to discoverableDisabled");
+    eq(stage.creatorId, "1174109840999087000", "its creator");
+    eq(stage.guildScheduledEventId, EVENT_ID, "its scheduled event id");
+    check(stage.guildScheduledEvent === event,
+      "and the event resolves from the guild's manager cache");
+    eq(stage.createdTimestamp, SnowflakeUtil.timestamp(INSTANCE_ID),
+      "createdTimestamp comes from the id");
+    eq(stage.createdAt.getTime(), stage.createdTimestamp, "and createdAt is that date");
+
+    // A partial payload keeps the defaults rather than stopping on undefined.
+    const bare: any = new StageInstance(wire.client, {
+      id: INSTANCE_ID, guild_id: GUILD_ID, channel_id: STAGE_ID, topic: "t",
+    });
+    eq(bare.privacyLevel, 0, "a payload with no privacy level reads 0");
+    eq(bare.discoverableDisabled, false, "and no notification reads false");
+    eq(bare.creatorId, "", "and no creator reads empty");
+    eq(bare.guildScheduledEventId, null, "and no event reads null");
+    eq(bare.guildScheduledEvent, null, "which resolves to null");
+
+    // A partial frame keeps what the instance already had.
+    stage._patch({ topic: "Changed" });
+    eq(stage.topic, "Changed", "the changed topic lands");
+    eq(stage.channelId, STAGE_ID, "and the channel it did not carry stays");
+    eq(stage.privacyLevel, 2, "so does the privacy level");
+    eq(stage.guildScheduledEventId, EVENT_ID, "and the scheduled event id");
+
+    // edit goes through the manager when the guild is cached.
+    answered(wire.fake, instancePayload());
+    const cached: any = wire.guild.stageInstances.fetch(STAGE_ID);
+    answered(wire.fake, instancePayload({ topic: "Via manager" }));
+    const edited: any = cached.edit({ topic: "Via manager" });
+    check(edited === cached, "instance.edit answers the cached instance");
+    eq(cached.topic, "Via manager", "and patches it");
+  });
+
+  await area("stage-channel", () => {
+    const wire = wired();
+    const stage: any = wire.guild.channels.get(STAGE_ID);
+    check(stage is StageChannel, "the guild's stage channel is a StageChannel");
+
+    answered(wire.fake, instancePayload());
+    const instance: any = stage.createStageInstance({ topic: "Ask anything" });
+    check(instance is StageInstance, "createStageInstance answers a StageInstance");
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.body(),
+      { channel_id: STAGE_ID, topic: "Ask anything", privacy_level: 2 },
+      "with the channel, the topic and guild-only privacy");
+    check(wire.guild.stageInstances.cache.get(INSTANCE_ID) === instance,
+      "and the instance lands in the guild's manager cache");
+
+    // A stage channel whose guild the client has not seen still creates
+    // directly, without a manager to cache into.
+    const orphan: any = new StageChannel(wire.client, {
+      id: "910000000000000099", type: 13, name: "orphan",
+      guild_id: "900000000000000099", position: 0, bitrate: 64000, user_limit: 100,
+    });
+    answered(wire.fake, instancePayload({ id: "940000000000000009",
+      channel_id: "910000000000000099" }));
+    const direct: any = orphan.createStageInstance({ topic: "Direct" });
+    eq(direct.topic, "Direct", "an uncached guild creates directly");
+    eq(wire.fake.body().channel_id, "910000000000000099", "on its own channel");
+  });
+
+  await area("gateway-events", () => {
+    const wire = wired();
+    const created = watcher(wire.client, Events.StageInstanceCreate);
+    const updated = watcher(wire.client, Events.StageInstanceUpdate);
+    const deleted = watcher(wire.client, Events.StageInstanceDelete);
+
+    wire.client._dispatch("STAGE_INSTANCE_CREATE", instancePayload());
+    eq(created.fired, 1, "a stage create reaches its handler");
+    check(created.first is StageInstance, "with a StageInstance");
+    eq(created.first.id, INSTANCE_ID, "carrying the instance's id");
+    check(wire.guild.stageInstances.cache.get(INSTANCE_ID) === created.first,
+      "and the instance is cached before the handler runs");
+
+    wire.client._dispatch("STAGE_INSTANCE_UPDATE", { id: INSTANCE_ID, topic: "Renamed" });
+    eq(updated.fired, 1, "a stage update reaches its handler");
+    check(updated.first === created.first, "with the same cached object");
+    eq(created.first.topic, "Renamed", "patched with the update");
+    eq(created.first.channelId, STAGE_ID, "keeping the channel it did not carry");
+
+    wire.client._dispatch("STAGE_INSTANCE_DELETE", instancePayload());
+    eq(deleted.fired, 1, "a stage delete reaches its handler");
+    check(deleted.first === created.first, "with the instance that was cached");
+    eq(wire.guild.stageInstances.cache.has(INSTANCE_ID), false,
+      "and the instance leaves the cache");
+
+    // A minimal frame with no guild cached still answers a structure.
+    const orphan: any = new Client(0);
+    orphan.rest.withTransport(new FakeRest());
+    const bare = watcher(orphan, Events.StageInstanceCreate);
+    orphan._dispatch("STAGE_INSTANCE_CREATE", {
+      id: INSTANCE_ID, guild_id: GUILD_ID, channel_id: STAGE_ID, topic: "t",
+    });
+    eq(bare.fired, 1, "an uncached guild still emits");
+    check(bare.first is StageInstance, "a StageInstance built from the frame");
+  });
+}
