@@ -8868,9 +8868,10 @@ export class GuildInviteManager {
     if (this.client === null || this.guildId === "") { return null; }
     const known: string = code === null || code === undefined ? "" : String(code);
     if (known !== "") {
+      const resolved: string = resolveInviteCode(known);
       const query: string = options !== null && options.withCounts === true
         ? "with_counts=true" : "";
-      const data: any = this.client.rest.get(Routes.invite(known),
+      const data: any = this.client.rest.get(Routes.invite(resolved),
         query === "" ? null : { query: query });
       const invite: any = new Invite(this.client, data);
       this.cache.set(invite.code, invite);
@@ -8892,9 +8893,10 @@ export class GuildInviteManager {
     if (this.client === null || this.guildId === "") { return null; }
     const known: string = code === null || code === undefined ? "" : String(code);
     if (known === "") { return null; }
-    const data: any = this.client.rest.delete(Routes.invite(known),
+    const resolved: string = resolveInviteCode(known);
+    const data: any = this.client.rest.delete(Routes.invite(resolved),
       { reason: reason });
-    this.cache.delete(known);
+    this.cache.delete(resolved);
     return data;
   }
 }
