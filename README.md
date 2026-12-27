@@ -266,7 +266,7 @@ file:
 
 ```tandem
 // commands/ping.tdm
-import { slash, CommandInteraction } from "../index.tdm";
+import { slash, CommandInteraction } from "discord-tdm";
 export const ping = slash("ping", "Replies with pong")
   .handles((ctx: CommandInteraction) => ctx.say("pong"));
 ```
