@@ -69,7 +69,7 @@ export {
   SoundboardSound,
   VoiceRegion,
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
-  AuditLogEntry, WelcomeScreen, Widget, WidgetMember, Template, WebhookClient, SKU, Entitlement,
+  AuditLogEntry, WelcomeScreen, Widget, WidgetMember, GuildTemplate, WebhookClient, SKU, Entitlement,
   ClientApplication, EntitlementManager, SKUFlagsBitField,
   ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,

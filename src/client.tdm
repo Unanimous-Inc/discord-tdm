@@ -1605,6 +1605,7 @@ export class Discord extends Client {
   static SubscriptionManager: any = null;
   static Widget: any = null;
   static WidgetMember: any = null;
+  static GuildTemplate: any = null;
   static Collection: any = null;
   static Permissions: any = null;
   static Embed: any = null;
