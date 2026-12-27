@@ -27,6 +27,7 @@ import {
   SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
   SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
   Sticker, Widget, AutoModerationRule, AutoModerationActionExecution,
+  StageInstance,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1219,6 +1220,36 @@ export class Client extends Emitter {
     if (event === "autoModerationActionExecution") {
       this._emitOne(Events.AutoModerationActionExecution,
         new AutoModerationActionExecution(this, data));
+      return;
+    }
+
+    // A stage instance answers the reference's structure: a create or update
+    // lands in the guild's manager cache before the handler runs, and a delete
+    // leaves it and emits the instance that was cached.
+    if (event === "stageInstanceCreate" || event === "stageInstanceUpdate") {
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      let instance: any = null;
+      if (guild !== undefined && guild.stageInstances !== undefined) {
+        instance = guild.stageInstances._add(data, true);
+      } else {
+        instance = new StageInstance(this, data);
+      }
+      this._emitOne(event === "stageInstanceCreate"
+        ? Events.StageInstanceCreate : Events.StageInstanceUpdate, instance);
+      return;
+    }
+
+    if (event === "stageInstanceDelete") {
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      const cached: any = guild === undefined || guild.stageInstances === undefined
+        ? undefined : guild.stageInstances.cache.get(data.id ?? "");
+      if (guild !== undefined && guild.stageInstances !== undefined) {
+        guild.stageInstances.cache.delete(data.id ?? "");
+      }
+      this._emitOne(Events.StageInstanceDelete,
+        cached ?? new StageInstance(this, data));
       return;
     }
 
