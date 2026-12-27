@@ -77,6 +77,7 @@ import * as stageInstances from "./cases/300-stage-instances.tdm";
 import * as threads from "./cases/305-threads.tdm";
 import * as entitlementManager from "./cases/310-entitlements-manager.tdm";
 import * as applicationEmojis from "./cases/315-application-emojis.tdm";
+import * as subscriptions from "./cases/320-subscriptions.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -138,6 +139,7 @@ const names: string[] = [
   "tests/cases/305-threads.tdm",
   "tests/cases/310-entitlements-manager.tdm",
   "tests/cases/315-application-emojis.tdm",
+  "tests/cases/320-subscriptions.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -200,6 +202,7 @@ const runners: (() => any)[] = [
   threads.run,
   entitlementManager.run,
   applicationEmojis.run,
+  subscriptions.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
