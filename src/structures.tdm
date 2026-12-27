@@ -1747,6 +1747,7 @@ export class ThreadChannel extends TextChannel {
   archived: boolean = false;
   locked: boolean = false;
   autoArchiveDuration: number = 0;
+  archiveTimestamp: number = 0;
   messageCount: number = 0;
   memberCount: number = 0;
   threadMetadata: any = null;
@@ -1763,6 +1764,34 @@ export class ThreadChannel extends TextChannel {
       this.archived = optional(this.threadMetadata, "archived", false);
       this.locked = optional(this.threadMetadata, "locked", false);
       this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
+      this.archiveTimestamp = parseTimestamp(
+        optional(this.threadMetadata, "archive_timestamp", null));
+    }
+  }
+
+  // When the thread was archived, as the reference answers it: the payload's
+  // `archive_timestamp` as a Date, and null for a thread that never was. The
+  // archived-threads pager reads it to page backwards from a thread.
+  get archivedAt(): any {
+    return this.archiveTimestamp === 0 ? null : new Date(this.archiveTimestamp);
+  }
+
+  // A thread update carries the metadata as one object: archiving, locking and
+  // the archive timestamp all move together, so a partial frame that leaves
+  // `thread_metadata` out keeps what the thread already had.
+  _patch(data: any): void {
+    super._patch(data);
+    if (present(data, "owner_id")) { this.ownerId = data.owner_id; }
+    if (present(data, "message_count")) { this.messageCount = data.message_count; }
+    if (present(data, "member_count")) { this.memberCount = data.member_count; }
+    if (present(data, "applied_tags")) { this.appliedTags = data.applied_tags; }
+    if (present(data, "thread_metadata")) {
+      this.threadMetadata = data.thread_metadata;
+      this.archived = optional(this.threadMetadata, "archived", false);
+      this.locked = optional(this.threadMetadata, "locked", false);
+      this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
+      this.archiveTimestamp = parseTimestamp(
+        optional(this.threadMetadata, "archive_timestamp", null));
     }
   }
 
