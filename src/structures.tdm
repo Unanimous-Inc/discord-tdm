@@ -194,6 +194,63 @@ fn incidentInstant(value: any): any {
   return value.toISOString();
 }
 
+// A list a caller may hand the onboarding edit: an array, a Collection (what a
+// fetched structure holds), or one value.
+fn onboardingList(value: any): any[] {
+  if (value === undefined || value === null) { return []; }
+  if (Array.isArray(value)) { return value; }
+  if (value is Collection) { return value.values(); }
+  return [value];
+}
+
+// A channel or role as an id: the id itself, or the object's own id.
+fn onboardingId(value: any): string {
+  if (kind value === "string") { return value; }
+  if (value === null || value === undefined) { return ""; }
+  return value.id ?? "";
+}
+
+// The ids of a channel or role list. A Collection keyed by id keeps its key
+// when the guild had no object cached behind it, so a fetched option handed
+// back to an edit still names every channel it was built from.
+fn onboardingIds(value: any): any[] {
+  const out: any[] = [];
+  if (value === undefined || value === null) { return out; }
+  if (value is Collection) {
+    for (const entry of value.entries()) {
+      const item: any = entry.value;
+      if (item === undefined || item === null) {
+        out.push(entry.key);
+      } else {
+        out.push(onboardingId(item));
+      }
+    }
+    return out;
+  }
+  for (const item of onboardingList(value)) {
+    const id: string = onboardingId(item);
+    if (id !== "") { out.push(id); }
+  }
+  return out;
+}
+
+// An emoji in an edit may be the mention string a caller writes, an Emoji or
+// GuildEmoji structure, or the parsed form: all three become the three fields
+// Discord reads.
+fn onboardingEmoji(value: any): any {
+  if (value === undefined || value === null) { return null; }
+  if (kind value === "string") { return parseEmoji(value); }
+  if (kind value === "object") {
+    const id: any = value.id === undefined || value.id === null || value.id === ""
+      ? null : value.id;
+    const name: any = value.name === undefined || value.name === null
+      ? null : value.name;
+    if (id === null && name === null) { return null; }
+    return { animated: value.animated === true, name: name, id: id };
+  }
+  return null;
+}
+
 // The onboarding edit body. Discord replaces the whole flow with one PUT, so a
 // field the caller did not name has to be left out of the body rather than
 // sent as an empty list: `{ enabled: true }` used to send `prompts: []` and
@@ -202,27 +259,14 @@ fn onboardingBody(options: any): any {
   const body: any = {};
   if (options.prompts !== undefined) {
     const prompts: any[] = [];
-    for (const prompt of options.prompts) {
+    for (const prompt of onboardingList(options.prompts)) {
       const entries: any[] = [];
-      for (const option of prompt.options) {
-        const emoji: any = option.emoji === undefined || option.emoji === null
-          ? null : parseEmoji(option.emoji);
-        const channels: any[] = [];
-        if (option.channels !== undefined) {
-          for (const channel of option.channels) {
-            channels.push(kind channel === "string" ? channel : channel.id);
-          }
-        }
-        const roles: any[] = [];
-        if (option.roles !== undefined) {
-          for (const role of option.roles) {
-            roles.push(kind role === "string" ? role : role.id);
-          }
-        }
+      for (const option of onboardingList(prompt.options)) {
+        const emoji: any = onboardingEmoji(option.emoji);
         entries.push({
           id: option.id === undefined ? null : option.id,
-          channel_ids: channels,
-          role_ids: roles,
+          channel_ids: onboardingIds(option.channels),
+          role_ids: onboardingIds(option.roles),
           title: option.title,
           description: option.description,
           emoji_animated: emoji === null ? undefined : emoji.animated,
@@ -244,11 +288,7 @@ fn onboardingBody(options: any): any {
     body.prompts = prompts;
   }
   if (options.defaultChannels !== undefined) {
-    const defaults: any[] = [];
-    for (const channel of options.defaultChannels) {
-      defaults.push(kind channel === "string" ? channel : channel.id);
-    }
-    body.default_channel_ids = defaults;
+    body.default_channel_ids = onboardingIds(options.defaultChannels);
   }
   if (options.enabled !== undefined) { body.enabled = options.enabled; }
   if (options.mode !== undefined) { body.mode = options.mode; }
