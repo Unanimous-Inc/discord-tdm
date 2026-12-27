@@ -113,3 +113,39 @@ caller who wrote code against that field finds the reason here instead of in a c
 - **If you change it:** add the content scan and `parsedUsers` in one unit, keep the payload's list as
   the first source so the cross-guild channel payload is not lost, and rewrite this entry.
 
+## A stage instance's `discoverableDisabled` reads `send_start_notification`
+
+- **The reference:** `StageInstance#discoverableDisabled` is read from the payload's
+  `discoverable_disabled` field, which Discord deprecated and no longer sends.
+- **This tree:** the field is read from `send_start_notification` — the create option that
+  says whether `@everyone` is notified when the stage starts — so a caller can see the
+  choice it made on the instance it got back.
+- **Why:** the deprecated field is absent from every payload Discord sends today, so the
+  reference's value is always `undefined`; the notification flag is the only boolean the
+  payload carries for that question.
+- **What the case pins:** `tests/cases/112-channels.tdm`, area `structures` — a payload with
+  `send_start_notification: true` answers `discoverableDisabled: true`, and
+  `tests/cases/300-stage-instances.tdm` pins the same mapping through the manager.
+- **If you change it:** read `discoverable_disabled` again only together with a case that
+  shows a payload carrying it, and rewrite this entry.
+
+## An auto-moderation rule keeps the API's own shapes for its nested fields
+
+- **The reference:** `AutoModerationRule#triggerMetadata` is camelCased
+  (`keywordFilter`, `regexPatterns`, `presets`, `allowList`, `mentionTotalLimit`,
+  `mentionRaidProtectionEnabled`), `actions[].metadata` is camelCased
+  (`durationSeconds`, `channelId`, `customMessage`), and `exemptRoles`/`exemptChannels` are
+  Collections keyed by id with the cached Role/Channel (or `undefined`) behind each key.
+- **This tree:** `triggerMetadata` and `actions` keep the payload's own snake_case shape,
+  and `exemptRoles`/`exemptChannels` are id arrays. The manager's `create` and `edit` accept
+  the reference's camelCase options and rename them on the way out, and
+  `AutoModerationActionExecution#action` answers the camelCase metadata the reference does.
+- **Why:** the rule's fields were already pinned in that shape by
+  `tests/cases/111-messages.tdm` and `tests/cases/116-edits.tdm` before the manager landed;
+  changing them would break every caller reading `rule.triggerMetadata.keyword_filter` for a
+  shape the tree has answered since the rule existed.
+- **What the cases pin:** `tests/cases/111-messages.tdm` pins `triggerMetadata.keyword_filter`;
+  `tests/cases/295-auto-moderation.tdm` pins the camelCase options going out and the
+  execution's camelCase metadata coming back.
+- **If you change it:** camelCase the rule's fields and turn the two exempt lists into
+  Collections in one unit, update both cases and this entry together.
