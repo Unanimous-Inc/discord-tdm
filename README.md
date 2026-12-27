@@ -151,7 +151,7 @@ claim fails a command rather than misinforming a reader.
 | class members | 1849 |
 | case files under `tests/cases/` | 58 |
 | case areas | 501 |
-| assertions | 4508 |
+| assertions | 4509 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
@@ -1006,8 +1006,9 @@ if (held.size > 0) {
 `entitlements.fetch()` takes `{ limit, guild, user, skus, excludeEnded,
 excludeDeleted, before, after }` and answers a `Collection` keyed by entitlement
 id, cached in `entitlements.cache`. `guild` and `user` take a structure or an
-id, `skus` takes SKUs or ids, and the tree's own `guildId`/`userId`/`skuIds`
-spellings are accepted beside them. The query reaches Discord in the
+id, `skus` takes SKUs or ids as an array or a `Collection` (what `fetchSKUs()`
+answers), and the tree's own `guildId`/`userId`/`skuIds` spellings are accepted
+beside them. The query reaches Discord in the
 reference's order — `limit`, `guild_id`, `user_id`, `sku_ids` as one
 comma-joined parameter, the two exclusions, then the cursor. A bot asks by guild
 or by user, never both. `fetch(id)` answers one entitlement from the cache
