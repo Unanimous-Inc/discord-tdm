@@ -1553,6 +1553,9 @@ export class Discord extends Client {
   static DMChannel: any = null;
   static Thread: any = null;
   static Forum: any = null;
+  static ThreadManager: any = null;
+  static GuildTextThreadManager: any = null;
+  static GuildForumThreadManager: any = null;
   static Voice: any = null;
   static Attachment: any = null;
   static Emoji: any = null;
