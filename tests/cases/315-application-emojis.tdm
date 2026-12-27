@@ -1,0 +1,405 @@
+// An application's own emojis: `client.application.emojis` as an
+// `ApplicationEmojiManager`, the `ApplicationEmoji` structure it caches, and
+// the two `/applications/{id}/emojis` routes.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/315-application-emojis.tdm
+//
+// discord.js answers an application's emojis through `client.application.emojis`
+// — a manager with `create`, `fetch`, `edit`, `delete` and `fetchAuthor`, whose
+// cache holds `ApplicationEmoji` structures. This tree had no manager and no
+// structure for them, so a bot ported from the reference had no
+// `application.emojis.create()` to call. These areas pin the structure, the
+// manager, the routes and the cache.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  ClientApplication, ApplicationEmoji, ApplicationEmojiManager, User,
+} from "../../src/structures.tdm";
+import { Collection, SnowflakeUtil } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+
+const APP = "300000000000000001";
+const EMOJI = "700000000000000001";
+const EMOJI_B = "700000000000000002";
+const USER_ID = "600000000000000001";
+const DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  client.applicationId = APP;
+  return { client: client, fake: fake };
+}
+
+fn withApplication(): any {
+  const wire: any = wired();
+  const app: any = new ClientApplication(wire.client, { id: APP, name: "Builds" });
+  wire.client.application = app;
+  wire.client.applicationId = app.id;
+  wire.app = app;
+  return wire;
+}
+
+fn emojiData(extra: any = null): any {
+  const out: any = {
+    id: EMOJI, name: "party", animated: false, managed: false,
+    require_colons: true, available: true,
+    user: { id: USER_ID, username: "maker", discriminator: "0", bot: false },
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("wiring", () => {
+    const wire: any = withApplication();
+    const app: any = wire.app;
+    check(app.emojis is ApplicationEmojiManager,
+      "client.application.emojis is an ApplicationEmojiManager");
+    check(app.emojis.application === app, "the manager names its application");
+    check(app.emojis.client === wire.client, "and its client");
+    check(app.emojis.cache is Collection, "its cache is a Collection");
+    eq(app.emojis.applicationId, APP, "the manager asks for the application's id");
+    check(Discord.ApplicationEmoji === ApplicationEmoji,
+      "Discord.ApplicationEmoji");
+    check(Discord.ApplicationEmojiManager === ApplicationEmojiManager,
+      "Discord.ApplicationEmojiManager");
+    eq(Routes.applicationEmojis(APP), "/applications/" + APP + "/emojis",
+      "the collection route");
+    eq(Routes.applicationEmoji(APP, EMOJI),
+      "/applications/" + APP + "/emojis/" + EMOJI, "the emoji route");
+
+    // A bare application still has a manager, asking for the client's id.
+    const bare: any = wired();
+    const partial: any = new ClientApplication(bare.client, { id: APP });
+    check(partial.emojis is ApplicationEmojiManager,
+      "a bare application still owns a manager");
+    eq(partial.emojis.applicationId, APP, "which knows the application id");
+  });
+
+  await area("emoji-fields", () => {
+    const wire: any = withApplication();
+    const emoji: any = new ApplicationEmoji(wire.client, emojiData(), wire.app);
+    check(emoji is ApplicationEmoji, "an ApplicationEmoji");
+    eq(emoji.id, EMOJI, "the id");
+    eq(emoji.name, "party", "the name");
+    eq(emoji.animated, false, "not animated");
+    eq(emoji.managed, false, "not managed");
+    eq(emoji.requiresColons, true, "requires colons");
+    eq(emoji.available, true, "available");
+    check(emoji.application === wire.app, "it names its application");
+    check(emoji.author is User, "the author is a User");
+    eq(emoji.author.id, USER_ID, "with the id the payload carried");
+    eq(emoji.createdTimestamp, SnowflakeUtil.timestamp(EMOJI),
+      "the snowflake timestamp");
+    eq(emoji.createdAt.toISOString(),
+      new Date(SnowflakeUtil.timestamp(EMOJI)).toISOString(), "createdAt");
+    eq(emoji.imageURL(),
+      "https://cdn.discordapp.com/emojis/" + EMOJI + ".png?size=128",
+      "the image url");
+    eq(emoji.imageURL(256),
+      "https://cdn.discordapp.com/emojis/" + EMOJI + ".png?size=256",
+      "with a size");
+    eq(emoji.url, "https://cdn.discordapp.com/emojis/" + EMOJI + ".png",
+      "the bare url");
+    eq(emoji.identifier, "party:" + EMOJI, "the identifier");
+    eq(emoji.toString(), "<:party:" + EMOJI + ">", "the display form");
+    eq(emoji.toJSON(), {
+      id: EMOJI, name: "party", animated: false,
+      createdTimestamp: SnowflakeUtil.timestamp(EMOJI),
+      identifier: "party:" + EMOJI,
+      imageURL: "https://cdn.discordapp.com/emojis/" + EMOJI + ".png?size=128",
+    }, "toJSON is the plain object");
+
+    const animated: any = new ApplicationEmoji(wire.client, emojiData({
+      id: EMOJI_B, name: "wave", animated: true,
+    }), wire.app);
+    eq(animated.imageURL(),
+      "https://cdn.discordapp.com/emojis/" + EMOJI_B + ".gif?size=128",
+      "an animated emoji is a gif");
+    eq(animated.toString(), "<a:wave:" + EMOJI_B + ">",
+      "and its display form says so");
+
+    // A payload with no user leaves the author null rather than inventing one.
+    const bare: any = new ApplicationEmoji(wire.client, {
+      id: EMOJI, name: "plain",
+    }, wire.app);
+    eq(bare.author, null, "no user in the payload is no author");
+    eq(bare.managed, false, "and the defaults hold");
+    eq(bare.requiresColons, true, "requires colons by default");
+    eq(bare.available, true, "available by default");
+  });
+
+  await area("emoji-equals", () => {
+    const wire: any = withApplication();
+    const one: any = new ApplicationEmoji(wire.client, emojiData(), wire.app);
+    const same: any = new ApplicationEmoji(wire.client, emojiData(), wire.app);
+    const renamed: any = new ApplicationEmoji(wire.client, emojiData({
+      name: "other",
+    }), wire.app);
+    const animated: any = new ApplicationEmoji(wire.client, emojiData({
+      animated: true,
+    }), wire.app);
+    eq(one.equals(same), true, "two emojis with the same fields are equal");
+    eq(one.equals(renamed), false, "a different name is not equal");
+    eq(one.equals(animated), false, "a different animation is not equal");
+    eq(one.equals({ id: EMOJI, name: "party" }), true,
+      "a raw payload compares by id and name");
+    eq(one.equals({ id: EMOJI, name: "other" }), false,
+      "and a different name is not equal");
+    eq(one.equals(null), false, "null is not equal");
+    eq(one.equals(undefined), false, "nor is undefined");
+  });
+
+  await area("manager-fetch", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.emojis;
+
+    wire.fake.answer(200, JSON.stringify({
+      items: [emojiData(), emojiData({ id: EMOJI_B, name: "wave" })],
+    }));
+    const all: any = manager.fetch();
+    eq(wire.fake.last.method, "GET", "fetch() is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis",
+      "on the application's emoji route");
+    eq(all.size, 2, "both emojis keyed by id");
+    check(all.get(EMOJI) is ApplicationEmoji, "each is an ApplicationEmoji");
+    check(manager.cache.get(EMOJI) === all.get(EMOJI), "and cached");
+    check(all.get(EMOJI).application === wire.app,
+      "built with the application it belongs to");
+
+    wire.fake.reset();
+    const held: any = manager.fetch(EMOJI);
+    check(held === all.get(EMOJI), "a cached emoji is answered without a request");
+    eq(wire.fake.count, 0, "and nothing is sent");
+    check(manager.fetch(held) === held,
+      "an ApplicationEmoji structure resolves to itself");
+
+    wire.fake.answer(200, JSON.stringify(emojiData({ name: "renamed" })));
+    const forced: any = manager.fetch(EMOJI, { force: true });
+    eq(wire.fake.count, 1, "force asks Discord again");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis/" + EMOJI,
+      "on the emoji's own route");
+    check(forced === held, "and patches the object the caller holds");
+    eq(held.name, "renamed", "with the new name");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({
+      id: "700000000000000003", name: "fresh",
+    })));
+    const uncached: any = manager.fetch("700000000000000003", { cache: false });
+    check(uncached is ApplicationEmoji, "cache: false still answers the emoji");
+    eq(manager.cache.get("700000000000000003"), undefined,
+      "but leaves it out of the cache");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      items: [emojiData({ id: "700000000000000004", name: "page" })],
+    }));
+    const page: any = manager.fetch(null, { cache: false });
+    eq(page.size, 1, "cache: false still answers the page");
+    eq(manager.cache.get("700000000000000004"), undefined,
+      "but does not cache it");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.fetch({ id: "" }); } catch (e) { threw = true; }
+    check(threw, "fetching a structure with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-create", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.emojis;
+
+    wire.fake.answer(200, JSON.stringify(emojiData()));
+    const created: any = manager.create({ name: "party", attachment: DATA_URL });
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis",
+      "on the application's emoji route");
+    eq(wire.fake.body(), { name: "party", image: DATA_URL },
+      "with the name and the image as the API's own field");
+    check(created is ApplicationEmoji, "the answer is an ApplicationEmoji");
+    check(manager.cache.get(EMOJI) === created, "cached in the manager");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({ id: EMOJI_B, name: "wave" })));
+    const aliased: any = manager.create({ name: "wave", image: DATA_URL });
+    eq(wire.fake.body(), { name: "wave", image: DATA_URL },
+      "image is accepted beside the reference's attachment");
+    check(aliased is ApplicationEmoji, "and answers the emoji");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.create({ attachment: DATA_URL }); } catch (e) { threw = true; }
+    check(threw, "no name throws");
+    threw = false;
+    try { manager.create({ name: "party" }); } catch (e) { threw = true; }
+    check(threw, "no image throws");
+    threw = false;
+    try { manager.create({ name: "", attachment: DATA_URL }); } catch (e) { threw = true; }
+    check(threw, "an empty name throws");
+    threw = false;
+    try { manager.create(); } catch (e) { threw = true; }
+    check(threw, "no options throws");
+    eq(wire.fake.count, 0, "and none of the refusals sends anything");
+  });
+
+  await area("manager-edit-delete", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.emojis;
+    wire.fake.answer(200, JSON.stringify({
+      items: [emojiData(), emojiData({ id: EMOJI_B, name: "wave" })],
+    }));
+    const all: any = manager.fetch();
+    const held: any = all.get(EMOJI);
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({ name: "renamed" })));
+    const edited: any = manager.edit(held, { name: "renamed" });
+    eq(wire.fake.last.method, "PATCH", "editing is a PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis/" + EMOJI,
+      "on the emoji's own route");
+    eq(wire.fake.body(), { name: "renamed" }, "with the new name");
+    check(edited === held, "the cached emoji is patched in place");
+    eq(held.name, "renamed", "with the new name");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({ name: "by-id" })));
+    const byId: any = manager.edit(EMOJI, { name: "by-id" });
+    check(byId === held, "an id resolves to the cached emoji");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({
+      id: "700000000000000005", name: "new-one",
+    })));
+    const fresh: any = manager.edit("700000000000000005", { name: "new-one" });
+    check(fresh is ApplicationEmoji, "an uncached id builds the emoji");
+    check(manager.cache.get("700000000000000005") === fresh,
+      "and caches it");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.edit("", { name: "x" }); } catch (e) { threw = true; }
+    check(threw, "editing with no emoji throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    manager.delete(held);
+    eq(wire.fake.last.method, "DELETE", "deleting is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis/" + EMOJI,
+      "on the emoji's own route");
+    eq(manager.cache.get(EMOJI), undefined, "and the emoji leaves the cache");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    manager.delete(EMOJI_B);
+    eq(wire.fake.last.method, "DELETE", "an id works too");
+    eq(manager.cache.get(EMOJI_B), undefined, "and leaves the cache");
+
+    wire.fake.reset();
+    threw = false;
+    try { manager.delete(""); } catch (e) { threw = true; }
+    check(threw, "deleting with no emoji throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("emoji-methods", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.emojis;
+    wire.fake.answer(200, JSON.stringify({ items: [emojiData()] }));
+    const emoji: any = manager.fetch().get(EMOJI);
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({ name: "edited" })));
+    const edited: any = emoji.edit({ name: "edited" });
+    eq(wire.fake.last.method, "PATCH", "emoji.edit is a PATCH");
+    check(edited === emoji, "and answers the same object");
+    eq(emoji.name, "edited", "patched with the answer");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({ name: "named" })));
+    const named: any = emoji.setName("named");
+    eq(wire.fake.body(), { name: "named" }, "setName sends the name");
+    check(named === emoji, "and answers the same object");
+    eq(emoji.name, "named", "patched");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData({
+      user: { id: USER_ID, username: "maker", discriminator: "0", bot: false },
+    })));
+    const author: any = emoji.fetchAuthor();
+    eq(wire.fake.last.method, "GET", "fetchAuthor is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/emojis/" + EMOJI,
+      "on the emoji's own route");
+    check(author is User, "the author is a User");
+    eq(author.id, USER_ID, "with the id the payload carried");
+    check(emoji.author === author, "and the emoji holds the same user");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(emojiData()));
+    const byManager: any = manager.fetchAuthor(emoji);
+    check(byManager is User, "manager.fetchAuthor answers the user too");
+    eq(byManager.id, USER_ID, "with its id");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.fetchAuthor(""); } catch (e) { threw = true; }
+    check(threw, "fetchAuthor with no emoji throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    const gone: any = emoji.delete();
+    eq(wire.fake.last.method, "DELETE", "emoji.delete is a DELETE");
+    check(gone === emoji, "and answers the same object");
+    eq(manager.cache.get(EMOJI), undefined, "which leaves the cache");
+  });
+
+  await area("manager-resolve", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.emojis;
+    wire.fake.answer(200, JSON.stringify({ items: [emojiData()] }));
+    const emoji: any = manager.fetch().get(EMOJI);
+
+    eq(manager.resolveId(EMOJI), EMOJI, "resolveId takes an id");
+    eq(manager.resolveId(emoji), EMOJI, "or a structure");
+    eq(manager.resolveId(null), "", "null resolves to nothing");
+    eq(manager.resolveId(undefined), "", "and so does undefined");
+    check(manager.resolve(EMOJI) === emoji, "resolve answers the cached emoji");
+    check(manager.resolve(emoji) === emoji, "from an id or a structure");
+    eq(manager.resolve("700000000000000009"), undefined,
+      "an uncached id resolves to undefined");
+    eq(manager.resolve(null), undefined, "and null to undefined");
+
+    const added: any = manager._add(emojiData({
+      id: "700000000000000006", name: "added",
+    }), false);
+    check(added is ApplicationEmoji, "_add builds an emoji");
+    eq(manager.cache.get("700000000000000006"), undefined,
+      "and cache: false leaves it out");
+    const cached: any = manager._add(emojiData({
+      id: "700000000000000006", name: "added",
+    }), true);
+    check(manager.cache.get("700000000000000006") === cached,
+      "a cached add lands in the cache");
+    const patched: any = manager._add(emojiData({
+      id: "700000000000000006", name: "patched",
+    }), true);
+    check(patched === cached, "adding a held id patches the same object");
+    eq(cached.name, "patched", "with the new name");
+  });
+}

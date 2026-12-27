@@ -76,6 +76,7 @@ import * as autoModeration from "./cases/295-auto-moderation.tdm";
 import * as stageInstances from "./cases/300-stage-instances.tdm";
 import * as threads from "./cases/305-threads.tdm";
 import * as entitlementManager from "./cases/310-entitlements-manager.tdm";
+import * as applicationEmojis from "./cases/315-application-emojis.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -136,6 +137,7 @@ const names: string[] = [
   "tests/cases/300-stage-instances.tdm",
   "tests/cases/305-threads.tdm",
   "tests/cases/310-entitlements-manager.tdm",
+  "tests/cases/315-application-emojis.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -197,6 +199,7 @@ const runners: (() => any)[] = [
   stageInstances.run,
   threads.run,
   entitlementManager.run,
+  applicationEmojis.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
