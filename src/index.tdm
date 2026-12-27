@@ -18,6 +18,7 @@ export {
   AutoModerationRuleEventType, AutoModerationRuleTriggerType,
   AutoModerationRuleKeywordPresetType, AutoModerationActionType, SortOrderType,
   ForumLayoutType, SKUType, SKUFlags, EntitlementType, EntitlementOwnerType,
+  SubscriptionStatus,
   GuildOnboardingMode, GuildOnboardingPromptType,
   StickerType, StickerFormatType, WebhookType, InviteType,
   AuditLogEvent, OAuth2Scopes, TimestampStyles, HeadingLevel, InteractionContextType,
@@ -70,7 +71,7 @@ export {
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
   ClientApplication, EntitlementManager, SKUFlagsBitField,
-  ApplicationEmoji, ApplicationEmojiManager,
+  ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
 
