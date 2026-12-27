@@ -1045,6 +1045,41 @@ webhook settings — with `iconURL()`/`coverURL()`, `guild` out of the cache,
 other flags field in this tree; `SKUFlagsBitField` is the helper that reads it.
 The enums are `SKUType`, `SKUFlags`, `EntitlementType` and `EntitlementOwnerType`.
 
+### Subscriptions
+
+A subscription is who is paying for a SKU and when the current period runs.
+`client.application.subscriptions` is the `SubscriptionManager` that reads them:
+
+```tandem
+const one = bot.application.subscriptions.fetch({
+  sku: pro.id, subscriptionId: subId,
+});
+one.status;                    // SubscriptionStatus: 0 active, 1 ending, 2 inactive
+one.currentPeriodEndAt;        // a Date
+one.canceledAt;                // a Date, or null when it was never canceled
+one.renewalSkuIds;             // what the user will be subscribed to at renewal
+
+const page = bot.application.subscriptions.fetch({
+  sku: pro.id, user: person.id, limit: 10, before: lastId,
+});
+for (const sub of page.values()) {
+  sub.skuIds; sub.entitlementIds; sub.country;
+}
+```
+
+`fetch({ sku, subscriptionId })` GETs `/skus/{sku}/subscriptions/{id}` and
+answers a `Subscription`, cached in `subscriptions.cache`; `fetch({ sku, user,
+before, after, limit })` GETs `/skus/{sku}/subscriptions` and answers a
+`Collection` keyed by subscription id. `sku` and `user` take a structure or an
+id, and the query goes out in the reference's order — `limit`, `user_id`,
+`sku_id`, `before`, `after` — with the SKU named in the query as well as the
+route. `{ cache: false }` leaves the cache alone; a missing or non-object
+option and a missing SKU are refused before any request. `Subscription` carries
+`id`, `userId`, `skuIds`, `entitlementIds`, `renewalSkuIds`, the period bounds
+as `currentPeriodStartTimestamp`/`currentPeriodEndTimestamp` and as
+`currentPeriodStartAt`/`currentPeriodEndAt` Dates, `status`, `canceledTimestamp`
+and `canceledAt`, and `country`.
+
 ### Application emojis
 
 An application's own emojis belong to the bot rather than to a guild, so they
@@ -1376,7 +1411,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
@@ -1424,7 +1459,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   `client.application.entitlements` is an `EntitlementManager` with `fetch`,
   `createTest`, `deleteTest` and `consume`, `client.application.emojis` is an
   `ApplicationEmojiManager` with `create`, `fetch`, `edit`, `delete` and
-  `fetchAuthor`, and
+  `fetchAuthor`, `client.application.subscriptions` is a `SubscriptionManager`
+  with `fetch`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list
