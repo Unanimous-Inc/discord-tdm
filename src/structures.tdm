@@ -3468,6 +3468,7 @@ export class Guild {
   bans: GuildBanManager;
   invites: GuildInviteManager;
   scheduledEvents: GuildScheduledEventManager;
+  autoModerationRules: AutoModerationRuleManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3548,6 +3549,10 @@ export class Guild {
     // them: a cache the gateway fills plus the routes that create and change
     // an event, so a bot schedules from the guild it belongs to.
     this.scheduledEvents = new GuildScheduledEventManager(client, this.id);
+    // The guild's auto-moderation rules are a manager, as the reference answers
+    // them: a cache the gateway fills plus the routes that create and change a
+    // rule, so a moderation bot works from the guild it belongs to.
+    this.autoModerationRules = new AutoModerationRuleManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -4249,24 +4254,13 @@ export class Guild {
   // all -- a moderation bot could read and change the rules it found and had to
   // leave a guild's first rule to a human in the dashboard.
   createAutoModerationRule(options: any): AutoModerationRule {
-    const body: any = autoModerationRuleBody(options);
-    // `triggerType` is the one field only a create names: the reference's edit
-    // options do not carry it, because the API will not change what a rule
-    // watches once it exists.
-    if (options.triggerType !== undefined) { body.trigger_type = options.triggerType; }
-    const data: any = this.client.rest.post(
-      Routes.guildAutoModerationRules(this.id),
-      { body: body, reason: options.reason !== undefined ? options.reason : "" });
-    return new AutoModerationRule(this.client, data);
+    return this.autoModerationRules.create(options);
   }
 
+  // Every auto-moderation rule of the guild, keyed by id, through the manager
+  // that owns the cache and the route.
   fetchAutoModerationRules(): Collection {
-    const data: any = this.client.rest.get(Routes.guildAutoModerationRules(this.id));
-    const out: Collection = new Collection();
-    for (const r of data ?? []) {
-      out.set(r.id, new AutoModerationRule(this.client, r));
-    }
-    return out;
+    return this.autoModerationRules.fetch();
   }
 
   // The options the reference's `GuildChannelManager#create` sends. A voice
