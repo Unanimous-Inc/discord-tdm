@@ -880,6 +880,56 @@ answers the link with the event id on it. `partial` is true for an event Discord
 sent without a name, and `_patch` keeps the fields a partial frame did not
 carry.
 
+### Auto moderation
+
+A guild's rules are a manager on the guild, the way discord.js answers them:
+
+```tandem
+const rule = guild.autoModerationRules.create({
+  name: "no invite links",
+  eventType: AutoModerationRuleEventType.MessageSend,
+  triggerType: AutoModerationRuleTriggerType.Keyword,
+  triggerMetadata: { keywordFilter: ["discord.gg/", "discord.com/invite"] },
+  actions: [{
+    type: AutoModerationActionType.SendAlertMessage,
+    metadata: { channel: modLogChannel, customMessage: "invites are not allowed here" },
+  }],
+  exemptRoles: [moderatorRole],
+  exemptChannels: [generalChannel],
+  reason: "invite spam",
+});
+
+guild.autoModerationRules.fetch();               // Collection keyed by id
+guild.autoModerationRules.fetch(rule.id);       // one rule, cached unless { force: true }
+guild.autoModerationRules.edit(rule, { enabled: true });
+guild.autoModerationRules.delete(rule.id, "no longer needed");
+
+rule.guild;                                     // the cached guild
+rule.setEnabled(true);
+rule.delete("gone");
+```
+
+`guild.autoModerationRules` is an `AutoModerationRuleManager` whose `cache`
+holds every rule it has read, and `guild.fetchAutoModerationRules()` and
+`guild.createAutoModerationRule(options)` are the same manager calls.
+`fetch()` answers a cached rule unless `{ force: true }`, and `{ cache: false }`
+leaves the cache alone; `edit()` patches the cached rule and answers it, and
+`delete()` removes it from the cache. `create()` and `edit()` rename the
+caller's camelCase options to the API's keys, map an action's `metadata.channel`
+to `channel_id`, and resolve `exemptRoles` and `exemptChannels` structures to
+their ids; `triggerType` is sent only by a create, because the API will not
+change what a rule watches once it exists.
+
+The four gateway events answer structures: `autoModerationRuleCreate` and
+`autoModerationRuleUpdate` emit an `AutoModerationRule` cached in the guild's
+manager before the handler runs, `autoModerationRuleDelete` emits the rule that
+was cached, and `autoModerationActionExecution` emits an
+`AutoModerationActionExecution` carrying the rule, the user, the channel, the
+message, the matched keyword and content, and the action's metadata in the
+reference's camelCase (`durationSeconds`, `channelId`, `customMessage`). Its
+`autoModerationRule`, `channel`, `user` and `member` getters resolve through the
+caches and answer `null` when the client has not seen one.
+
 ### Selling something
 
 Monetization is two questions: what the application sells, and who owns one.
@@ -1173,7 +1223,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
