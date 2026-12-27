@@ -1273,6 +1273,39 @@ export class Client extends Emitter {
       return;
     }
 
+    // An entitlement answers the reference's structure: a create or update
+    // lands in `client.application.entitlements.cache` before the handler runs,
+    // and a delete leaves it and emits the entitlement that was there.
+    if (event === "entitlementCreate" || event === "entitlementUpdate") {
+      const app: any = this.application;
+      const manager: any = app === null || app === undefined
+        ? null : app.entitlements;
+      let entitlement: any = null;
+      if (manager !== null && manager !== undefined) {
+        entitlement = manager._add(data, true);
+      } else {
+        entitlement = new Entitlement(this, data);
+      }
+      this._emitOne(event === "entitlementCreate"
+        ? Events.EntitlementCreate : Events.EntitlementUpdate, entitlement);
+      return;
+    }
+
+    if (event === "entitlementDelete") {
+      const app: any = this.application;
+      const manager: any = app === null || app === undefined
+        ? null : app.entitlements;
+      let entitlement: any = null;
+      if (manager !== null && manager !== undefined) {
+        entitlement = manager._add(data, false);
+        manager.cache.delete(entitlement.id);
+      } else {
+        entitlement = new Entitlement(this, data);
+      }
+      this._emitOne(Events.EntitlementDelete, entitlement);
+      return;
+    }
+
     if (event === "inviteCreate") {
       this._emitOne(Events.InviteCreate, new Invite(this, data));
       return;
