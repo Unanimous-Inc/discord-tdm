@@ -55,6 +55,12 @@ export const Routes = {
   channelThreads: (id: string): string => "/channels/" + id + "/threads",
   channelMessageThread: (id: string, messageId: string): string =>
     "/channels/" + id + "/messages/" + messageId + "/threads",
+  // Archived threads: the public and private lists hang off the channel, and
+  // the private list the current user joined is its own route under `users/@me`.
+  channelArchivedThreads: (id: string, type: string): string =>
+    "/channels/" + id + "/threads/archived/" + type,
+  channelJoinedArchivedThreads: (id: string): string =>
+    "/channels/" + id + "/users/@me/threads/archived/private",
   // Discord has no per-channel active-thread route: the active threads of a
   // guild are answered by one guild route, and a channel filters the answer.
   guildActiveThreads: (id: string): string =>
