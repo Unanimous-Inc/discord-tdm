@@ -62,6 +62,7 @@ export {
   Poll, GuildScheduledEvent, GuildScheduledEventManager, StageInstance,
   StageInstanceManager, ThreadMember, PrimaryGuild,
   GuildPreview,
+  ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
   ThreadMemberManager,
   SoundboardSound,
   VoiceRegion,

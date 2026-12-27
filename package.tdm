@@ -1,0 +1,6 @@
+# discord-tdm -- a Discord bot library for Tandem, as a loki package.
+# The install and build information is in loki.toon beside this file.
+name     = "discord-tdm"
+compiler = "4.12.0"
+source   = "Unanimous-Inc/discord-tdm"
+loki     = "loki.toon"

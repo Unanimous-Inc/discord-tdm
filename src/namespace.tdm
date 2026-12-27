@@ -10,6 +10,7 @@ import {
   ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
   Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   GuildScheduledEventManager,
+  ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
   StageInstance, StageInstanceManager, AutoModerationRule, AutoModerationRuleManager,
   AutoModerationActionExecution, WebhookClient, ThreadMember, AuditLogEntry,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
@@ -49,6 +50,9 @@ Discord.TextChannel = TextChannel;
 Discord.DMChannel = DMChannel;
 Discord.Thread = ThreadChannel;
 Discord.Forum = ForumChannel;
+Discord.ThreadManager = ThreadManager;
+Discord.GuildTextThreadManager = GuildTextThreadManager;
+Discord.GuildForumThreadManager = GuildForumThreadManager;
 Discord.Voice = VoiceChannel;
 Discord.Attachment = Attachment;
 Discord.Emoji = Emoji;

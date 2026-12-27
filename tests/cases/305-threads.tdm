@@ -1,0 +1,553 @@
+// A channel's threads as a manager: `channel.threads` on a text channel and a
+// forum, the reference's `fetch`, `fetchActive`, `fetchArchived` and `create`,
+// and the cache the gateway keeps in step.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/305-threads.tdm
+//
+// discord.js answers a channel's threads as a manager keyed by thread id, with
+// a create that defaults the type and the archive duration and a fetch that
+// pages the active and archived lists. This tree had `createThread` and
+// `fetchActiveThreads` on the channel itself and no manager at all, so a bot
+// ported from the reference had no `channel.threads.fetch()` to call. These
+// areas pin the manager, its two subclasses, the thread fields the archived
+// pager reads, and the gateway frames that fill the cache.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Message, ForumChannel, ThreadChannel, ThreadMember,
+  ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
+} from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Discord } from "../../src/index.tdm";
+import { Events } from "../../src/constants.tdm";
+
+const GUILD = "900000000000000001";
+const CHANNEL = "910000000000000001";
+const FORUM = "910000000000000002";
+const ANNOUNCE = "910000000000000003";
+const OTHER_PARENT = "910000000000000009";
+const THREAD_A = "920000000000000001";
+const THREAD_B = "920000000000000002";
+const USER = "100000000000000001";
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: GUILD,
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn threadData(id: string, parent: string, extra: any = null): any {
+  const out: any = {
+    id: id, guild_id: GUILD, parent_id: parent, owner_id: USER,
+    name: "topic", type: 11, message_count: 2, member_count: 1,
+    applied_tags: [], thread_metadata: {
+      archived: false, locked: false, auto_archive_duration: 1440,
+      archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: true,
+    },
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn messageData(id: string, channel: string): any {
+  return {
+    id: id, channel_id: channel, guild_id: GUILD,
+    author: { id: USER, username: "arti", discriminator: "0", bot: false },
+    content: "split me", timestamp: "2026-12-20T00:00:00.000000+00:00",
+    edited_timestamp: null, tts: false, mention_everyone: false, pinned: false,
+    type: 0, flags: 0, embeds: [], attachments: [], components: [],
+  };
+}
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const channel: any = client._addChannel(channelData(CHANNEL, {
+    default_auto_archive_duration: 1440,
+  }));
+  const forum: any = client._addChannel(channelData(FORUM, {
+    type: 15, name: "help", default_auto_archive_duration: 1440,
+  }));
+  const announce: any = client._addChannel(channelData(ANNOUNCE, {
+    type: 5, name: "news", default_auto_archive_duration: 1440,
+  }));
+  return {
+    client: client, fake: fake, channel: channel, forum: forum,
+    announce: announce,
+  };
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+export async fn run(): void {
+  await area("wiring", () => {
+    const wire: any = wired();
+    check(wire.channel.threads is GuildTextThreadManager,
+      "a text channel's threads is a GuildTextThreadManager");
+    check(wire.forum.threads is GuildForumThreadManager,
+      "a forum's threads is a GuildForumThreadManager");
+    check(wire.channel.threads is ThreadManager,
+      "and both are ThreadManagers");
+    check(wire.channel.threads.channel === wire.channel,
+      "the manager names the channel it belongs to");
+    check(wire.channel.threads === wire.channel.threads,
+      "and the same manager answers every read");
+    eq(wire.channel.threads.size, 0, "a fresh channel has no threads cached");
+    eq(wire.forum.threads.size, 0, "and a forum starts with none either");
+    check(wire.channel.threads.cache is Collection, "the cache is a Collection");
+    check(Discord.ThreadManager === ThreadManager,
+      "Discord.ThreadManager is the class");
+    check(Discord.GuildTextThreadManager === GuildTextThreadManager,
+      "Discord.GuildTextThreadManager is the class");
+    check(Discord.GuildForumThreadManager === GuildForumThreadManager,
+      "Discord.GuildForumThreadManager is the class");
+  });
+
+  await area("create-text", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, CHANNEL, {
+      name: "bug: login",
+    })));
+    const thread: any = wire.channel.threads.create({
+      name: "bug: login", autoArchiveDuration: 60, rateLimitPerUser: 5,
+      reason: "needed a thread",
+    });
+    eq(wire.fake.last.method, "POST", "create is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/threads",
+      "to the channel's thread route");
+    eq(wire.fake.body(), {
+      name: "bug: login", auto_archive_duration: 60, type: 11,
+      rate_limit_per_user: 5,
+    }, "with the reference's body: camelCase renamed and type defaulted to public");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "needed%20a%20thread",
+      "the reason is a header");
+    check(thread is ThreadChannel, "the answer is a ThreadChannel");
+    check(wire.client.channels.get(THREAD_A) === thread,
+      "cached in the client");
+    check(wire.channel.threads.cache.get(THREAD_A) === thread,
+      "and in the channel's threads cache");
+    eq(wire.channel.threads.size, 1, "which counts it");
+  });
+
+  await area("create-defaults", () => {
+    const wire: any = wired();
+
+    // The channel's own default archive duration is used when the caller names
+    // none, and the type defaults to public.
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, CHANNEL)));
+    wire.channel.threads.create({ name: "plain" });
+    eq(wire.fake.body(), {
+      name: "plain", auto_archive_duration: 1440, type: 11,
+    }, "the channel's default archive duration and a public thread");
+
+    // A private thread carries invitable; a public one never does.
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_B, CHANNEL, {
+      type: 12,
+    })));
+    wire.channel.threads.create({ name: "mod", type: 12, invitable: false });
+    eq(wire.fake.body(), {
+      name: "mod", auto_archive_duration: 1440, type: 12, invitable: false,
+    }, "a private thread sends invitable");
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_B, CHANNEL)));
+    wire.channel.threads.create({ name: "pub", type: 11, invitable: true });
+    eq(wire.fake.body().invitable, undefined,
+      "a public thread never sends invitable");
+
+    // An announcement channel always makes an announcement thread.
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_B, ANNOUNCE, {
+      type: 10,
+    })));
+    wire.announce.threads.create({ name: "release", type: 12 });
+    eq(wire.fake.body().type, 10,
+      "an announcement channel makes an announcement thread whatever the caller asked");
+
+    // A start message moves the create to the message's route.
+    const said: any = new Message(wire.client, messageData("930000000000000001", CHANNEL));
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, CHANNEL)));
+    wire.channel.threads.create({ name: "from message", startMessage: said });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/messages/930000000000000001/threads",
+      "a start message posts on the message's thread route");
+    eq(wire.fake.body(), {
+      name: "from message", auto_archive_duration: 1440, type: 11,
+    }, "with the same body");
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, CHANNEL)));
+    wire.channel.threads.create({ name: "from id", startMessage: "930000000000000002" });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/messages/930000000000000002/threads",
+      "a start message id works too");
+
+    // A start message with no id is refused before any request.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.channel.threads.create({ name: "nowhere", startMessage: {} }); } catch (e) { threw = true; }
+    check(threw, "a start message with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("create-forum", () => {
+    const wire: any = wired();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, FORUM, {
+      name: "login broken",
+    })));
+    const thread: any = wire.forum.threads.create({
+      name: "login broken", message: { content: "I cannot log in" },
+      appliedTags: ["tag-1"], autoArchiveDuration: 1440, rateLimitPerUser: 10,
+      reason: "opened by a member",
+    });
+    eq(wire.fake.last.method, "POST", "a forum post is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + FORUM + "/threads",
+      "to the forum's thread route");
+    eq(wire.fake.body(), {
+      name: "login broken", auto_archive_duration: 1440, rate_limit_per_user: 10,
+      applied_tags: ["tag-1"], message: { content: "I cannot log in" },
+    }, "with the tags and the opening message in the body");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "opened%20by%20a%20member",
+      "the reason is a header");
+    check(thread is ThreadChannel, "the answer is the thread");
+    check(wire.forum.threads.cache.get(THREAD_A) === thread,
+      "cached in the forum's threads cache");
+
+    // A string message is a content-only opening post, and the forum's default
+    // archive duration is used when the caller names none.
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_B, FORUM, {
+      name: "second",
+    })));
+    wire.forum.threads.create({ name: "second", message: "hello forum" });
+    eq(wire.fake.body().message, { content: "hello forum" },
+      "a string message becomes content");
+    eq(wire.fake.body().auto_archive_duration, 1440,
+      "and the forum's default archive duration is used");
+
+    // Files in the opening message go out as multipart.
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_B, FORUM, {
+      name: "with file",
+    })));
+    wire.forum.threads.create({
+      name: "with file",
+      message: { content: "see attached", files: [{ name: "a.txt", data: "hi" }] },
+    });
+    check(wire.fake.header(-1, "content-type").startsWith("multipart/form-data; boundary="),
+      "a message with files is multipart");
+
+    // No opening message is refused before any request.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.forum.threads.create({ name: "empty" }); } catch (e) { threw = true; }
+    check(threw, "a forum post with no message throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("fetch-one", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(threadData(THREAD_A, CHANNEL)));
+    const thread: any = wire.channel.threads.fetch(THREAD_A);
+    eq(wire.fake.last.method, "GET", "fetch by id is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD_A,
+      "of the thread's channel route");
+    check(thread is ThreadChannel, "the answer is a ThreadChannel");
+    check(wire.channel.threads.cache.get(THREAD_A) === thread,
+      "cached in the manager");
+
+    // A second fetch answers the cached thread without a request.
+    wire.fake.reset();
+    const again: any = wire.channel.threads.fetch(THREAD_A);
+    check(again === thread, "a cached thread is answered without a request");
+    eq(wire.fake.count, 0, "and nothing is sent");
+
+    // force asks Discord again and patches the same object.
+    wire.fake.answer(200, JSON.stringify(threadData(THREAD_A, CHANNEL, {
+      name: "renamed",
+    })));
+    const forced: any = wire.channel.threads.fetch(THREAD_A, { force: true });
+    eq(wire.fake.count, 1, "force asks Discord again");
+    check(forced === thread, "and patches the object the caller holds");
+    eq(thread.name, "renamed", "with the new name");
+
+    // A structure resolves to its id.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(threadData(THREAD_B, CHANNEL)));
+    const other: any = wire.channel.threads.fetch({ id: THREAD_B });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD_B,
+      "a structure resolves to its id");
+    check(other is ThreadChannel, "and answers the thread");
+
+    // cache: false leaves both caches alone.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(threadData("920000000000000003", CHANNEL)));
+    const uncached: any = wire.channel.threads.fetch("920000000000000003", { cache: false });
+    check(uncached is ThreadChannel, "cache: false still answers the thread");
+    eq(wire.channel.threads.cache.get("920000000000000003"), undefined,
+      "but leaves it out of the manager's cache");
+    eq(wire.client.channels.get("920000000000000003"), undefined,
+      "and out of the client's channel cache");
+  });
+
+  await area("fetch-active", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      threads: [
+        threadData(THREAD_A, CHANNEL, { name: "mine" }),
+        threadData(THREAD_B, OTHER_PARENT, { name: "not mine" }),
+      ],
+      members: [{
+        id: THREAD_A, user_id: USER,
+        join_timestamp: "2026-12-20T00:00:00.000000+00:00", flags: 0,
+      }],
+    }));
+    const active: any = wire.channel.threads.fetchActive();
+    eq(wire.fake.last.method, "GET", "fetchActive is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/threads/active",
+      "on the guild's active route");
+    eq(active.threads.size, 1, "only this channel's threads");
+    check(active.threads.get(THREAD_A) is ThreadChannel,
+      "each answer is a ThreadChannel");
+    eq(active.members.size, 1, "the members of the threads that came back");
+    const member: any = active.members.get(USER);
+    check(member is ThreadMember, "a member is a ThreadMember");
+    eq(member.userId, USER, "keyed by user id");
+    check(wire.channel.threads.cache.get(THREAD_A) !== undefined,
+      "and the thread is cached in the manager");
+
+    // fetch() with no options is the active list.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ threads: [], members: [] }));
+    const viaFetch: any = wire.channel.threads.fetch();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD + "/threads/active",
+      "fetch() with no options asks for the active list");
+    eq(viaFetch.threads.size, 0, "and answers the same shape");
+
+    // cache: false leaves the manager cache alone.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      threads: [threadData("920000000000000004", CHANNEL)], members: [],
+    }));
+    const uncached: any = wire.channel.threads.fetchActive(false);
+    eq(uncached.threads.size, 1, "cache: false still answers the threads");
+    eq(wire.channel.threads.cache.get("920000000000000004"), undefined,
+      "but does not cache them");
+
+    // A channel with no guild has nothing to ask.
+    const loose: any = new ForumChannel(wire.client, {
+      id: "910000000000000008", type: 15, name: "loose", guild_id: "",
+      position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+      permission_overwrites: [], parent_id: null, last_message_id: null,
+    });
+    wire.fake.reset();
+    const empty: any = loose.threads.fetchActive();
+    eq(empty.threads.size, 0, "a guild-less channel answers no threads");
+    eq(wire.fake.count, 0, "without a request");
+
+    // The channel's short door is the same list.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      threads: [threadData(THREAD_A, CHANNEL)], members: [],
+    }));
+    const short: any = wire.channel.fetchActiveThreads();
+    eq(short.size, 1, "fetchActiveThreads answers the collection");
+    check(short.get(THREAD_A) is ThreadChannel, "of ThreadChannels");
+  });
+
+  await area("fetch-archived", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      threads: [threadData(THREAD_A, CHANNEL, {
+        thread_metadata: {
+          archived: true, locked: false, auto_archive_duration: 1440,
+          archive_timestamp: "2026-12-20T00:00:00.000000+00:00",
+        },
+      })],
+      members: [],
+      has_more: true,
+    }));
+    const page: any = wire.channel.threads.fetchArchived({ limit: 10 });
+    eq(wire.fake.last.method, "GET", "fetchArchived is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/threads/archived/public?limit=10",
+      "on the public archived route with the limit");
+    eq(page.threads.size, 1, "the archived threads");
+    eq(page.hasMore, true, "and has_more becomes hasMore");
+    const thread: any = page.threads.get(THREAD_A);
+    eq(thread.archived, true, "the thread reads its archived flag");
+    eq(thread.archivedAt.toISOString(), "2026-12-20T00:00:00.000Z",
+      "and its archive timestamp as a Date");
+
+    // A private list the user joined has its own route.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ type: "private" });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/users/@me/threads/archived/private",
+      "private without fetchAll is the joined list");
+
+    // fetchAll asks for every private thread.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ type: "private", fetchAll: true });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/threads/archived/private",
+      "fetchAll is the channel's private archived route");
+
+    // before as a thread pages by its archive timestamp.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ before: thread });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/threads/archived/public?before=2026-12-20T00:00:00.000Z",
+      "a thread pages by its archive timestamp");
+
+    // before as a snowflake on the joined private list is the thread id.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ type: "private", before: THREAD_A });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/users/@me/threads/archived/private?before=" + THREAD_A,
+      "the joined list pages by thread id");
+
+    // before as a date string or epoch milliseconds is an ISO instant.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ before: "2026-12-19T12:00:00.000Z" });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/threads/archived/public?before=2026-12-19T12:00:00.000Z",
+      "a date string goes out as an ISO instant");
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetchArchived({ before: 1800000000000 });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/threads/archived/public?before=2027-01-15T08:00:00.000Z",
+      "epoch milliseconds go out as an ISO instant");
+
+    // A string that is neither a snowflake nor an instant is refused.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.channel.threads.fetchArchived({ before: "yesterday" }); } catch (e) { threw = true; }
+    check(threw, "an unparseable before throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+
+    // fetch({ archived }) is the same call.
+    answered(wire.fake, { threads: [], members: [], has_more: false });
+    wire.channel.threads.fetch({ archived: { limit: 5 } });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL +
+        "/threads/archived/public?limit=5",
+      "fetch({ archived }) asks the archived list");
+  });
+
+  await area("structure-archive", () => {
+    const wire: any = wired();
+    const thread: any = new ThreadChannel(wire.client, threadData(THREAD_A, CHANNEL, {
+      thread_metadata: {
+        archived: true, locked: true, auto_archive_duration: 60,
+        archive_timestamp: "2026-12-20T00:00:00.000000+00:00",
+      },
+    }));
+    eq(thread.archived, true, "archived from the metadata");
+    eq(thread.locked, true, "locked from the metadata");
+    eq(thread.archiveTimestamp, 1797724800000,
+      "archive_timestamp as epoch milliseconds");
+    eq(thread.archivedAt.toISOString(), "2026-12-20T00:00:00.000Z",
+      "archivedAt as a Date");
+
+    const bare: any = new ThreadChannel(wire.client, threadData(THREAD_B, CHANNEL, {
+      thread_metadata: { archived: false, locked: false, auto_archive_duration: 1440 },
+    }));
+    eq(bare.archiveTimestamp, 0, "a thread with no archive timestamp reads zero");
+    eq(bare.archivedAt, null, "and archivedAt is null");
+
+    // A thread update patches the metadata it carries and keeps what it omits.
+    thread._patch({ thread_metadata: {
+      archived: false, locked: false, auto_archive_duration: 1440,
+      archive_timestamp: "2026-12-21T00:00:00.000000+00:00",
+    } });
+    eq(thread.archived, false, "a patch unarchives the thread");
+    eq(thread.archivedAt.toISOString(), "2026-12-21T00:00:00.000Z",
+      "and moves the archive timestamp");
+    thread._patch({ name: "renamed" });
+    eq(thread.name, "renamed", "a partial patch renames");
+    eq(thread.archived, false, "and keeps the metadata it did not carry");
+    eq(thread.archivedAt.toISOString(), "2026-12-21T00:00:00.000Z",
+      "including the archive timestamp");
+  });
+
+  await area("gateway-cache", () => {
+    const wire: any = wired();
+    const seen: any[] = [];
+    wire.client.on(Events.ThreadCreate, (t: any) => { seen.push(t); });
+    wire.client._dispatch("THREAD_CREATE", threadData(THREAD_A, CHANNEL, {
+      newly_created: true,
+    }));
+    eq(seen.length, 1, "THREAD_CREATE reaches the handler");
+    check(seen[0] is ThreadChannel, "with a ThreadChannel");
+    check(wire.channel.threads.cache.get(THREAD_A) === seen[0],
+      "cached in the parent's threads manager");
+    check(wire.client.channels.get(THREAD_A) === seen[0],
+      "and in the client's channels");
+
+    // A thread update patches the cached thread and keeps its identity.
+    wire.client._dispatch("THREAD_UPDATE", {
+      id: THREAD_A, guild_id: GUILD, parent_id: CHANNEL, type: 11,
+      name: "renamed", thread_metadata: {
+        archived: true, locked: false, auto_archive_duration: 1440,
+        archive_timestamp: "2026-12-22T00:00:00.000000+00:00",
+      },
+    });
+    eq(seen[0].name, "renamed", "THREAD_UPDATE patches the cached thread");
+    eq(seen[0].archived, true, "including its archive state");
+    check(wire.channel.threads.cache.get(THREAD_A) === seen[0],
+      "the manager still holds the same object");
+
+    // Deleting the thread removes it from the parent's manager too.
+    wire.client._dispatch("THREAD_DELETE", {
+      id: THREAD_A, guild_id: GUILD, parent_id: CHANNEL, type: 11,
+    });
+    eq(wire.channel.threads.cache.get(THREAD_A), undefined,
+      "THREAD_DELETE removes it from the manager");
+    eq(wire.client.channels.get(THREAD_A), undefined,
+      "and from the client");
+  });
+
+  await area("channel-defaults", () => {
+    const wire: any = wired();
+    eq(wire.channel.defaultAutoArchiveDuration, 1440,
+      "a channel reads its default archive duration");
+    wire.fake.answer(200, JSON.stringify(channelData(CHANNEL, {
+      default_auto_archive_duration: 10080,
+    })));
+    wire.channel.edit({ default_auto_archive_duration: 10080 });
+    eq(wire.channel.defaultAutoArchiveDuration, 10080,
+      "and an edit patches it");
+    wire.fake.reset();
+    wire.fake.answer(201, JSON.stringify(threadData(THREAD_A, CHANNEL)));
+    wire.channel.threads.create({ name: "long lived" });
+    eq(wire.fake.body().auto_archive_duration, 10080,
+      "which the manager uses as the create default");
+  });
+}

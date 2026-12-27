@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 130 |
-| class members | 1772 |
-| case files under `tests/cases/` | 56 |
-| case areas | 480 |
-| assertions | 4221 |
+| exported classes in `src/` | 133 |
+| class members | 1788 |
+| case files under `tests/cases/` | 57 |
+| case areas | 490 |
+| assertions | 4328 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 79 |
-| reference members not here | 286 |
+| reference classes present here | 82 |
+| reference members not here | 285 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **79 of those classes exist here, and 286 members the
+and 1843 declared members. **82 of those classes exist here, and 285 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -1031,22 +1031,62 @@ channel. That is what makes `ctx.userArg("who").toString()` a mention.
 
 ### Threads
 
-A thread is a channel of its own, so it sends, fetches and deletes like one, and
-carries the metadata Discord keeps for it:
+A channel's threads are a manager on the channel, the way discord.js answers
+them, and a thread is a channel of its own, so it sends, fetches and deletes
+like one:
 
 ```tandem
-const thread = channel.createThread({ name: "bug: login", type: 11,
-  auto_archive_duration: 1440 });
+const thread = channel.threads.create({
+  name: "bug: login",
+  autoArchiveDuration: 1440,
+  rateLimitPerUser: 5,
+  reason: "needed a thread",
+});
+
+const post = forum.threads.create({
+  name: "login broken",
+  message: { content: "I cannot log in" },   // required for a forum post
+  appliedTags: ["tag-1"],
+});
+
+channel.threads.fetch(thread.id);             // one thread, cached unless { force: true }
+channel.threads.fetch();                      // { threads, members } of the active list
+channel.threads.fetchActive();                // the same, named
+channel.threads.fetchArchived({ limit: 50 }); // { threads, members, hasMore }
+channel.threads.fetchArchived({ type: "private", fetchAll: true });
+channel.threads.fetchArchived({ before: "2026-12-20T00:00:00.000Z" });  // or a thread, paged by its archive timestamp
+
 thread.join();                        // follow it
 thread.fetchMembers();                // who is following it
 thread.members.add(user.id);          // and the manager form: add, remove, fetchMe
 thread.setArchived();                 // setLocked(), setAutoArchiveDuration(60)
 ```
 
+`channel.threads` is a `GuildTextThreadManager` on a text or announcement
+channel and a `GuildForumThreadManager` on a forum; both extend `ThreadManager`,
+whose `cache` holds every thread the manager has read and whose `size` counts
+them. `create()` renames the caller's camelCase options to the API's keys,
+defaults `type` to a public thread (an announcement channel always makes an
+announcement thread) and `autoArchiveDuration` to the channel's
+`defaultAutoArchiveDuration`, sends `invitable` only on a private thread, and
+posts on the message's route when `startMessage` names one. A forum post
+requires `message`, which may be a string, a payload or a payload with `files`,
+and carries `appliedTags` as `applied_tags`. `fetch()` with no argument is the
+active list, `fetch(id)` is one thread, and `{ archived: {...} }` pages the
+archived list: `type` is `"public"` or `"private"`, `fetchAll` asks for every
+private thread rather than the ones the current user joined, `limit` caps the
+page, and `before` takes a thread, a snowflake, epoch milliseconds or an ISO
+timestamp. The active and archived answers are `{ threads, members }` — both
+`Collection`s keyed by thread id and user id — with `hasMore` when Discord sent
+`has_more`.
+
 `thread.parentId` is the channel it hangs under, `archived` and `locked` come
-from what Discord sent, and `messageCount` counts what is in it. Type 11 is a
-public thread and 12 a private one. A channel's live threads are one request:
-`forum.fetchActiveThreads()`.
+from what Discord sent, `archiveTimestamp` and `archivedAt` say when it was
+archived, and `messageCount` counts what is in it. Type 11 is a public thread
+and 12 a private one. `channel.createThread(options)` and
+`channel.fetchActiveThreads()` remain as the channel's short doors, and the
+gateway's `THREAD_CREATE`, `THREAD_UPDATE` and `THREAD_DELETE` keep the parent's
+`threads.cache` in step.
 
 ### Waiting for a click
 
@@ -1260,7 +1300,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
@@ -1301,8 +1341,10 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   UTF-8 bytes, a custom one as `name:id`. The route is encoded with `core.tdm`'s
   `encodeSegment` (UTF-8 and percent-escapes by hand), and the route table is
   its only caller.
-- discord.js managers exist where a structure owns one — `thread.members` is a
-  `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`, and
+- discord.js managers exist where a structure owns one — `channel.threads` is a
+  `GuildTextThreadManager` or `GuildForumThreadManager` (both `ThreadManager`s)
+  with `fetch`, `fetchActive`, `fetchArchived` and `create`, `thread.members` is
+  a `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list

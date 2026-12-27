@@ -149,3 +149,47 @@ caller who wrote code against that field finds the reason here instead of in a c
   execution's camelCase metadata coming back.
 - **If you change it:** camelCase the rule's fields and turn the two exempt lists into
   Collections in one unit, update both cases and this entry together.
+
+## A forum's threads changed type under their own name (a shape change, not a value divergence)
+
+The second entry here that is not a value divergence: after it the tree answers exactly what the
+reference answers. It is recorded because the change moved a field an earlier unit had shipped, so a
+caller who wrote code against that field finds the reason here instead of in a closed pull request.
+
+- **What changed:** `ForumChannel#threads` answered a bare `Collection` that nothing ever filled. It
+  now answers a `GuildForumThreadManager`, the reference's own class, whose `.cache` is the
+  collection of the forum's threads and which adds `channel`, `fetch`, `fetchActive`, `fetchArchived`
+  and `create`. `TextChannel#threads` is the same manager's text subclass, `GuildTextThreadManager`.
+- **Why the type moved rather than a manager sitting beside the collection:** there is one cache of a
+  channel's threads, and it is the client's channel cache filtered by parent. A second object claiming
+  to be that cache is the worse lie, so `forum.threads.size` still answers the count (the manager has
+  a `size` getter over its cache) and the gateway's `THREAD_CREATE`/`THREAD_DELETE` keep that cache in
+  step rather than a parallel field being added.
+- **What the cases pin:** `tests/cases/305-threads.tdm`, area `wiring` — that a text channel's
+  `threads` is a `GuildTextThreadManager`, a forum's is a `GuildForumThreadManager`, both are
+  `ThreadManager`s, the manager names its channel and answers the same object on every read, and its
+  `cache` is a `Collection`. `tests/cases/112-channels.tdm` still pins `forum.threads.size === 0` on a
+  fresh forum, which the `size` getter answers.
+- **If you change it:** the field goes back to a `Collection` only with a second cache built by the
+  gateway events in one unit, and this entry is rewritten in the same pull request. Do not add a
+  deprecated alias for the old field: a `Collection`-shaped alias is the same two-caches lie spelled
+  differently.
+
+## An archived-threads `before` is read as ISO-8601
+
+- **The reference:** `ThreadManager#fetchArchived` accepts any `DateResolvable` for `before` and
+  turns it into a query value with `new Date(before).toISOString()`, so every spelling the host's
+  `Date` parser understands is accepted.
+- **This tree:** a string `before` is read as an ISO-8601 instant (`YYYY-MM-DD` alone is midnight
+  UTC), a number is epoch milliseconds, and a `Date` is used as it is; anything else is refused with
+  an error before a request is sent. A thread or a snowflake is paged by its archive timestamp (its
+  id on the joined-private list), as the reference does.
+- **Why:** this tree parses timestamps by hand (`parseTimestamp`) because Tandem's `Date` host object
+  only provides `Date.now()`, and a string it cannot read would otherwise go out as the epoch rather
+  than as the instant the caller meant. Refusing is the honest answer for a spelling the tree cannot
+  read.
+- **What the case pins:** `tests/cases/305-threads.tdm`, area `fetch-archived` — an ISO string and
+  epoch milliseconds both go out as the same ISO instant, a thread pages by its archive timestamp, a
+  snowflake on the joined-private list goes out as the id, and `"yesterday"` throws without sending.
+- **If you change it:** add the host date parser to `parseTimestamp` (or a shared helper) in one unit
+  and rewrite this entry; do not accept a spelling in one manager and refuse it in another.
