@@ -5812,6 +5812,68 @@ export class GuildOnboardingPrompt {
   }
 }
 
+// A guild's onboarding flow: the prompts a new member answers, the channels
+// they are opted into by default, whether the flow is on and which mode it
+// runs in. `fetchOnboarding()` used to hand back the raw JSON; this is the
+// structure discord.js answers, so a bot reads `onboarding.prompts` and gets
+// prompts and options it can walk instead of wire keys.
+export class GuildOnboarding {
+  client: any;
+  raw: any;
+  guildId: string;
+  prompts: Collection = new Collection();
+  defaultChannels: Collection = new Collection();
+  enabled: boolean;
+  mode: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = data.guild_id ?? "";
+    this.enabled = data.enabled === true;
+    this.mode = data.mode ?? 0;
+    for (const prompt of data.prompts ?? []) {
+      const struct = new GuildOnboardingPrompt(client, prompt, this.guildId);
+      this.prompts.set(struct.id, struct);
+    }
+    const guild: any = this.guild;
+    for (const channelId of data.default_channel_ids ?? []) {
+      this.defaultChannels.set(channelId,
+        guild === undefined ? undefined : guild.channels.get(channelId));
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
+  // The answer to an edit is the whole flow again, so the fields it carries
+  // replace what this object held; a field it omits keeps its old value.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (present(data, "guild_id")) { this.guildId = data.guild_id; }
+    if (present(data, "enabled")) { this.enabled = data.enabled === true; }
+    if (present(data, "mode")) { this.mode = data.mode; }
+    if (present(data, "prompts")) {
+      this.prompts = new Collection();
+      for (const prompt of data.prompts) {
+        const struct = new GuildOnboardingPrompt(this.client, prompt, this.guildId);
+        this.prompts.set(struct.id, struct);
+      }
+    }
+    if (present(data, "default_channel_ids")) {
+      this.defaultChannels = new Collection();
+      const guild: any = this.guild;
+      for (const channelId of data.default_channel_ids) {
+        this.defaultChannels.set(channelId,
+          guild === undefined ? undefined : guild.channels.get(channelId));
+      }
+    }
+  }
+}
+
 // ---- monetization ---------------------------------------------------------
 
 // What an application sells. `type` is 4 (durable) or 5 (consumable), and the
