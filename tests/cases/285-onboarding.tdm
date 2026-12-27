@@ -155,4 +155,58 @@ export async fn run(): void {
     eq(orphan.guildId, "", "a payload without a guild id has none");
     eq(orphan.guild, undefined, "and resolves no guild");
   });
+
+  await area("fetch", () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    const onboarding: any = wire.guild.fetchOnboarding();
+
+    check(onboarding is GuildOnboarding, "fetchOnboarding answers a GuildOnboarding");
+    eq(wire.fake.last.method, "GET", "asked with GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/onboarding",
+      "on the guild's onboarding route");
+    eq(onboarding.prompts.size, 1, "with the prompt the answer carried");
+    eq(onboarding.defaultChannels.get(CHANNEL_B).id, CHANNEL_B,
+      "and the default channel resolved through the guild");
+  });
+
+  await area("partial-edit", () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    const onboarding: any = wire.guild.fetchOnboarding();
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      guild_id: GUILD_ID, enabled: false, mode: 1,
+      default_channel_ids: [CHANNEL_B], prompts: onboardingPayload().prompts,
+    }));
+    const edited: any = wire.guild.editOnboarding({ enabled: false });
+
+    check(edited is GuildOnboarding, "editOnboarding answers a GuildOnboarding");
+    eq(wire.fake.last.method, "PUT", "the edit is a PUT");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/onboarding",
+      "on the guild's onboarding route");
+    const body: any = wire.fake.body();
+    eq(body.enabled, false, "the field the caller set is sent");
+    check(!hasKey(body, "prompts"),
+      "a field the caller did not set is left out of the body");
+    check(!hasKey(body, "default_channel_ids"),
+      "so switching the flow cannot clear its prompts");
+    check(!hasKey(body, "mode"), "and mode is left out too");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    wire.guild.editOnboarding({ mode: GuildOnboardingMode.OnboardingDefault });
+    eq(wire.fake.body().mode, GuildOnboardingMode.OnboardingDefault,
+      "mode alone is sent");
+    check(!hasKey(wire.fake.body(), "prompts"), "and nothing else is");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    wire.guild.editOnboarding({ enabled: true, reason: "open the doors" });
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "open%20the%20doors",
+      "the reason travels on the audit-log header");
+  });
 }
