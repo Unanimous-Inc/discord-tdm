@@ -620,6 +620,10 @@ export const EntitlementType = {
 
 export const EntitlementOwnerType = { Guild: 1, User: 2 };
 
+// A subscription's state: active and renewing, active but ending, or inactive
+// and no longer charged. discord-api-types' own numbers.
+export const SubscriptionStatus = { Active: 0, Ending: 1, Inactive: 2 };
+
 // The two modes an onboarding flow can run in: the default counts only the
 // default channels towards Discord's limits, the advanced mode counts the
 // default channels and the questions. A prompt is either a multiple-choice
