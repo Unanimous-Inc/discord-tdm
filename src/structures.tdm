@@ -7496,11 +7496,13 @@ export class ClientApplication {
   eventWebhooksTypes: any[] = [];
   entitlements: EntitlementManager;
   emojis: ApplicationEmojiManager;
+  subscriptions: SubscriptionManager;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.entitlements = new EntitlementManager(client);
     this.emojis = new ApplicationEmojiManager(this);
+    this.subscriptions = new SubscriptionManager(client);
     this._patch(data);
   }
 
