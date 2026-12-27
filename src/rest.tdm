@@ -139,6 +139,8 @@ export const Routes = {
   guildPreview: (id: string): string => "/guilds/" + id + "/preview",
   guildIntegrations: (id: string): string => "/guilds/" + id + "/integrations",
   guildTemplates: (id: string): string => "/guilds/" + id + "/templates",
+  guildTemplate: (id: string, code: string): string =>
+    "/guilds/" + id + "/templates/" + code,
   guildPrune: (id: string): string => "/guilds/" + id + "/prune",
 
   invite: (code: string): string => "/invites/" + code,
