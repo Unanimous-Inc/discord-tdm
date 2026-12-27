@@ -209,4 +209,113 @@ export async fn run(): void {
     eq(wire.fake.header(-1, "x-audit-log-reason"), "open%20the%20doors",
       "the reason travels on the audit-log header");
   });
+
+  await area("edit-from-structures", () => {
+    const wire = wired();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    const onboarding: any = wire.guild.fetchOnboarding();
+
+    // setEnabled sends only enabled and patches the object the caller holds.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      guild_id: GUILD_ID, enabled: false, mode: GuildOnboardingMode.OnboardingAdvanced,
+      default_channel_ids: [CHANNEL_B, CHANNEL_UNCACHED],
+      prompts: onboardingPayload().prompts,
+    }));
+    const same: any = onboarding.setEnabled(false);
+    check(same === onboarding, "setEnabled answers the same object");
+    eq(onboarding.enabled, false, "and patches the answer onto it");
+    eq(wire.fake.body().enabled, false, "sending only enabled");
+    check(!hasKey(wire.fake.body(), "prompts"), "and leaving the prompts alone");
+
+    // setMode names the enum value.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      guild_id: GUILD_ID, enabled: false, mode: GuildOnboardingMode.OnboardingDefault,
+      default_channel_ids: [CHANNEL_B, CHANNEL_UNCACHED],
+      prompts: onboardingPayload().prompts,
+    }));
+    onboarding.setMode(GuildOnboardingMode.OnboardingDefault);
+    eq(wire.fake.body().mode, GuildOnboardingMode.OnboardingDefault,
+      "setMode sends the mode");
+    eq(onboarding.mode, GuildOnboardingMode.OnboardingDefault, "and reads it back");
+
+    // setDefaultChannels takes channel objects and sends their ids.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      guild_id: GUILD_ID, enabled: false, mode: GuildOnboardingMode.OnboardingDefault,
+      default_channel_ids: [CHANNEL_A],
+      prompts: onboardingPayload().prompts,
+    }));
+    onboarding.setDefaultChannels([wire.guild.channels.get(CHANNEL_A)]);
+    eq(wire.fake.body().default_channel_ids, [CHANNEL_A],
+      "setDefaultChannels sends the channel ids");
+    eq(onboarding.defaultChannels.get(CHANNEL_A).id, CHANNEL_A,
+      "and resolves the answer's channels through the guild");
+
+    // A fetched prompt and its options go back out as the same flow: the
+    // option's channel and role collections keep their ids, and the cached
+    // guild emoji becomes the three emoji fields.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    onboarding.setPrompts(onboarding.prompts);
+    const body: any = wire.fake.body();
+    eq(body.prompts.length, 1, "the collection of prompts is sent as a list");
+    const prompt: any = body.prompts[0];
+    eq(prompt.id, PROMPT_ID, "an existing prompt keeps its id");
+    eq(prompt.title, "What brings you here?", "and its title");
+    eq(prompt.single_select, true, "and its single_select flag");
+    eq(prompt.required, true, "and required");
+    eq(prompt.in_onboarding, true, "and in_onboarding");
+    eq(prompt.type, GuildOnboardingPromptType.MultipleChoice, "and its type");
+    eq(prompt.options.length, 3, "every option travels");
+    const option: any = prompt.options[0];
+    eq(option.id, OPTION_ID, "an option keeps its id");
+    eq(option.channel_ids, [CHANNEL_A], "its channels travel as ids");
+    eq(option.role_ids, [ROLE_A], "its roles travel as ids");
+    eq(option.emoji_id, EMOJI_ID, "a cached guild emoji becomes emoji_id");
+    eq(option.emoji_name, "wave", "and emoji_name");
+    eq(option.emoji_animated, false, "and emoji_animated");
+    const unicode: any = prompt.options[1];
+    eq(unicode.emoji_name, "👀", "a unicode emoji travels by its name");
+    check(!hasKey(unicode, "emoji_id"), "with no emoji_id");
+    const bare: any = prompt.options[2];
+    check(!hasKey(bare, "emoji_name"), "an option with no emoji sends no emoji fields");
+
+    // The guild's own edit takes the same structures and collections.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    wire.guild.editOnboarding({
+      prompts: onboarding.prompts.values(),
+      defaultChannels: onboarding.defaultChannels,
+    });
+    const sent: any = wire.fake.body();
+    eq(sent.prompts[0].options[0].channel_ids, [CHANNEL_A],
+      "editOnboarding accepts the fetched prompts");
+    eq(sent.default_channel_ids, [CHANNEL_B, CHANNEL_UNCACHED],
+      "and a collection of default channels keeps every id, cached or not");
+
+    // An Emoji structure is accepted where a mention string is.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(onboardingPayload()));
+    wire.guild.editOnboarding({
+      prompts: [{
+        title: "Pick one", options: [{
+          title: "Wave", emoji: new Emoji({ id: null, name: "👋", animated: false }),
+        }],
+      }],
+    });
+    const built: any = wire.fake.body().prompts[0];
+    check(kind built.id === "string" && built.id !== "",
+      "a new prompt still gets a generated id");
+    eq(built.options[0].emoji_name, "👋", "an Emoji structure becomes emoji_name");
+    check(!hasKey(built.options[0], "emoji_id"), "with no emoji_id");
+  });
+
+  await area("enums", () => {
+    eq(GuildOnboardingMode.OnboardingDefault, 0, "the default mode is 0");
+    eq(GuildOnboardingMode.OnboardingAdvanced, 1, "the advanced mode is 1");
+    eq(GuildOnboardingPromptType.MultipleChoice, 0, "a multiple-choice prompt is 0");
+    eq(GuildOnboardingPromptType.Dropdown, 1, "a dropdown prompt is 1");
+  });
 }
