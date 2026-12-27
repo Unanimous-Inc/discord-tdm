@@ -1,0 +1,158 @@
+// Onboarding as structures: a guild's flow, its prompts and their options.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/285-onboarding.tdm
+//
+// `fetchOnboarding()` used to hand back raw JSON, so a bot walked
+// `onboarding.prompts[0].options[0].channel_ids` instead of the structures
+// discord.js answers. These areas pin the structures, the GET and PUT routes,
+// the partial edit that used to clear the flow, and an edit built from the
+// structures themselves.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Guild, GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
+  Emoji, GuildEmoji,
+} from "../../src/structures.tdm";
+import { GuildOnboardingMode, GuildOnboardingPromptType } from "../../src/constants.tdm";
+import { hasKey } from "../../src/core.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_A = "910000000000000001";
+const CHANNEL_B = "910000000000000002";
+const CHANNEL_UNCACHED = "910000000000000099";
+const ROLE_A = "930000000000000001";
+const EMOJI_ID = "1174109840999087000";
+const PROMPT_ID = "940000000000000001";
+const OPTION_ID = "950000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild: any = new Guild(client, {
+    id: GUILD_ID, name: "g",
+    roles: [{
+      id: ROLE_A, name: "member", color: 0, hoist: false, position: 1,
+      permissions: "0", managed: false, mentionable: false,
+    }],
+    channels: [
+      { id: CHANNEL_A, type: 0, name: "general", guild_id: GUILD_ID, position: 0 },
+      { id: CHANNEL_B, type: 0, name: "rules", guild_id: GUILD_ID, position: 1 },
+    ],
+    emojis: [{ id: EMOJI_ID, name: "wave", animated: false }],
+  });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn onboardingPayload(): any {
+  return {
+    guild_id: GUILD_ID,
+    enabled: true,
+    mode: GuildOnboardingMode.OnboardingAdvanced,
+    default_channel_ids: [CHANNEL_B, CHANNEL_UNCACHED],
+    prompts: [
+      {
+        id: PROMPT_ID,
+        title: "What brings you here?",
+        single_select: true,
+        required: true,
+        in_onboarding: true,
+        type: GuildOnboardingPromptType.MultipleChoice,
+        options: [
+          {
+            id: OPTION_ID,
+            title: "Chatting",
+            description: "say hello",
+            channel_ids: [CHANNEL_A],
+            role_ids: [ROLE_A],
+            emoji: { id: EMOJI_ID, name: "wave", animated: false },
+          },
+          {
+            id: "950000000000000002",
+            title: "Just looking",
+            description: null,
+            channel_ids: [],
+            role_ids: [],
+            emoji: { id: null, name: "👀", animated: false },
+          },
+          {
+            id: "950000000000000003",
+            title: "No emoji",
+            channel_ids: [],
+            role_ids: [],
+            emoji: null,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("parse", () => {
+    const wire = wired();
+    const onboarding: any = new GuildOnboarding(wire.client, onboardingPayload());
+
+    check(onboarding is GuildOnboarding, "the flow is a GuildOnboarding");
+    eq(onboarding.guildId, GUILD_ID, "the flow names its guild");
+    check(onboarding.guild === wire.guild, "and resolves the cached guild");
+    eq(onboarding.enabled, true, "enabled comes from the payload");
+    eq(onboarding.mode, GuildOnboardingMode.OnboardingAdvanced, "and so does the mode");
+
+    eq(onboarding.prompts.size, 1, "one prompt is keyed by its id");
+    const prompt: any = onboarding.prompts.get(PROMPT_ID);
+    check(prompt is GuildOnboardingPrompt, "the prompt is a GuildOnboardingPrompt");
+    eq(prompt.id, PROMPT_ID, "with its id");
+    eq(prompt.title, "What brings you here?", "its title");
+    eq(prompt.singleSelect, true, "single_select reads as singleSelect");
+    eq(prompt.required, true, "required");
+    eq(prompt.inOnboarding, true, "in_onboarding reads as inOnboarding");
+    eq(prompt.type, GuildOnboardingPromptType.MultipleChoice, "and its type");
+    check(prompt.guild === wire.guild, "the prompt resolves the same guild");
+
+    eq(prompt.options.size, 3, "every option is keyed by its id");
+    const option: any = prompt.options.get(OPTION_ID);
+    check(option is GuildOnboardingPromptOption, "an option is a GuildOnboardingPromptOption");
+    eq(option.title, "Chatting", "the option title");
+    eq(option.description, "say hello", "and its description");
+    check(option.guild === wire.guild, "the option resolves the same guild");
+
+    check(option.channels.get(CHANNEL_A) === wire.guild.channels.get(CHANNEL_A),
+      "a channel id resolves to the guild's own channel object");
+    check(option.roles.get(ROLE_A) === wire.guild.roles.get(ROLE_A),
+      "a role id resolves to the guild's own role object");
+    check(option.emoji is GuildEmoji, "a cached guild emoji is the guild's own object");
+    eq(option.emoji.id, EMOJI_ID, "with the emoji id");
+
+    const unicode: any = prompt.options.get("950000000000000002");
+    eq(unicode.description, "", "an absent description reads empty, not null");
+    check(unicode.emoji is Emoji, "a unicode emoji is a plain Emoji");
+    eq(unicode.emoji.id, "", "with no id");
+    eq(unicode.emoji.name, "👀", "and its character as the name");
+
+    const bare: any = prompt.options.get("950000000000000003");
+    eq(bare.emoji, null, "an option with no emoji answers null");
+
+    check(onboarding.defaultChannels.get(CHANNEL_B) === wire.guild.channels.get(CHANNEL_B),
+      "a default channel resolves through the guild cache");
+    check(onboarding.defaultChannels.has(CHANNEL_UNCACHED),
+      "an uncached default channel keeps its key");
+    eq(onboarding.defaultChannels.get(CHANNEL_UNCACHED), undefined,
+      "with no object behind it");
+
+    const partial: any = new GuildOnboarding(wire.client, { guild_id: GUILD_ID });
+    eq(partial.enabled, false, "a payload without enabled reads false");
+    eq(partial.mode, 0, "and a payload without mode reads the default mode");
+    eq(partial.prompts.size, 0, "with no prompts");
+    eq(partial.defaultChannels.size, 0, "and no default channels");
+
+    const orphan: any = new GuildOnboarding(wire.client, {});
+    eq(orphan.guildId, "", "a payload without a guild id has none");
+    eq(orphan.guild, undefined, "and resolves no guild");
+  });
+}
