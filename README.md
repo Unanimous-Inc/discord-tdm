@@ -970,43 +970,79 @@ event.
 ### Selling something
 
 Monetization is two questions: what the application sells, and who owns one.
+`client.application` is a `ClientApplication` once the gateway is READY, and
+`client.application.entitlements` is the `EntitlementManager` that answers both,
+the way discord.js names them:
 
 ```tandem
-for (const sku of bot.fetchSKUs().values()) {
+for (const sku of bot.application.fetchSKUs().values()) {
   sku.name; sku.slug;
-  sku.type;        // 2 durable, 3 consumable, 5 a subscription
+  sku.type;        // SKUType: 2 durable, 3 consumable, 5 a subscription
+  new SKUFlagsBitField(sku.flags).has(SKUFlags.Available);
 }
 
 // A guild's purchases, with the expired ones left out.
-const owned = bot.fetchEntitlements({ guildId: guild.id, excludeEnded: true });
+const owned = bot.application.entitlements.fetch({
+  guild: guild.id, excludeEnded: true,
+});
 for (const entry of owned.values()) {
   entry.skuId; entry.ownerType;    // "guild" or "user"
-  entry.active;                    // false when deleted, or past endsAt
-  if (entry.skuId === pro.id && entry.active) { paidFeature(guild); }
+  entry.isActive();                // false when deleted, or past endsAt
+  entry.endsAt;                    // a Date, or null for a durable purchase
+  if (entry.skuId === pro.id && entry.isActive()) { paidFeature(guild); }
 }
 
 // A consumable is spent once: Discord answers consumed: true.
-const held = bot.fetchEntitlements({ userId: person.id, skuIds: [coinsSku.id] });
+const held = bot.application.entitlements.fetch({
+  user: person.id, skus: [coinsSku.id],
+});
 if (held.size > 0) {
   const coins = held.at(0);
-  coins.consume();
+  bot.application.entitlements.consume(coins.id);
   coins.consumed;    // true
 }
 ```
 
-`fetchEntitlements` takes `{ skuIds, userId, guildId, before, after, limit,
-excludeEnded }` and answers a `Collection` keyed by entitlement id. `skuIds` is
-sent as the repeated parameter the API expects, not a joined list. A bot asks by
-guild or by user, never both.
+`entitlements.fetch()` takes `{ limit, guild, user, skus, excludeEnded,
+excludeDeleted, before, after }` and answers a `Collection` keyed by entitlement
+id, cached in `entitlements.cache`. `guild` and `user` take a structure or an
+id, `skus` takes SKUs or ids, and the tree's own `guildId`/`userId`/`skuIds`
+spellings are accepted beside them. The query reaches Discord in the
+reference's order — `limit`, `guild_id`, `user_id`, `sku_ids` as one
+comma-joined parameter, the two exclusions, then the cursor. A bot asks by guild
+or by user, never both. `fetch(id)` answers one entitlement from the cache
+unless `{ force: true }`, and `{ cache: false }` leaves the cache alone.
+
+The client keeps its own doors — `bot.fetchSKUs()`,
+`bot.fetchEntitlements(options)`, `bot.fetchEntitlement(id, options)` and
+`bot.createTestEntitlement({ skuId, ownerId, ownerType })` — and they are the
+same calls on `client.application` and its manager.
 
 Test entitlements are the only ones a bot creates, and the way to exercise a
 paid path without paying:
 
 ```tandem
-const test = bot.createTestEntitlement({
-  skuId: pro.id, ownerId: guild.id, ownerType: "guild" });
-test.delete();     // only test entitlements can be deleted
+const test = bot.application.entitlements.createTest({
+  sku: pro.id, guild: guild.id });
+bot.application.entitlements.deleteTest(test);   // only test entitlements can be deleted
 ```
+
+`createTest` takes `{ sku, guild }` or `{ sku, user }` — one owner, never both —
+and `deleteTest` sends the DELETE without touching the cache, as the reference
+leaves the cache to the gateway. `entitlementCreate` and `entitlementUpdate`
+emit an `Entitlement` cached in `client.application.entitlements.cache` before
+the handler runs, and `entitlementDelete` emits the entitlement that was cached
+and removes it.
+
+`client.application` also carries the application's own fields — `name`,
+`description`, `icon`, `cover`, `tags`, `installParams`, `integrationTypesConfig`,
+`customInstallURL`, `flags`, the approximate counts, `bot`, `guildId` and the
+webhook settings — with `iconURL()`/`coverURL()`, `guild` out of the cache,
+`partial`, `createdAt`, `fetch()` (GET `/applications/@me`), `edit(options)`
+(PATCH the same route, camelCase options renamed to the API's keys) and
+`fetchSKUs()`. `SKU.flags` stays the number the payload carried, like every
+other flags field in this tree; `SKUFlagsBitField` is the helper that reads it.
+The enums are `SKUType`, `SKUFlags`, `EntitlementType` and `EntitlementOwnerType`.
 
 ### Answering, and waiting on the answer
 
@@ -1300,7 +1336,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
@@ -1344,7 +1380,9 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 - discord.js managers exist where a structure owns one — `channel.threads` is a
   `GuildTextThreadManager` or `GuildForumThreadManager` (both `ThreadManager`s)
   with `fetch`, `fetchActive`, `fetchArchived` and `create`, `thread.members` is
-  a `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`, and
+  a `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`,
+  `client.application.entitlements` is an `EntitlementManager` with `fetch`,
+  `createTest`, `deleteTest` and `consume`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list
