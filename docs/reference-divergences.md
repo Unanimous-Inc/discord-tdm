@@ -291,3 +291,29 @@ caller who wrote code against that field finds the reason here instead of in a c
   `emoji-methods` — the DELETE goes out and the cache no longer holds the emoji.
 - **If you change it:** leave the cache alone only with a gateway event or a sweep that removes the
   entry, and rewrite this entry in the same pull request.
+
+## The guild widget is the public widget, not the settings (a shape change, not a value divergence)
+
+The third entry here that is not a value divergence: after it the tree answers exactly what the
+reference answers. It is recorded because the change moved fields an earlier unit had shipped, so a
+caller who wrote code against them finds the reason here instead of in a closed pull request.
+
+- **What changed:** `Widget` used to carry `enabled` and `channelId` from the settings route, and
+  `guild.fetchWidget()` read `/guilds/{id}/widget` (the settings). It now carries the public
+  widget's fields — `id`, `name`, `instantInvite`, `presenceCount`, `channels` keyed by id and
+  `members` as `WidgetMember`s keyed by their widget id — with `fetch()` and `imageURL(style)`, and
+  `guild.fetchWidget()` reads `/guilds/{id}/widget.json` through `client.fetchGuildWidget`, as the
+  reference does. The on/off switch and its channel are `guild.fetchWidgetSettings()`, which still
+  reads `/widget-settings` and answers `{ enabled, channel }`.
+- **Why:** the reference's `Widget` is the public embed and its `Guild#fetchWidget()` is the public
+  route; the tree's `Widget` was the settings payload under the public structure's name, so a bot
+  ported from the reference read `widget.members` and got nothing. The settings read already had its
+  own method (`fetchWidgetSettings`), so the two no longer share one structure.
+- **What the cases pin:** `tests/cases/325-widget.tdm` — the public fields, `WidgetMember`, `fetch()`
+  on the public route, `imageURL(style)` matching `guild.widgetImageURL(style)`, `guild.fetchWidget()`
+  on the public route, `guild.fetchWidgetSettings()` on the settings route, and
+  `client.fetchGuildWidget`. `tests/cases/111-messages.tdm` and `tests/cases/117-payloads.tdm` were
+  updated to answer the public widget payload on that route.
+- **If you change it:** put the settings back on `Widget` only with a second structure for the
+  public widget, and rewrite this entry in the same pull request; do not add `enabled`/`channelId`
+  back to `Widget` as aliases.

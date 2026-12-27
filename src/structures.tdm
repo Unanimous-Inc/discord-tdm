@@ -4263,11 +4263,11 @@ export class Guild {
   fetchPreview(): GuildPreview {
     return new GuildPreview(this.client.rest.get(Routes.guildPreview(this.id)));
   }
-  // `widget.json` is the public widget: null when the guild has it switched
-  // off, which is a real answer rather than a failure.
+  // `widget.json` is the public widget, through the client's own fetcher: null
+  // when the guild has it switched off, which is a real answer rather than a
+  // failure. The on/off switch and its channel are `fetchWidgetSettings()`.
   fetchWidget(): any {
-    const data: any = this.client.rest.get(Routes.guildWidgetJSON(this.id));
-    return data === null || data === undefined ? null : new Widget(data);
+    return this.client.fetchGuildWidget(this.id);
   }
   fetchWelcomeScreen(): any {
     return new WelcomeScreen(this.client, this.id,
@@ -8605,14 +8605,102 @@ export class GuildPreview {
   toString(): string { return this.name; }
 }
 
+// The guild's public widget: who is online, the channels it shows and the
+// invite it offers. discord.js builds it from `/guilds/{id}/widget.json`; the
+// tree's `Widget` used to carry the settings route's `enabled`/`channelId`,
+// which is what `guild.fetchWidgetSettings()` answers.
 export class Widget {
-  enabled: boolean;
-  channelId: string;
+  client: any;
+  id: string = "";
+  name: string = "";
+  instantInvite: any = null;
+  channels: Collection = new Collection();
+  members: Collection = new Collection();
+  presenceCount: number = 0;
 
-  constructor(data: any) {
-    this.enabled = data?.enabled ?? false;
-    this.channelId = data?.channel_id ?? "";
+  constructor(client: any, data: any) {
+    this.client = client;
+    this._patch(data);
   }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    if (hasKey(data, "id")) { this.id = data.id === null ? "" : data.id; }
+    if (hasKey(data, "name")) { this.name = data.name === null ? "" : data.name; }
+    if (hasKey(data, "instant_invite")) {
+      this.instantInvite = data.instant_invite === null ||
+        data.instant_invite === undefined ? null : data.instant_invite;
+    }
+    if (hasKey(data, "channels")) {
+      this.channels = new Collection();
+      for (const channel of data.channels ?? []) {
+        this.channels.set(channel.id, channel);
+      }
+    }
+    if (hasKey(data, "members")) {
+      this.members = new Collection();
+      for (const member of data.members ?? []) {
+        this.members.set(member.id, new WidgetMember(this.client, member));
+      }
+    }
+    if (present(data, "presence_count")) { this.presenceCount = data.presence_count; }
+  }
+
+  // Re-reading the widget is one GET on the public route, patching this object
+  // and answering it.
+  fetch(): Widget {
+    const data: any = this.client.rest.get(Routes.guildWidgetJSON(this.id));
+    this._patch(data);
+    return this;
+  }
+
+  // The PNG widget image, on the same unversioned path `Guild.widgetImageURL`
+  // builds, with a style when one is asked for.
+  imageURL(style: string = ""): string {
+    const base: string = "https://discord.com/api" + Routes.guildWidgetImage(this.id);
+    return style === "" ? base : base + "?style=" + style;
+  }
+
+  toString(): string { return this.name; }
+}
+
+// A member shown in a guild's public widget. The id is an arbitrary number the
+// widget assigns, not a snowflake, so it is kept as the string the payload
+// carried.
+export class WidgetMember {
+  client: any;
+  id: string = "";
+  username: string = "";
+  discriminator: string = "";
+  avatar: any = null;
+  status: string = "";
+  deaf: any = null;
+  mute: any = null;
+  selfDeaf: any = null;
+  selfMute: any = null;
+  suppress: any = null;
+  channelId: any = null;
+  avatarURL: string = "";
+  activity: any = null;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = optional(data, "id", "");
+    this.username = optional(data, "username", "");
+    this.discriminator = optional(data, "discriminator", "");
+    this.avatar = optional(data, "avatar", null);
+    this.status = optional(data, "status", "");
+    this.deaf = optional(data, "deaf", null);
+    this.mute = optional(data, "mute", null);
+    this.selfDeaf = optional(data, "self_deaf", null);
+    this.selfMute = optional(data, "self_mute", null);
+    this.suppress = optional(data, "suppress", null);
+    this.channelId = optional(data, "channel_id", null);
+    this.avatarURL = optional(data, "avatar_url", "");
+    this.activity = optional(data, "activity", null);
+  }
+
+  toString(): string { return this.username; }
 }
 
 // The webhook a followed channel posts through: the target channel and the

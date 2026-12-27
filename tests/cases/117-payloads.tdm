@@ -1132,14 +1132,22 @@ export async fn run(): void {
 
   await area("client-fetches", () => {
     const wire: any = wired();
-    wire.fake.answer(200, JSON.stringify({ enabled: true, channel_id: "300000000000000001" }));
+    wire.fake.answer(200, JSON.stringify({ id: "900000000000000071",
+      name: "The Guild", instant_invite: "https://discord.gg/abc",
+      presence_count: 5,
+      channels: [{ id: "300000000000000001", name: "general", position: 0 }],
+      members: [{ id: "0", username: "someone", discriminator: "0",
+        status: "online", avatar_url: "https://cdn.discordapp.com/x.png" }] }));
     const widget: any = wire.client.fetchGuildWidget("900000000000000071");
     eq(wire.fake.last.method, "GET", "fetchGuildWidget gets");
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/guilds/900000000000000071/widget.json",
       "on the guild's public widget route");
     check(widget is Widget, "the answer is a Widget");
-    eq(widget.channelId, "300000000000000001", "with its channel");
+    eq(widget.id, "900000000000000071", "with the guild id");
+    eq(widget.presenceCount, 5, "how many are online");
+    eq(widget.channels.get("300000000000000001").name, "general",
+      "and its channels keyed by id");
 
     wire.fake.answer(200, "");
     eq(wire.client.fetchGuildWidget("900000000000000072"), null,

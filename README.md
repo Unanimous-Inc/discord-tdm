@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 140 |
-| class members | 1900 |
-| case files under `tests/cases/` | 60 |
-| case areas | 515 |
-| assertions | 4718 |
+| exported classes in `src/` | 141 |
+| class members | 1924 |
+| case files under `tests/cases/` | 61 |
+| case areas | 522 |
+| assertions | 4800 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 89 |
-| reference members not here | 287 |
+| reference classes present here | 90 |
+| reference members not here | 279 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **89 of those classes exist here, and 287 members the
+and 1843 declared members. **90 of those classes exist here, and 279 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -726,15 +726,26 @@ for (const rule of guild.fetchAutoModerationRules().values()) {
   rule.name; rule.enabled; rule.triggerMetadata;
 }
 guild.fetchWelcomeScreen().welcomeChannels;
-guild.fetchWidget();                // null when the guild has it switched off
+guild.fetchWidget();                // the public Widget, or null when switched off
 guild.fetchTemplates()[0].url;      // https://discord.new/<code>
 bot.fetchTemplate("abc");           // one Template by its code
 bot.fetchCommands();                // what is registered, as ApplicationCommand
 bot.fetchGuildCommands(devGuildId);
-bot.fetchGuildWidget(guildId);      // the public Widget, or null when switched off
+bot.fetchGuildWidget(guildId);      // the same public Widget by guild id
 bot.fetchSticker(stickerId);        // one Sticker by id, guild or standard
 bot.deleteWebhook(id, token);       // a token webhook, without the bot token
 ```
+
+`guild.fetchWidget()` and `bot.fetchGuildWidget(guildId)` read the public
+`/guilds/{id}/widget.json` route and answer a `Widget` — `id`, `name`,
+`instantInvite`, `presenceCount`, `channels` keyed by id and `members` as
+`WidgetMember`s keyed by their widget id (each with `username`, `status`,
+`avatarURL`, `deaf`/`mute`/`selfDeaf`/`selfMute`/`suppress`, `channelId` and
+`activity`). `widget.fetch()` re-reads the route and patches the object;
+`widget.imageURL(style)` is the PNG widget image, the same url
+`guild.widgetImageURL(style)` builds. The on/off switch and its channel are
+`guild.fetchWidgetSettings()`, which reads `/widget-settings` and answers
+`{ enabled, channel }`.
 
 Pruning is two calls on one route: `guild.fetchPruneCount({ days: 7,
 includeRoles })` answers how many members a prune would remove and kicks nobody,
@@ -1411,7 +1422,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
