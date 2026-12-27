@@ -10,7 +10,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
-  GuildScheduledEventStatus } from "./constants.tdm";
+  GuildScheduledEventStatus, GuildScheduledEventEntityType } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 import { WebhookType } from "./constants.tdm";
 
@@ -192,6 +192,84 @@ fn incidentInstant(value: any): any {
     return new Date(parseTimestamp(value)).toISOString();
   }
   return value.toISOString();
+}
+
+// A scheduled event's recurrence rule, as the API sends it and as the structure
+// answers it: the wire keys become the reference's camelCase names and the two
+// instants become timestamps with Dates beside them.
+fn scheduledEventRecurrence(data: any): any {
+  if (data === null || data === undefined) { return null; }
+  const start: number = parseTimestamp(data.start ?? null);
+  const end: any = data.end === undefined || data.end === null
+    ? null : parseTimestamp(data.end);
+  return {
+    startTimestamp: start,
+    startAt: new Date(start),
+    endTimestamp: end,
+    endAt: end === null ? null : new Date(end),
+    frequency: data.frequency ?? 0,
+    interval: data.interval ?? 0,
+    byWeekday: data.by_weekday ?? null,
+    byNWeekday: data.by_n_weekday ?? null,
+    byMonth: data.by_month ?? null,
+    byMonthDay: data.by_month_day ?? null,
+    byYearDay: data.by_year_day ?? null,
+    count: data.count ?? null,
+  };
+}
+
+// The recurrence rule an edit sends: the reference's camelCase options become
+// the API's own keys, and the start is an ISO instant.
+fn scheduledEventRecurrenceBody(rule: any): any {
+  const body: any = {};
+  if (rule.startAt !== undefined) { body.start = incidentInstant(rule.startAt); }
+  if (rule.start !== undefined) { body.start = incidentInstant(rule.start); }
+  if (rule.frequency !== undefined) { body.frequency = rule.frequency; }
+  if (rule.interval !== undefined) { body.interval = rule.interval; }
+  if (rule.byWeekday !== undefined) { body.by_weekday = rule.byWeekday; }
+  if (rule.byNWeekday !== undefined) { body.by_n_weekday = rule.byNWeekday; }
+  if (rule.byMonth !== undefined) { body.by_month = rule.byMonth; }
+  if (rule.byMonthDay !== undefined) { body.by_month_day = rule.byMonthDay; }
+  return body;
+}
+
+// The body a scheduled event create or edit sends: the caller's camelCase
+// options become the API's own keys, the instants go out as ISO strings, and a
+// field the caller left out is left out of the body rather than sent as null.
+fn scheduledEventBody(options: any): any {
+  const body: any = {};
+  if (options.channel !== undefined) {
+    if (options.channel === null) {
+      body.channel_id = null;
+    } else if (kind options.channel === "string") {
+      body.channel_id = options.channel;
+    } else {
+      body.channel_id = options.channel.id ?? "";
+    }
+  }
+  if (options.channelId !== undefined) { body.channel_id = options.channelId; }
+  if (options.name !== undefined) { body.name = options.name; }
+  if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
+  if (options.scheduledStartTime !== undefined) {
+    body.scheduled_start_time = incidentInstant(options.scheduledStartTime);
+  }
+  if (options.scheduledEndTime !== undefined) {
+    body.scheduled_end_time = options.scheduledEndTime === null
+      ? null : incidentInstant(options.scheduledEndTime);
+  }
+  if (options.description !== undefined) { body.description = options.description; }
+  if (options.entityType !== undefined) { body.entity_type = options.entityType; }
+  if (options.status !== undefined) { body.status = options.status; }
+  if (options.entityMetadata !== undefined) {
+    body.entity_metadata = options.entityMetadata === null
+      ? null : { location: options.entityMetadata.location };
+  }
+  if (options.image !== undefined) { body.image = options.image; }
+  if (options.recurrenceRule !== undefined) {
+    body.recurrence_rule = options.recurrenceRule === null
+      ? null : scheduledEventRecurrenceBody(options.recurrenceRule);
+  }
+  return body;
 }
 
 // A list a caller may hand the onboarding edit: an array, a Collection (what a
@@ -3389,6 +3467,7 @@ export class Guild {
   presences: PresenceManager;
   bans: GuildBanManager;
   invites: GuildInviteManager;
+  scheduledEvents: GuildScheduledEventManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3465,6 +3544,10 @@ export class Guild {
     this.presences = new PresenceManager(client, this.id);
     this.bans = new GuildBanManager(client, this.id);
     this.invites = new GuildInviteManager(client, this.id);
+    // The guild's scheduled events are a manager, as the reference answers
+    // them: a cache the gateway fills plus the routes that create and change
+    // an event, so a bot schedules from the guild it belongs to.
+    this.scheduledEvents = new GuildScheduledEventManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -4155,14 +4238,10 @@ export class Guild {
     for (const t of data ?? []) { out.push(new Template(t)); }
     return out;
   }
+  // Every scheduled event of the guild, keyed by id, through the manager that
+  // owns the cache and the route.
   fetchScheduledEvents(): Collection {
-    const data: any = this.client.rest.get(Routes.guildScheduledEvents(this.id));
-    const out: Collection = new Collection();
-    for (const event of data ?? []) {
-      const struct = new GuildScheduledEvent(this.client, event);
-      out.set(struct.id, struct);
-    }
-    return out;
+    return this.scheduledEvents.fetch();
   }
   // The route the reference's `guild.autoModerationRules.create()` takes: the
   // same rename table as a rule edit, a POST to the guild's rules, and the reason
@@ -5157,6 +5236,40 @@ export class Poll {
   }
 }
 
+// The subscribers of a scheduled event, keyed by user id: the user resolved
+// through the client's cache and the member (when Discord sends one) as a
+// GuildMember of the event's guild.
+fn scheduledEventSubscribers(client: any, guildId: string, eventId: string,
+                             options: any): Collection {
+  const query: string[] = [];
+  if (options !== null && options !== undefined) {
+    if (options.limit !== undefined) { query.push("limit=" + String(options.limit)); }
+    if (options.withMember !== undefined) {
+      query.push("with_member=" + (options.withMember ? "true" : "false"));
+    }
+    if (options.before !== undefined) { query.push("before=" + String(options.before)); }
+    if (options.after !== undefined) { query.push("after=" + String(options.after)); }
+  }
+  const data: any = client.rest.get(
+    Routes.guildScheduledEventUsers(guildId, eventId),
+    query.length === 0 ? null : { query: query.join("&") });
+  const out: Collection = new Collection();
+  for (const raw of data ?? []) {
+    const user: any = client._resolveUser(raw.user);
+    let member: any = null;
+    if (raw.member !== undefined && raw.member !== null) {
+      raw.member.user = raw.user;
+      member = new GuildMember(client, guildId, raw.member);
+    }
+    out.set(user.id, {
+      guildScheduledEventId: raw.guild_scheduled_event_id ?? eventId,
+      user: user,
+      member: member,
+    });
+  }
+  return out;
+}
+
 export class GuildScheduledEvent {
   client: any;
   raw: any;
@@ -5171,31 +5284,81 @@ export class GuildScheduledEvent {
   privacyLevel: number;
   status: number;
   entityType: number;
+  entityId: string;
   entityMetadata: any;
   image: any;
   userCount: number;
+  recurrenceRule: any;
+  creator: any;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.channelId = data.channel_id ?? "";
-    this.creatorId = data.creator_id ?? "";
-    this.name = data.name;
-    this.description = data.description ?? "";
-    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time ?? null);
-    this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time ?? null);
-    // Every field below is optional in a partial payload (a gateway event can
-    // carry only the fields that changed), and an undefined in a typed field is
-    // a process death rather than a missing value.
-    this.privacyLevel = data.privacy_level ?? 0;
-    this.status = data.status ?? 0;
-    this.entityType = data.entity_type ?? 0;
-    this.entityMetadata = optional(data, "entity_metadata", null);
-    this.image = optional(data, "image", null);
-    this.userCount = data.user_count ?? 0;
+    this.id = data.id ?? "";
+    this.guildId = data.guild_id ?? "";
+    this.channelId = "";
+    this.creatorId = "";
+    this.name = "";
+    this.description = "";
+    this.scheduledStartTimestamp = 0;
+    this.scheduledEndTimestamp = 0;
+    this.privacyLevel = 0;
+    this.status = 0;
+    this.entityType = 0;
+    this.entityId = "";
+    this.entityMetadata = null;
+    this.image = null;
+    this.userCount = 0;
+    this.recurrenceRule = null;
+    this.creator = null;
+    this._patch(data);
   }
+
+  // A gateway frame can carry only the fields that changed, and an edit's
+  // answer can omit the ones it did not touch: an absent field keeps what the
+  // event already had, and a nullable field clears with a null.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (hasKey(data, "channel_id")) {
+      this.channelId = data.channel_id === null ? "" : data.channel_id;
+    }
+    if (hasKey(data, "creator_id")) {
+      this.creatorId = data.creator_id === null ? "" : data.creator_id;
+    }
+    if (present(data, "name")) { this.name = data.name; }
+    if (hasKey(data, "description")) {
+      this.description = data.description === null ? "" : data.description;
+    }
+    if (present(data, "scheduled_start_time")) {
+      this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time);
+    }
+    if (hasKey(data, "scheduled_end_time")) {
+      this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time);
+    }
+    if (present(data, "privacy_level")) { this.privacyLevel = data.privacy_level; }
+    if (present(data, "status")) { this.status = data.status; }
+    if (present(data, "entity_type")) { this.entityType = data.entity_type; }
+    if (hasKey(data, "entity_id")) {
+      this.entityId = data.entity_id === null ? "" : data.entity_id;
+    }
+    if (hasKey(data, "entity_metadata")) { this.entityMetadata = data.entity_metadata; }
+    if (hasKey(data, "image")) { this.image = data.image; }
+    if (present(data, "user_count")) { this.userCount = data.user_count; }
+    if (hasKey(data, "recurrence_rule")) {
+      this.recurrenceRule = scheduledEventRecurrence(data.recurrence_rule);
+    }
+    if (present(data, "creator")) {
+      this.creator = this.client === null ? null : this.client._resolveUser(data.creator);
+    } else if (hasKey(data, "creator_id") && this.client !== null && this.creatorId !== "") {
+      this.creator = this.client.users.get(this.creatorId) ?? null;
+    }
+  }
+
+  // A partial event is one Discord sent without a name (an audit-log target or
+  // a gateway frame that carried only the changed fields); the tree's absent
+  // string reads empty, so that is the question.
+  get partial(): boolean { return this.name === ""; }
 
   // Where the event is: the channel it is held in and the guild it belongs to,
   // resolved through the client's caches the way discord.js resolves them.
@@ -5222,34 +5385,28 @@ export class GuildScheduledEvent {
     return "https://discord.com/events/" + this.guildId + "/" + this.id;
   }
 
+  // When concatenated with a string, an event reads as its own link, the way
+  // the reference answers it.
+  toString(): string { return this.url; }
+
 
   // Editing a scheduled event is one PATCH. discord.js renames the caller's
   // fields to the API's own and sends the instants as ISO strings, and answers
-  // the event so a caller can read the change back.
+  // the event so a caller can read the change back. When the guild is cached
+  // the edit goes through its manager, so the cache holds the same object.
   edit(options: any, reason: string = ""): GuildScheduledEvent {
-    const body: any = {};
-    if (options.name !== undefined) { body.name = options.name; }
-    if (options.description !== undefined) { body.description = options.description; }
-    if (options.status !== undefined) { body.status = options.status; }
-    if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
-    if (options.entityType !== undefined) { body.entity_type = options.entityType; }
-    if (options.entityMetadata !== undefined) { body.entity_metadata = options.entityMetadata; }
-    if (options.channelId !== undefined) { body.channel_id = options.channelId; }
-    if (options.scheduledStartTime !== undefined) {
-      body.scheduled_start_time = incidentInstant(options.scheduledStartTime);
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.scheduledEvents !== undefined) {
+      const opts: any = {};
+      for (const key of Object.keys(options)) { opts[key] = options[key]; }
+      if (reason !== "" && opts.reason === undefined) { opts.reason = reason; }
+      return guild.scheduledEvents.edit(this.id, opts);
     }
-    if (options.scheduledEndTime !== undefined) {
-      body.scheduled_end_time = incidentInstant(options.scheduledEndTime);
-    }
+    const body: any = scheduledEventBody(options);
     const data: any = this.client.rest.patch(
       Routes.guildScheduledEvent(this.guildId, this.id),
       { body: body, reason: reason });
-    this.raw = data;
-    if (data.name !== undefined) { this.name = data.name; }
-    if (data.status !== undefined) { this.status = data.status; }
-    if (data.entity_metadata !== undefined) {
-      this.entityMetadata = data.entity_metadata;
-    }
+    this._patch(data);
     return this;
   }
 
@@ -5323,23 +5480,243 @@ export class GuildScheduledEvent {
     return url;
   }
 
+  // Re-reading the event asks for its subscriber count, as the reference does,
+  // and goes through the guild's manager when the guild is cached so the cache
+  // holds the same object.
   fetch(options: any = null): GuildScheduledEvent {
-    const data = this.client.rest.get(
-      Routes.guildScheduledEvent(this.guildId, this.id), fetchOptions(options));
-    this.raw = data;
-    this.name = data.name;
-    this.status = data.status;
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.scheduledEvents !== undefined) {
+      let force: boolean = true;
+      if (kind options === "boolean") { force = options; }
+      else if (options !== null && options !== undefined && options.force !== undefined) {
+        force = options.force;
+      }
+      return guild.scheduledEvents.fetch({ guildScheduledEvent: this.id, force: force });
+    }
+    const opts: any = fetchOptions(options);
+    const query: string = "with_user_count=true";
+    const data: any = opts === null
+      ? this.client.rest.get(Routes.guildScheduledEvent(this.guildId, this.id),
+          { query: query })
+      : this.client.rest.get(Routes.guildScheduledEvent(this.guildId, this.id),
+          { query: query, signal: opts.signal });
+    this._patch(data);
     return this;
   }
 
-  delete(): any {
-    return this.client.rest.delete(
-      Routes.guildScheduledEvent(this.guildId, this.id));
+  // Deleting removes the event from the guild's cache when the guild is known,
+  // and answers the event itself, which is what the reference hands back.
+  delete(): GuildScheduledEvent {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.scheduledEvents !== undefined) {
+      guild.scheduledEvents.delete(this.id);
+    } else {
+      this.client.rest.delete(Routes.guildScheduledEvent(this.guildId, this.id));
+    }
+    return this;
   }
 
-  fetchSubscribers(): any {
-    return this.client.rest.get(
-      Routes.guildScheduledEventUsers(this.guildId, this.id));
+  // The subscribers of the event, keyed by user id, each with the user and
+  // (when Discord sends it) the member in this guild.
+  fetchSubscribers(options: any = null): Collection {
+    return scheduledEventSubscribers(this.client, this.guildId, this.id, options);
+  }
+
+  // An invite to the event: in the event's own channel, or in the channel the
+  // caller names for an external event, which has none. The link carries the
+  // event id so Discord shows the event on the invite.
+  createInviteURL(options: any = null): string {
+    let channelId: string = this.channelId;
+    if (this.entityType === GuildScheduledEventEntityType.External) {
+      if (options === null || options.channel === undefined || options.channel === null) {
+        throw new Error(
+          "GuildScheduledEvent.createInviteURL: an external event needs a channel");
+      }
+      channelId = kind options.channel === "string" ? options.channel : options.channel.id;
+    }
+    if (channelId === "") {
+      throw new Error("GuildScheduledEvent.createInviteURL: the event has no channel");
+    }
+    const body: any = {};
+    let reason: string = "";
+    if (options !== null) {
+      if (options.maxAge !== undefined) { body.max_age = options.maxAge; }
+      if (options.maxUses !== undefined) { body.max_uses = options.maxUses; }
+      if (options.temporary !== undefined) { body.temporary = options.temporary; }
+      if (options.unique !== undefined) { body.unique = options.unique; }
+      if (options.reason !== undefined) { reason = options.reason; }
+    }
+    const data: any = this.client.rest.post(Routes.channelInvites(channelId),
+      { body: body, reason: reason });
+    return "https://discord.gg/" + (data.code ?? "") + "?event=" + this.id;
+  }
+}
+
+// Where a guild's scheduled events live: the cache the gateway and every fetch
+// fill, and the routes that create, change and remove an event. discord.js
+// answers `guild.scheduledEvents` as this manager, so a bot creates an event
+// from the guild it belongs to rather than from a bare route.
+export class GuildScheduledEventManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  // The guild the manager belongs to, out of the cache; a guild this client has
+  // never seen answers null, the same way `GuildScheduledEvent#guild` does.
+  get guild(): any {
+    if (this.client === null) { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // A scheduled event is named by its id or by the structure itself; the
+  // reference resolves both, and an empty answer means "nothing to act on".
+  resolveId(event: any): string {
+    if (event === null || event === undefined) { return ""; }
+    if (kind event === "string") { return event; }
+    return event.id ?? "";
+  }
+
+  // The channel an event names: a bare id passes through, and a channel
+  // structure answers its own id.
+  resolveChannelId(channel: any): string {
+    if (channel === null || channel === undefined) { return ""; }
+    if (kind channel === "string") { return channel; }
+    return channel.id ?? "";
+  }
+
+  // Creating an event is one POST. An external event has no channel and says
+  // where it is in `entity_metadata.location`; a voice or stage event names its
+  // channel and carries no metadata. The reference enforces both before the
+  // request, and so does this.
+  create(options: any): GuildScheduledEvent {
+    const body: any = scheduledEventBody(options);
+    if (options.entityType === GuildScheduledEventEntityType.External) {
+      if (options.channel !== undefined) { body.channel_id = null; }
+      const location: any = options.entityMetadata === undefined ||
+          options.entityMetadata === null
+        ? undefined : options.entityMetadata.location;
+      body.entity_metadata = location === undefined ? {} : { location: location };
+    } else {
+      const channelId: string = this.resolveChannelId(options.channel ?? options.channelId);
+      if (channelId === "") {
+        throw new Error(
+          "GuildScheduledEventManager.create: a voice or stage event needs a channel");
+      }
+      body.channel_id = channelId;
+      if (options.entityMetadata !== undefined) { body.entity_metadata = null; }
+    }
+    const data: any = this.client.rest.post(
+      Routes.guildScheduledEvents(this.guildId),
+      { body: body, reason: options.reason ?? "" });
+    const event = new GuildScheduledEvent(this.client, data);
+    this.cache.set(event.id, event);
+    return event;
+  }
+
+  // One event by id, or every event of the guild keyed by id. The reference
+  // asks for the subscriber count unless the caller says no, and answers a
+  // cached event unless `force` is set.
+  fetch(options: any = {}): any {
+    const opts: any = options === null || options === undefined ? {} : options;
+    let target: any = opts;
+    let force: boolean = false;
+    let cache: boolean = true;
+    let withUserCount: boolean = true;
+    if (kind opts === "object") {
+      if (opts.guildScheduledEvent !== undefined) { target = opts.guildScheduledEvent; }
+      if (opts.force === true) { force = true; }
+      if (opts.cache === false) { cache = false; }
+      if (opts.withUserCount !== undefined) { withUserCount = opts.withUserCount; }
+    }
+    const id: string = this.resolveId(target);
+    const query: string = "with_user_count=" + (withUserCount ? "true" : "false");
+    if (id !== "") {
+      if (!force) {
+        const held: any = this.cache.get(id);
+        if (held !== undefined) { return held; }
+      }
+      const data: any = this.client.rest.get(
+        Routes.guildScheduledEvent(this.guildId, id), { query: query });
+      if (cache) {
+        const held: any = this.cache.get(id);
+        if (held !== undefined) {
+          held._patch(data);
+          return held;
+        }
+      }
+      const event = new GuildScheduledEvent(this.client, data);
+      if (cache) { this.cache.set(event.id, event); }
+      return event;
+    }
+    const data: any = this.client.rest.get(
+      Routes.guildScheduledEvents(this.guildId), { query: query });
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      let event: any = null;
+      if (cache) {
+        const held: any = this.cache.get(raw.id ?? "");
+        if (held !== undefined) {
+          held._patch(raw);
+          event = held;
+        }
+      }
+      if (event === null) {
+        event = new GuildScheduledEvent(this.client, raw);
+        if (cache) { this.cache.set(event.id, event); }
+      }
+      out.set(event.id, event);
+    }
+    return out;
+  }
+
+  // Editing through the manager answers the object the cache holds, so a
+  // handler holding the event across an edit reads the new name either way.
+  edit(event: any, options: any): GuildScheduledEvent {
+    const id: string = this.resolveId(event);
+    if (id === "") {
+      throw new Error("GuildScheduledEventManager.edit: no scheduled event to edit");
+    }
+    const body: any = scheduledEventBody(options);
+    const data: any = this.client.rest.patch(
+      Routes.guildScheduledEvent(this.guildId, id),
+      { body: body, reason: options.reason ?? "" });
+    const held: any = this.cache.get(id);
+    if (held !== undefined) {
+      held._patch(data);
+      return held;
+    }
+    const fresh = new GuildScheduledEvent(this.client, data);
+    this.cache.set(fresh.id, fresh);
+    return fresh;
+  }
+
+  // Deleting answers nothing and leaves the cache: the reference's own
+  // signature has no value to hand back, and an event that is gone must not
+  // still be here.
+  delete(event: any, reason: string = ""): void {
+    const id: string = this.resolveId(event);
+    if (id === "") {
+      throw new Error("GuildScheduledEventManager.delete: no scheduled event to delete");
+    }
+    this.client.rest.delete(Routes.guildScheduledEvent(this.guildId, id),
+      { reason: reason });
+    this.cache.delete(id);
+  }
+
+  // The subscribers of one event, keyed by user id, each with the user and
+  // (when Discord sends it) the member in this guild.
+  fetchSubscribers(event: any, options: any = null): Collection {
+    const id: string = this.resolveId(event);
+    if (id === "") {
+      throw new Error(
+        "GuildScheduledEventManager.fetchSubscribers: no scheduled event to fetch subscribers for");
+    }
+    return scheduledEventSubscribers(this.client, this.guildId, id, options);
   }
 }
 

@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 126 |
-| class members | 1707 |
-| case files under `tests/cases/` | 53 |
-| case areas | 456 |
-| assertions | 3884 |
+| exported classes in `src/` | 127 |
+| class members | 1726 |
+| case files under `tests/cases/` | 54 |
+| case areas | 465 |
+| assertions | 4012 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 75 |
-| reference members not here | 297 |
+| reference classes present here | 76 |
+| reference members not here | 290 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **75 of those classes exist here, and 297 members the
+and 1843 declared members. **76 of those classes exist here, and 290 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -821,6 +821,65 @@ the structure `fetchOnboarding()` answered, so a fetched flow can be edited and
 sent back. Each prompt needs an id; a new one gets a generated id because
 Discord requires the field even for a prompt it will replace.
 
+### Scheduled events
+
+A guild's events are a manager on the guild, the way discord.js answers them:
+
+```tandem
+const event = guild.scheduledEvents.create({
+  name: "Game night",
+  privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
+  entityType: GuildScheduledEventEntityType.Voice,
+  channel: voiceChannel,                       // a channel or its id
+  scheduledStartTime: new Date("2024-03-01T18:00:00Z"),
+  scheduledEndTime: new Date("2024-03-01T20:00:00Z"),
+  description: "bring snacks",
+  reason: "scheduling",
+});
+
+const external = guild.scheduledEvents.create({
+  name: "Meetup in the park",
+  privacyLevel: 2,
+  entityType: GuildScheduledEventEntityType.External,
+  entityMetadata: { location: "the park" },
+  scheduledStartTime: 1709316000000,
+});
+
+guild.scheduledEvents.fetch();                  // Collection keyed by id
+guild.scheduledEvents.fetch(event.id);          // one event, cached unless { force: true }
+guild.scheduledEvents.edit(event, { name: "Game night!" });
+guild.scheduledEvents.delete(event.id, "cancelled");
+guild.scheduledEvents.fetchSubscribers(event.id, { limit: 50, withMember: true });
+
+event.entityId; event.recurrenceRule; event.creator; event.partial;
+event.toString();                               // https://discord.com/events/<guild>/<event>
+event.createInviteURL();                        // https://discord.gg/<code>?event=<event>
+event.fetchSubscribers();                       // Collection keyed by user id
+```
+
+`guild.scheduledEvents` is a `GuildScheduledEventManager` whose `cache` holds
+every event it has read, and `guild.fetchScheduledEvents()` is the same list.
+`fetch()` asks for subscriber counts unless `{ withUserCount: false }`, and
+answers a cached event unless `{ force: true }`; `{ cache: false }` leaves the
+cache alone. `create()` and `edit()` rename the caller's camelCase options to
+the API's keys and send the instants as ISO strings; an external event carries
+`entityMetadata.location` and no channel, while a voice or stage event names its
+channel and is refused before any request when it has none. A recurrence rule
+takes `{ startAt, frequency, interval, byWeekday, byNWeekday, byMonth,
+byMonthDay }` and reads back as `{ startAt, startTimestamp, endAt, endTimestamp,
+frequency, interval, byWeekday, byNWeekday, byMonth, byMonthDay, byYearDay,
+count }`; `recurrenceRule: null` clears it. `edit()` patches the cached event
+and answers it, and `delete()` removes it from the cache.
+
+An event's `fetchSubscribers()` and the manager's answer a `Collection` keyed by
+user id, each entry `{ guildScheduledEventId, user, member }` with the user
+resolved through the client's cache and the member a `GuildMember` of the
+event's guild when Discord sends one. `createInviteURL(options)` posts an invite
+in the event's own channel, or in `options.channel` for an external event, and
+answers the link with the event id on it. `partial` is true for an event Discord
+sent without a name, and `_patch` keeps the fields a partial frame did not
+carry.
+
 ### Selling something
 
 Monetization is two questions: what the application sells, and who owns one.
@@ -1114,7 +1173,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |

@@ -1534,6 +1534,7 @@ export class Discord extends Client {
   static TextDisplay: any = null;
   static WebhookClient: any = null;
   static GuildScheduledEvent: any = null;
+  static GuildScheduledEventManager: any = null;
   static GuildOnboarding: any = null;
   static GuildOnboardingPrompt: any = null;
   static GuildOnboardingPromptOption: any = null;
