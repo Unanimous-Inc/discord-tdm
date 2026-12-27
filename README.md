@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 138 |
-| class members | 1875 |
-| case files under `tests/cases/` | 59 |
-| case areas | 509 |
-| assertions | 4630 |
+| exported classes in `src/` | 140 |
+| class members | 1900 |
+| case files under `tests/cases/` | 60 |
+| case areas | 515 |
+| assertions | 4718 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 87 |
-| reference members not here | 288 |
+| reference classes present here | 89 |
+| reference members not here | 287 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **87 of those classes exist here, and 288 members the
+and 1843 declared members. **89 of those classes exist here, and 287 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -1045,6 +1045,41 @@ webhook settings — with `iconURL()`/`coverURL()`, `guild` out of the cache,
 other flags field in this tree; `SKUFlagsBitField` is the helper that reads it.
 The enums are `SKUType`, `SKUFlags`, `EntitlementType` and `EntitlementOwnerType`.
 
+### Subscriptions
+
+A subscription is who is paying for a SKU and when the current period runs.
+`client.application.subscriptions` is the `SubscriptionManager` that reads them:
+
+```tandem
+const one = bot.application.subscriptions.fetch({
+  sku: pro.id, subscriptionId: subId,
+});
+one.status;                    // SubscriptionStatus: 0 active, 1 ending, 2 inactive
+one.currentPeriodEndAt;        // a Date
+one.canceledAt;                // a Date, or null when it was never canceled
+one.renewalSkuIds;             // what the user will be subscribed to at renewal
+
+const page = bot.application.subscriptions.fetch({
+  sku: pro.id, user: person.id, limit: 10, before: lastId,
+});
+for (const sub of page.values()) {
+  sub.skuIds; sub.entitlementIds; sub.country;
+}
+```
+
+`fetch({ sku, subscriptionId })` GETs `/skus/{sku}/subscriptions/{id}` and
+answers a `Subscription`, cached in `subscriptions.cache`; `fetch({ sku, user,
+before, after, limit })` GETs `/skus/{sku}/subscriptions` and answers a
+`Collection` keyed by subscription id. `sku` and `user` take a structure or an
+id, and the query goes out in the reference's order — `limit`, `user_id`,
+`sku_id`, `before`, `after` — with the SKU named in the query as well as the
+route. `{ cache: false }` leaves the cache alone; a missing or non-object
+option and a missing SKU are refused before any request. `Subscription` carries
+`id`, `userId`, `skuIds`, `entitlementIds`, `renewalSkuIds`, the period bounds
+as `currentPeriodStartTimestamp`/`currentPeriodEndTimestamp` and as
+`currentPeriodStartAt`/`currentPeriodEndAt` Dates, `status`, `canceledTimestamp`
+and `canceledAt`, and `country`.
+
 ### Application emojis
 
 An application's own emojis belong to the bot rather than to a guild, so they
@@ -1376,7 +1411,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
@@ -1424,7 +1459,8 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   `client.application.entitlements` is an `EntitlementManager` with `fetch`,
   `createTest`, `deleteTest` and `consume`, `client.application.emojis` is an
   `ApplicationEmojiManager` with `create`, `fetch`, `edit`, `delete` and
-  `fetchAuthor`, and
+  `fetchAuthor`, `client.application.subscriptions` is a `SubscriptionManager`
+  with `fetch`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list

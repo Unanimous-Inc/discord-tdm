@@ -7496,11 +7496,13 @@ export class ClientApplication {
   eventWebhooksTypes: any[] = [];
   entitlements: EntitlementManager;
   emojis: ApplicationEmojiManager;
+  subscriptions: SubscriptionManager;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.entitlements = new EntitlementManager(client);
     this.emojis = new ApplicationEmojiManager(this);
+    this.subscriptions = new SubscriptionManager(client);
     this._patch(data);
   }
 
@@ -7932,6 +7934,165 @@ export class ApplicationEmojiManager {
     const data: any = this.client.rest.get(
       Routes.applicationEmoji(this.applicationId, id));
     return this._add(data, true).author;
+  }
+}
+
+// A subscription to a SKU: who subscribed, which SKUs and entitlements it
+// grants, when the current period runs and whether it renews. discord.js
+// answers it as `Subscription`; this tree had no structure for it, so a bot
+// ported from the reference had no `client.application.subscriptions` to read.
+export class Subscription {
+  client: any;
+  id: string;
+  userId: string;
+  skuIds: string[] = [];
+  entitlementIds: string[] = [];
+  renewalSkuIds: any = null;
+  currentPeriodStartTimestamp: number = 0;
+  currentPeriodEndTimestamp: number = 0;
+  status: number = 0;
+  canceledTimestamp: any = null;
+  country: any = null;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.id = data.id;
+    this.userId = optional(data, "user_id", "");
+    this._patch(data);
+  }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    if (hasKey(data, "user_id")) {
+      this.userId = data.user_id === null ? "" : data.user_id;
+    }
+    if (hasKey(data, "sku_ids")) {
+      this.skuIds = data.sku_ids === null ? [] : data.sku_ids;
+    }
+    if (hasKey(data, "entitlement_ids")) {
+      this.entitlementIds = data.entitlement_ids === null ? [] : data.entitlement_ids;
+    }
+    if (hasKey(data, "renewal_sku_ids")) {
+      this.renewalSkuIds = data.renewal_sku_ids === null ? null : data.renewal_sku_ids;
+    }
+    if (hasKey(data, "current_period_start")) {
+      this.currentPeriodStartTimestamp = parseTimestamp(data.current_period_start);
+    }
+    if (hasKey(data, "current_period_end")) {
+      this.currentPeriodEndTimestamp = parseTimestamp(data.current_period_end);
+    }
+    if (present(data, "status")) { this.status = data.status; }
+    if (hasKey(data, "canceled_at")) {
+      this.canceledTimestamp = data.canceled_at === null ||
+        data.canceled_at === undefined ? null : parseTimestamp(data.canceled_at);
+    }
+    if (hasKey(data, "country")) {
+      this.country = data.country === null || data.country === undefined
+        ? null : data.country;
+    }
+  }
+
+  // The cancel instant as a Date, or null when the subscription was never
+  // canceled; the period bounds are always Dates.
+  get canceledAt(): any {
+    return this.canceledTimestamp === null ? null : new Date(this.canceledTimestamp);
+  }
+
+  get currentPeriodStartAt(): any {
+    return new Date(this.currentPeriodStartTimestamp);
+  }
+
+  get currentPeriodEndAt(): any {
+    return new Date(this.currentPeriodEndTimestamp);
+  }
+
+  toString(): string { return "Subscription(" + this.id + ")"; }
+}
+
+// An application's subscriptions: the cache the manager fills and the two
+// reads that ask Discord for one or a page. discord.js reaches them through
+// `client.application.subscriptions`; this tree had no manager for them.
+export class SubscriptionManager {
+  client: any;
+  cache: Collection = new Collection();
+
+  constructor(client: any) {
+    this.client = client;
+  }
+
+  resolveId(subscription: any): string {
+    if (subscription === null || subscription === undefined) { return ""; }
+    if (kind subscription === "string") { return subscription; }
+    return subscription.id ?? "";
+  }
+
+  resolve(subscription: any): any {
+    const id: string = this.resolveId(subscription);
+    if (id === "") { return undefined; }
+    return this.cache.get(id);
+  }
+
+  resolveSkuId(sku: any): string {
+    if (sku === null || sku === undefined) { return ""; }
+    if (kind sku === "string") { return sku; }
+    return sku.id ?? "";
+  }
+
+  resolveUserId(user: any): string {
+    if (user === null || user === undefined) { return ""; }
+    if (kind user === "string") { return user; }
+    return user.id ?? "";
+  }
+
+  _add(data: any, cache: boolean = true): Subscription {
+    const id: string = data.id ?? "";
+    const held: any = this.cache.get(id);
+    if (held !== undefined) {
+      held._patch(data);
+      return held;
+    }
+    const subscription = new Subscription(this.client, data);
+    if (cache) { this.cache.set(subscription.id, subscription); }
+    return subscription;
+  }
+
+  // One subscription by id for a SKU, or a page of them for a SKU and a user.
+  // The reference's own option names: `sku`, `subscriptionId`, `user`,
+  // `before`, `after`, `limit`, `cache`. The query is sent in the reference's
+  // order — limit, user_id, sku_id, before, after — with the SKU named in the
+  // query as well as the route.
+  fetch(options: any = null): any {
+    if (options === null || options === undefined || kind options !== "object") {
+      throw "SubscriptionManager.fetch: options must be an object with a sku";
+    }
+    const skuId: string = this.resolveSkuId(options.sku);
+    if (skuId === "") {
+      throw "SubscriptionManager.fetch: sku must be a SKU or its id";
+    }
+    let cache: boolean = true;
+    if (options.cache === false) { cache = false; }
+    const subscriptionId: string = options.subscriptionId === undefined ||
+      options.subscriptionId === null ? "" : String(options.subscriptionId);
+    if (subscriptionId !== "") {
+      const data: any = this.client.rest.get(
+        Routes.skuSubscription(skuId, subscriptionId));
+      return this._add(data, cache);
+    }
+    const parts: string[] = [];
+    if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
+    const userId: string = this.resolveUserId(options.user);
+    if (userId !== "") { parts.push("user_id=" + userId); }
+    parts.push("sku_id=" + skuId);
+    if (options.before !== undefined) { parts.push("before=" + options.before); }
+    if (options.after !== undefined) { parts.push("after=" + options.after); }
+    const opts: any = { query: parts.join("&") };
+    const data: any = this.client.rest.get(Routes.skuSubscriptions(skuId), opts);
+    const out: Collection = new Collection();
+    for (const item of data ?? []) {
+      const subscription: Subscription = this._add(item, cache);
+      out.set(subscription.id, subscription);
+    }
+    return out;
   }
 }
 

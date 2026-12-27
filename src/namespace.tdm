@@ -12,7 +12,7 @@ import {
   GuildScheduledEventManager,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
   ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, Entitlement,
-  ApplicationEmoji, ApplicationEmojiManager,
+  ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   StageInstance, StageInstanceManager, AutoModerationRule, AutoModerationRuleManager,
   AutoModerationActionExecution, WebhookClient, ThreadMember, AuditLogEntry,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
@@ -62,6 +62,8 @@ Discord.SKUFlagsBitField = SKUFlagsBitField;
 Discord.Entitlement = Entitlement;
 Discord.ApplicationEmoji = ApplicationEmoji;
 Discord.ApplicationEmojiManager = ApplicationEmojiManager;
+Discord.Subscription = Subscription;
+Discord.SubscriptionManager = SubscriptionManager;
 Discord.Voice = VoiceChannel;
 Discord.Attachment = Attachment;
 Discord.Emoji = Emoji;

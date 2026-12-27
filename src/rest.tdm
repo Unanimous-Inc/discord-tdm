@@ -31,6 +31,11 @@ export const Routes = {
   applicationEmojis: (id: string): string => "/applications/" + id + "/emojis",
   applicationEmoji: (id: string, emojiId: string): string =>
     "/applications/" + id + "/emojis/" + emojiId,
+  // A SKU's subscriptions: who is subscribed to it, and one of them by id.
+  skuSubscriptions: (skuId: string): string =>
+    "/skus/" + skuId + "/subscriptions",
+  skuSubscription: (skuId: string, subscriptionId: string): string =>
+    "/skus/" + skuId + "/subscriptions/" + subscriptionId,
 
   channel: (id: string): string => "/channels/" + id,
   channelMessages: (id: string): string => "/channels/" + id + "/messages",

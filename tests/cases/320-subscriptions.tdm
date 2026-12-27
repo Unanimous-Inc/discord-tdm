@@ -1,0 +1,294 @@
+// Subscriptions: `client.application.subscriptions` as a `SubscriptionManager`,
+// the `Subscription` structure it caches, the `SubscriptionStatus` enum and the
+// two `/skus/{id}/subscriptions` routes.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/320-subscriptions.tdm
+//
+// discord.js answers an application's subscriptions through
+// `client.application.subscriptions` — a manager whose `fetch` reads one
+// subscription by `{ sku, subscriptionId }` or a page by `{ sku, user, before,
+// after, limit }`, caching `Subscription` structures. This tree had no manager
+// and no structure for them, so a bot ported from the reference had no
+// `application.subscriptions.fetch()` to call. These areas pin the structure,
+// the manager, the query and the cache.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  ClientApplication, Subscription, SubscriptionManager, SKU,
+} from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+import { SubscriptionStatus } from "../../src/constants.tdm";
+
+const APP = "300000000000000001";
+const SKU_ID = "400000000000000001";
+const SUB = "800000000000000001";
+const SUB_B = "800000000000000002";
+const USER_ID = "600000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  client.applicationId = APP;
+  return { client: client, fake: fake };
+}
+
+fn withApplication(): any {
+  const wire: any = wired();
+  const app: any = new ClientApplication(wire.client, { id: APP, name: "Builds" });
+  wire.client.application = app;
+  wire.client.applicationId = app.id;
+  wire.app = app;
+  return wire;
+}
+
+fn subscriptionData(extra: any = null): any {
+  const out: any = {
+    id: SUB, user_id: USER_ID,
+    sku_ids: [SKU_ID], entitlement_ids: ["500000000000000001"],
+    renewal_sku_ids: [SKU_ID],
+    current_period_start: "2024-01-01T00:00:00+00:00",
+    current_period_end: "2024-02-01T00:00:00+00:00",
+    status: 0, canceled_at: null, country: "PK",
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("wiring", () => {
+    const wire: any = withApplication();
+    const app: any = wire.app;
+    check(app.subscriptions is SubscriptionManager,
+      "client.application.subscriptions is a SubscriptionManager");
+    check(app.subscriptions.client === wire.client, "the manager names its client");
+    check(app.subscriptions.cache is Collection, "its cache is a Collection");
+    check(Discord.Subscription === Subscription, "Discord.Subscription");
+    check(Discord.SubscriptionManager === SubscriptionManager,
+      "Discord.SubscriptionManager");
+    eq(SubscriptionStatus.Active, 0, "SubscriptionStatus.Active");
+    eq(SubscriptionStatus.Ending, 1, "SubscriptionStatus.Ending");
+    eq(SubscriptionStatus.Inactive, 2, "SubscriptionStatus.Inactive");
+    eq(Routes.skuSubscriptions(SKU_ID), "/skus/" + SKU_ID + "/subscriptions",
+      "the collection route");
+    eq(Routes.skuSubscription(SKU_ID, SUB),
+      "/skus/" + SKU_ID + "/subscriptions/" + SUB, "the subscription route");
+  });
+
+  await area("subscription-fields", () => {
+    const wire: any = withApplication();
+    const sub: any = new Subscription(wire.client, subscriptionData());
+    check(sub is Subscription, "a Subscription");
+    eq(sub.id, SUB, "the id");
+    eq(sub.userId, USER_ID, "the user id");
+    eq(sub.skuIds, [SKU_ID], "the SKU ids");
+    eq(sub.entitlementIds, ["500000000000000001"], "the entitlement ids");
+    eq(sub.renewalSkuIds, [SKU_ID], "the renewal SKU ids");
+    eq(sub.currentPeriodStartTimestamp, 1704067200000,
+      "the period start as epoch milliseconds");
+    eq(sub.currentPeriodEndTimestamp, 1706745600000,
+      "the period end as epoch milliseconds");
+    eq(sub.currentPeriodStartAt.toISOString(), "2024-01-01T00:00:00.000Z",
+      "the period start as a Date");
+    eq(sub.currentPeriodEndAt.toISOString(), "2024-02-01T00:00:00.000Z",
+      "the period end as a Date");
+    eq(sub.status, 0, "the status");
+    eq(sub.canceledTimestamp, null, "no cancel instant");
+    eq(sub.canceledAt, null, "and no cancel Date");
+    eq(sub.country, "PK", "the country");
+    eq(sub.toString(), "Subscription(" + SUB + ")", "toString names the id");
+
+    const canceled: any = new Subscription(wire.client, subscriptionData({
+      status: 1, canceled_at: "2024-01-15T12:00:00+00:00", renewal_sku_ids: null,
+    }));
+    eq(canceled.status, 1, "an ending subscription says so");
+    eq(canceled.canceledTimestamp, 1705320000000, "the cancel instant");
+    eq(canceled.canceledAt.toISOString(), "2024-01-15T12:00:00.000Z",
+      "and its Date");
+    eq(canceled.renewalSkuIds, null, "no renewal SKUs");
+
+    // A partial payload keeps the defaults rather than stopping on undefined.
+    const bare: any = new Subscription(wire.client, { id: SUB });
+    eq(bare.userId, "", "no user id reads empty");
+    eq(bare.skuIds, [], "no SKU ids reads empty");
+    eq(bare.entitlementIds, [], "no entitlement ids reads empty");
+    eq(bare.renewalSkuIds, null, "no renewal SKUs reads null");
+    eq(bare.currentPeriodStartTimestamp, 0, "no period start reads 0");
+    eq(bare.currentPeriodEndTimestamp, 0, "no period end reads 0");
+    eq(bare.status, 0, "no status reads 0");
+    eq(bare.canceledTimestamp, null, "no cancel instant reads null");
+    eq(bare.country, null, "no country reads null");
+
+    // A partial patch keeps what it did not carry.
+    sub._patch({ status: 2, canceled_at: "2024-01-20T00:00:00+00:00" });
+    eq(sub.status, 2, "the status is patched");
+    eq(sub.canceledTimestamp, 1705708800000, "the cancel instant is patched");
+    eq(sub.userId, USER_ID, "the user it did not carry is untouched");
+    eq(sub.skuIds, [SKU_ID], "and so are the SKUs");
+    eq(sub.country, "PK", "and the country");
+  });
+
+  await area("manager-fetch-one", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.subscriptions;
+
+    wire.fake.answer(200, JSON.stringify(subscriptionData()));
+    const held: any = manager.fetch({ sku: SKU_ID, subscriptionId: SUB });
+    eq(wire.fake.last.method, "GET", "fetching one is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions/" + SUB,
+      "on the SKU's subscription route");
+    check(held is Subscription, "the answer is a Subscription");
+    check(manager.cache.get(SUB) === held, "cached in the manager");
+
+    // A SKU structure resolves to its id, and a re-read patches the same object.
+    const sku: any = new SKU(wire.client, {
+      id: SKU_ID, type: 5, application_id: APP, name: "Pro", slug: "pro", flags: 4,
+    });
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(subscriptionData({ status: 1 })));
+    const again: any = manager.fetch({ sku: sku, subscriptionId: SUB });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions/" + SUB,
+      "a SKU structure resolves to its id");
+    check(again === held, "and the cached object is patched in place");
+    eq(held.status, 1, "with the new status");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(subscriptionData({
+      id: "800000000000000003", status: 2,
+    })));
+    const uncached: any = manager.fetch({
+      sku: SKU_ID, subscriptionId: "800000000000000003", cache: false,
+    });
+    check(uncached is Subscription, "cache: false still answers the subscription");
+    eq(manager.cache.get("800000000000000003"), undefined,
+      "but leaves it out of the cache");
+  });
+
+  await area("manager-fetch-many", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.subscriptions;
+
+    wire.fake.answer(200, JSON.stringify([
+      subscriptionData(), subscriptionData({ id: SUB_B }),
+    ]));
+    const all: any = manager.fetch({ sku: SKU_ID });
+    eq(wire.fake.last.method, "GET", "fetching a page is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions?sku_id=" + SKU_ID,
+      "on the SKU's subscriptions route with the SKU in the query");
+    eq(all.size, 2, "both subscriptions keyed by id");
+    check(all.get(SUB) is Subscription, "each is a Subscription");
+    check(manager.cache.get(SUB) === all.get(SUB), "and cached");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([subscriptionData()]));
+    manager.fetch({
+      sku: SKU_ID, user: USER_ID, limit: 10,
+      before: "800000000000000009", after: "800000000000000000",
+    });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions?" +
+      "limit=10&user_id=" + USER_ID + "&sku_id=" + SKU_ID +
+      "&before=800000000000000009&after=800000000000000000",
+      "the reference's query order: limit, user, sku, before, after");
+
+    const user: any = wire.client._resolveUser({ id: USER_ID, username: "buyer" });
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([subscriptionData()]));
+    manager.fetch({ sku: SKU_ID, user: user });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions?" +
+      "user_id=" + USER_ID + "&sku_id=" + SKU_ID,
+      "a User structure resolves to its id");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([subscriptionData()]));
+    manager.fetch({ sku: SKU_ID, user: null });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/skus/" + SKU_ID + "/subscriptions?sku_id=" + SKU_ID,
+      "a null user leaves user_id out");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([subscriptionData({
+      id: "800000000000000004",
+    })]));
+    const uncached: any = manager.fetch({ sku: SKU_ID, cache: false });
+    eq(uncached.size, 1, "cache: false still answers the page");
+    eq(manager.cache.get("800000000000000004"), undefined,
+      "but does not cache it");
+  });
+
+  await area("manager-refusals", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.subscriptions;
+
+    let threw: boolean = false;
+    try { manager.fetch(); } catch (e) { threw = true; }
+    check(threw, "no options throws");
+    threw = false;
+    try { manager.fetch("x"); } catch (e) { threw = true; }
+    check(threw, "a non-object throws");
+    threw = false;
+    try { manager.fetch({}); } catch (e) { threw = true; }
+    check(threw, "no SKU throws");
+    threw = false;
+    try { manager.fetch({ sku: "" }); } catch (e) { threw = true; }
+    check(threw, "an empty SKU throws");
+    threw = false;
+    try { manager.fetch({ sku: null }); } catch (e) { threw = true; }
+    check(threw, "a null SKU throws");
+    threw = false;
+    try { manager.fetch({ sku: { id: "" } }); } catch (e) { threw = true; }
+    check(threw, "a structure with no id throws");
+    eq(wire.fake.count, 0, "and none of the refusals sends anything");
+  });
+
+  await area("manager-resolve", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.subscriptions;
+    wire.fake.answer(200, JSON.stringify(subscriptionData()));
+    const sub: any = manager.fetch({ sku: SKU_ID, subscriptionId: SUB });
+
+    eq(manager.resolveId(SUB), SUB, "resolveId takes an id");
+    eq(manager.resolveId(sub), SUB, "or a structure");
+    eq(manager.resolveId(null), "", "null resolves to nothing");
+    eq(manager.resolveId(undefined), "", "and so does undefined");
+    check(manager.resolve(SUB) === sub, "resolve answers the cached subscription");
+    check(manager.resolve(sub) === sub, "from an id or a structure");
+    eq(manager.resolve("800000000000000009"), undefined,
+      "an uncached id resolves to undefined");
+    eq(manager.resolve(null), undefined, "and null to undefined");
+
+    eq(manager.resolveSkuId(SKU_ID), SKU_ID, "resolveSkuId takes an id");
+    eq(manager.resolveSkuId({ id: SKU_ID }), SKU_ID, "or a structure");
+    eq(manager.resolveSkuId(null), "", "null resolves to nothing");
+    eq(manager.resolveUserId(USER_ID), USER_ID, "resolveUserId takes an id");
+    eq(manager.resolveUserId({ id: USER_ID }), USER_ID, "or a structure");
+    eq(manager.resolveUserId(undefined), "", "undefined resolves to nothing");
+
+    const added: any = manager._add(subscriptionData({
+      id: "800000000000000006",
+    }), false);
+    check(added is Subscription, "_add builds a subscription");
+    eq(manager.cache.get("800000000000000006"), undefined,
+      "and cache: false leaves it out");
+    const cached: any = manager._add(subscriptionData({
+      id: "800000000000000006",
+    }), true);
+    check(manager.cache.get("800000000000000006") === cached,
+      "a cached add lands in the cache");
+    const patched: any = manager._add(subscriptionData({
+      id: "800000000000000006", status: 2,
+    }), true);
+    check(patched === cached, "adding a held id patches the same object");
+    eq(cached.status, 2, "with the new status");
+  });
+}
