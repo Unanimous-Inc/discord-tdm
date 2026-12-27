@@ -194,6 +194,67 @@ fn incidentInstant(value: any): any {
   return value.toISOString();
 }
 
+// The onboarding edit body. Discord replaces the whole flow with one PUT, so a
+// field the caller did not name has to be left out of the body rather than
+// sent as an empty list: `{ enabled: true }` used to send `prompts: []` and
+// `default_channel_ids: []`, which cleared the flow it meant to switch on.
+fn onboardingBody(options: any): any {
+  const body: any = {};
+  if (options.prompts !== undefined) {
+    const prompts: any[] = [];
+    for (const prompt of options.prompts) {
+      const entries: any[] = [];
+      for (const option of prompt.options) {
+        const emoji: any = option.emoji === undefined || option.emoji === null
+          ? null : parseEmoji(option.emoji);
+        const channels: any[] = [];
+        if (option.channels !== undefined) {
+          for (const channel of option.channels) {
+            channels.push(kind channel === "string" ? channel : channel.id);
+          }
+        }
+        const roles: any[] = [];
+        if (option.roles !== undefined) {
+          for (const role of option.roles) {
+            roles.push(kind role === "string" ? role : role.id);
+          }
+        }
+        entries.push({
+          id: option.id === undefined ? null : option.id,
+          channel_ids: channels,
+          role_ids: roles,
+          title: option.title,
+          description: option.description,
+          emoji_animated: emoji === null ? undefined : emoji.animated,
+          emoji_id: emoji === null ? undefined : emoji.id,
+          emoji_name: emoji === null ? undefined : emoji.name,
+        });
+      }
+      prompts.push({
+        id: prompt.id === undefined || prompt.id === null
+          ? SnowflakeUtil.generate() : prompt.id,
+        title: prompt.title,
+        single_select: prompt.singleSelect,
+        required: prompt.required,
+        in_onboarding: prompt.inOnboarding,
+        type: prompt.type,
+        options: entries,
+      });
+    }
+    body.prompts = prompts;
+  }
+  if (options.defaultChannels !== undefined) {
+    const defaults: any[] = [];
+    for (const channel of options.defaultChannels) {
+      defaults.push(kind channel === "string" ? channel : channel.id);
+    }
+    body.default_channel_ids = defaults;
+  }
+  if (options.enabled !== undefined) { body.enabled = options.enabled; }
+  if (options.mode !== undefined) { body.mode = options.mode; }
+  return body;
+}
+
 
 // The guild a user has chosen to be known by, which is what draws the small tag
 // and badge beside their name in a member list. discord.js answers it as a plain
@@ -4043,60 +4104,7 @@ export class Guild {
   // and their options; each prompt still needs an id, even a new one Discord
   // will replace, so one is generated when the caller gives none.
   editOnboarding(options: any): GuildOnboarding {
-    const prompts: any[] = [];
-    if (options.prompts !== undefined) {
-      for (const prompt of options.prompts) {
-        const entries: any[] = [];
-        for (const option of prompt.options) {
-          const emoji: any = option.emoji === undefined || option.emoji === null
-            ? null : parseEmoji(option.emoji);
-          const channels: any[] = [];
-          if (option.channels !== undefined) {
-            for (const channel of option.channels) {
-              channels.push(kind channel === "string" ? channel : channel.id);
-            }
-          }
-          const roles: any[] = [];
-          if (option.roles !== undefined) {
-            for (const role of option.roles) {
-              roles.push(kind role === "string" ? role : role.id);
-            }
-          }
-          entries.push({
-            id: option.id === undefined ? null : option.id,
-            channel_ids: channels,
-            role_ids: roles,
-            title: option.title,
-            description: option.description,
-            emoji_animated: emoji === null ? undefined : emoji.animated,
-            emoji_id: emoji === null ? undefined : emoji.id,
-            emoji_name: emoji === null ? undefined : emoji.name,
-          });
-        }
-        prompts.push({
-          id: prompt.id === undefined || prompt.id === null
-            ? SnowflakeUtil.generate() : prompt.id,
-          title: prompt.title,
-          single_select: prompt.singleSelect,
-          required: prompt.required,
-          in_onboarding: prompt.inOnboarding,
-          type: prompt.type,
-          options: entries,
-        });
-      }
-    }
-    const defaults: any[] = [];
-    if (options.defaultChannels !== undefined) {
-      for (const channel of options.defaultChannels) {
-        defaults.push(kind channel === "string" ? channel : channel.id);
-      }
-    }
-    const body: any = {
-      prompts: prompts,
-      default_channel_ids: defaults,
-      enabled: options.enabled,
-      mode: options.mode,
-    };
+    const body: any = onboardingBody(options);
     const data: any = this.client.rest.put(Routes.guildOnboarding(this.id),
       { body: body, reason: options.reason === undefined ? "" : options.reason });
     return new GuildOnboarding(this.client, data);
