@@ -12,7 +12,7 @@ import {
   success, secondary, slash, button, row, menu, form, input, poll, display,
   separator, container, CommandInteraction, ButtonInteraction,
   StringSelectMenuInteraction, ModalSubmitInteraction,
-} from "../src/index.tdm";
+} from "discord-tdm";
 
 const priorities = ["low", "normal", "high"];
 

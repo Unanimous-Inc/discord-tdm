@@ -1,0 +1,7 @@
+# discord-tdm -- a Discord bot library for Tandem, as a loki package.
+name     = "discord-tdm"
+entry    = "src/index.tdm"
+compiler = "4.12.0"
+source   = "Unanimous-Inc/discord-tdm"
+deps     = []
+require  = []

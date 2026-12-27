@@ -48,7 +48,7 @@ prints.
 ## Quick start
 
 ```tandem
-import { Bot, GatewayIntentBits, slash, required } from "./src/index.tdm";
+import { Bot, GatewayIntentBits, slash, required } from "discord-tdm";
 
 const bot = new Bot()
   .intends(GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages)
@@ -266,7 +266,7 @@ file:
 
 ```tandem
 // commands/ping.tdm
-import { slash, CommandInteraction } from "../index.tdm";
+import { slash, CommandInteraction } from "discord-tdm";
 export const ping = slash("ping", "Replies with pong")
   .handles((ctx: CommandInteraction) => ctx.say("pong"));
 ```
@@ -275,7 +275,7 @@ Tandem's dynamic `import()` resolves against modules already in the program, so
 a folder of command files is indexed at build time:
 
 ```sh
-tools/commands-index.sh commands commands/all.tdm ../index.tdm
+tools/commands-index.sh commands commands/all.tdm
 ```
 
 That writes `commands/all.tdm`, and the bot mounts it:
@@ -549,7 +549,7 @@ answers both from the user behind them, so a bot that greets a new member never
 has to look the user up first.
 
 ```tandem
-import { DMChannel, GuildMember } from "./src/index.tdm";
+import { DMChannel, GuildMember } from "discord-tdm";
 
 const member: GuildMember = guild.members.get(id);
 const dm: DMChannel = member.createDM();     // POST, the channel comes back
@@ -967,7 +967,7 @@ is different is writing to people on purpose, so that is what `DMSuite` adds: a
 gate, a queue and a typed failure.
 
 ```tandem
-import { DMSuite, dmCommand, dmSettingsCommand } from "./src/index.tdm";
+import { DMSuite, dmCommand, dmSettingsCommand } from "discord-tdm";
 
 const dms = new DMSuite(bot, { store: "./dm-gate.json" }).attach();
 

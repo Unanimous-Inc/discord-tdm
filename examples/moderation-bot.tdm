@@ -19,9 +19,8 @@ import {
   PermissionFlagsBits, required, whisper, danger, success, secondary,
   primary, slash, button, row, menu, form, input, display, separator, container,
   CommandInteraction, ButtonInteraction, ModalSubmitInteraction, AutocompleteInteraction,
-  User,
-} from "../src/index.tdm";
-import { Collection } from "../src/core.tdm";
+  User, Collection,
+} from "discord-tdm";
 
 // What the bot keeps between commands. In a real deployment this is a table;
 // here it is the cache, because the point is that it survives from one handler

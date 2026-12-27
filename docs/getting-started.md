@@ -49,16 +49,13 @@ one is public.
 
 ## 4. Your first bot
 
-Save this as `my-bot.tdm` anywhere. The import is a path — there is no package
-manager to resolve a bare name — and an absolute path works as well as a
-relative one:
+Add this checkout to a project (`loki add <path-to-discord-tdm>`) so the package is
+vendored, then import it by its bare name. Save this as `my-bot.tdm`:
 
 ```tandem
-// relative, if the file sits in the library checkout as examples/my-bot.tdm
 import { Discord, Guilds, GuildMessages, MessageContent, slash }
-  from "../src/index.tdm";
-// or absolute, from anywhere else on the machine
-// import { ... } from "/home/you/discord-tdm/src/index.tdm";
+  from "discord-tdm";
+```
 
 const bot: any = new Discord.Bot()
   .intends(Guilds, GuildMessages, MessageContent)
