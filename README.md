@@ -5,8 +5,8 @@ discord.js taught everyone — guilds, channels, messages, interactions — in
 Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
-**Docs status:** documents discord-tdm against Tandem 4.12.0, checked against
-the tree at `885a203`. `./tools/parity-count.sh --check` holds every number in
+**Docs status:** documents discord-tdm against Tandem 4.13.0, checked against
+the tree at `ce5d700`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader. The counts are
 derived, not hand-edited: after changing `src/` or `tests/`, run
@@ -36,9 +36,7 @@ on any of them is the same one-line option.
 ## Requirements
 
 - The Tandem compiler, 4.12.0 or newer: `../tandem/bin/tandem` (build it with
-  `make` there, or install a release). 4.12.1 changes only how the compiler is
-  installed — its release notes say its compiler behaviour is 4.12.0's — so
-  4.12.0 is the floor.
+  `make` there, or install a release). This tree is documented against 4.13.0.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
@@ -161,7 +159,7 @@ claim fails a command rather than misinforming a reader.
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **72 of those classes exist here, and 307 members the
+and 1843 declared members. **72 of those classes exist here, and 297 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -273,7 +271,8 @@ export const ping = slash("ping", "Replies with pong")
   .handles((ctx: CommandInteraction) => ctx.say("pong"));
 ```
 
-Tandem has no dynamic `import()`, so the folder is indexed at build time:
+Tandem's dynamic `import()` resolves against modules already in the program, so
+a folder of command files is indexed at build time:
 
 ```sh
 tools/commands-index.sh commands commands/all.tdm ../index.tdm
@@ -1087,22 +1086,21 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   the RTP packet layout Discord puts around the cipher, with the numbers and the
   commands that produced them in [`voice/README.md`](voice/README.md). The live
   half is not built, and the reason is DAVE: a Discord call is an MLS group, an
-  unencrypted client is not a participant in it, and DAVE is `libdave`, which a
-  Tandem program can reach only through FFI — and the runtime has no
-  foreign-function door yet. That door is what stands between this repository
-  and a bot that can join a call. The live path is unproven because a test-bot
-  token is not available to join one with, so nothing here claims a channel
-  join, a handshake or encrypted audio.
+  unencrypted client is not a participant in it, and DAVE is `libdave`. Tandem
+  has an FFI door (`extern`, `unsafe`, `extern load`), but no DAVE
+  implementation is in this repository, the FFI does not yet carry the
+  byte-buffer type the Opus and DAVE calls need, and the live path is unproven
+  because a test-bot token is not available to join a call with. Nothing here
+  claims a channel join, a handshake or encrypted audio.
 - Sharding runs each shard as its own OS process by default (`ShardingManager`
   forks the bot again with `SHARD_ID`/`SHARD_COUNT` set); `.coroutines()` runs
   the shards in one process instead. The fork/exec path itself has no offline
   test, because a fork in the suite would just run the suite again.
-- Collectors are client-level for messages and reactions:
-  `bot.awaitMessages({ channelId })` and `bot.awaitReactions({ messageId })`, not
-  `channel.awaitMessages()` / `message.awaitReactions()`. The wrapper form as an
-  `async` method on the structure ends the process on this compiler build with no
-  message and no exit status to read, and that is not reduced yet, so the option
-  is the documented way in.
+- Message waits are client-level: `bot.awaitMessages({ channelId })` and
+  `bot.awaitReactions({ messageId })` are the documented entry points, because
+  `channel.awaitMessages()` is not implemented. On a message,
+  `message.awaitReactions()`, `message.createReactionCollector()` and
+  `message.createMessageComponentCollector()` exist and are tested.
 - Reactions take a string (`"👍"`, `"name:id"`) or an `Emoji`, and the route is
   built with the escaped identifier — a unicode emoji reaches Discord as its
   UTF-8 bytes, a custom one as `name:id`. The route is encoded with `core.tdm`'s
@@ -1128,10 +1126,11 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   anything outside `A-Z a-z 0-9 - _ . ~`) rather than calling Tandem's
   `encodeURIComponent`, which has been a builtin since 4.10.0. The route table
   is its only caller — an emoji in a reaction route.
-- Tandem numbers are doubles, so the low bits of a snowflake (everything past
-  its timestamp) are not exact: `SnowflakeUtil.decompose` reports `workerId`,
-  `processId` and `increment` exactly only for ids small enough to fit in 53
-  bits. `timestamp` is always right. Nothing in the library routes on them.
+- Snowflakes are kept as strings, so ids round-trip exactly. `SnowflakeUtil.decompose`
+  converts an id to a Tandem number (a double) to split its fields, so the low
+  bits past 53 bits are not exact: `workerId`, `processId` and `increment` are
+  exact only for ids small enough to fit in 53 bits. `timestamp` is always
+  right. Nothing in the library routes on them.
 
 ## What the runtime checks for you
 

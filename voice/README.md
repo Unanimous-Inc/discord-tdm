@@ -2,10 +2,10 @@
 
 A Discord voice call is an MLS group (DAVE, RFC 9420). The server forwards
 ciphertext it cannot read, so a client that cannot join the group is not a
-participant in the call — and joining it means calling `libdave`, which means
-calling C from Tandem. Tandem has no foreign-function door yet, so **there is no
-live voice path in this repository**. Nothing here claims a channel join, a
-handshake, or encrypted audio.
+participant in the call. Joining it means calling `libdave`, which means calling
+C from Tandem. Tandem has an FFI door (`extern`, `unsafe`, `extern load`), but
+this repository has no live voice path: no DAVE implementation, no channel join,
+no handshake and no encrypted audio. Nothing here claims otherwise.
 
 What is here is everything about voice that can be measured without a token, and
 the numbers that came out of measuring it. Everything in this folder is a
@@ -106,11 +106,13 @@ matches opusenc within 0.02 dB at 16/64/96 for VBR and differs at 32
 
 ### The Tandem decoder
 
-Not written, because it cannot be: `libopus` is reachable from a `.tdm` program
-only through the FFI door. `opus_roundtrip.py --extra-decoder NAME=CMD` takes a
-decoder of your own; `{in}` is the `.opus` file and `{out}` must receive raw
-float32 48 kHz stereo little-endian. When the door opens, the Tandem number is a
-rerun of this tool and not a new instrument.
+Not written yet. `libopus` is reachable from a `.tdm` program through Tandem's
+FFI (`extern load`), but no Tandem decoder is in this tree and the FFI does not
+yet carry the byte-buffer type `opus_decode` needs. `opus_roundtrip.py
+--extra-decoder NAME=CMD` takes a decoder of your own; `{in}` is the `.opus`
+file and `{out}` must receive raw float32 48 kHz stereo little-endian. When a
+Tandem decoder is written, its number is a rerun of this tool and not a new
+instrument.
 
 ## RTP: the fixture
 
@@ -140,26 +142,29 @@ Two independent implementations reproduce it:
   `go mod download` once in that directory.
 
 `voice/rtp.tdm` is the Tandem side of the same construction: header, nonce and
-datagram assembly and parsing, arithmetic bit-packing because Tandem has no
-bitwise operators. `tests/cases/260-voice-rtp.tdm` asserts it against the
-fixture, byte for byte. It cannot encrypt — the cipher is libsodium's, and that
-is the FFI door again. The module says so at the top of the file.
+datagram assembly and parsing, with arithmetic bit-packing.
+`tests/cases/260-voice-rtp.tdm` asserts it against the fixture, byte for byte.
+It does not encrypt: the cipher is libsodium's, which Tandem can reach through
+FFI, but no encryption code is in this tree. The module is construction only.
 
 ## What is not proven, and why
 
 - **DAVE.** A call is an MLS group; joining one is `libdave` (`daveSessionCreate`,
   `daveSessionProcessWelcome`, `daveSessionGetKeyRatchet`, `daveEncryptorEncrypt`).
   `libdave` is a C++20 library with a clean C API and a build that wants mlspp
-  and OpenSSL 3. Tandem cannot call it: the keyword table has no `extern`,
-  `foreign`, `native` or `link`, and a `.tdm` program links only `-pthread -lm -ldl`.
-- **The FFI door itself** is landing in another lane. `voice/acceptance/` holds
-  the two programs the voice lane owes it, neither of them runnable and neither a
-  stub: `opus-silence-frame.tdm` (encode 20 ms of silence and a 440 Hz tone, assert
+  and OpenSSL 3. Tandem can call C through its FFI (`extern`, `unsafe`,
+  `extern load`), but no DAVE implementation is in this repository.
+- **The FFI door has landed**, but it does not yet carry the byte-buffer type
+  the Opus and DAVE calls need. `voice/acceptance/` holds the two programs the
+  voice lane owes it, neither of them runnable and neither a stub:
+  `opus-silence-frame.tdm` (encode 20 ms of silence and a 440 Hz tone, assert
   frame length and sha256 against `voice/tools/libopus_ref.py`) and
-  `dave-frame.tdm` (create an encryptor, encrypt one frame — pass-through, since
-  a ratchet needs a session and a session needs a live call).
+  `dave-frame.tdm` (create an encryptor, encrypt one frame, pass-through, since
+  a ratchet needs a session and a session needs a live call). Both still use the
+  earlier prototype spelling (`handle`, `bytes`, `out`) rather than the landed
+  types (`ptr`, `cstring`, `bool`).
 - **`libsodium`** through FFI is what would make the RTP packet above encrypt and
-  decrypt in Tandem.
+  decrypt in Tandem; no encryption code is in this tree yet.
 - **The live path**: a channel join, a tone heard on the receiving side, a
   recording. That needs a test-bot token, which is not available, so it is not
   claimed.
@@ -174,5 +179,5 @@ is the FFI door again. The module says so at the top of the file.
 | `tools/libopus_ref.py` | libopus through ctypes: the acceptance vectors |
 | `tools/rtp_fixture.py` | the fixture generator and verifier |
 | `tools/crosscheck_xchacha/` | the Go XChaCha20-Poly1305 second opinion |
-| `acceptance/opus-silence-frame.tdm` | first program to run when FFI lands |
-| `acceptance/dave-frame.tdm` | the smallest program that gets a DAVE frame out |
+| `acceptance/opus-silence-frame.tdm` | first program to run when the byte-buffer FFI type lands |
+| `acceptance/dave-frame.tdm` | the smallest program that would get a DAVE frame out |
