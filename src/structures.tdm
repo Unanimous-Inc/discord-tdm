@@ -5486,8 +5486,11 @@ export class GuildScheduledEvent {
   fetch(options: any = null): GuildScheduledEvent {
     const guild: any = this.guild;
     if (guild !== undefined && guild !== null && guild.scheduledEvents !== undefined) {
-      const force: boolean = options === null || options === undefined
-        ? true : (options.force ?? true);
+      let force: boolean = true;
+      if (kind options === "boolean") { force = options; }
+      else if (options !== null && options !== undefined && options.force !== undefined) {
+        force = options.force;
+      }
       return guild.scheduledEvents.fetch({ guildScheduledEvent: this.id, force: force });
     }
     const opts: any = fetchOptions(options);
@@ -5594,7 +5597,8 @@ export class GuildScheduledEventManager {
     const body: any = scheduledEventBody(options);
     if (options.entityType === GuildScheduledEventEntityType.External) {
       if (options.channel !== undefined) { body.channel_id = null; }
-      const location: any = options.entityMetadata === undefined
+      const location: any = options.entityMetadata === undefined ||
+          options.entityMetadata === null
         ? undefined : options.entityMetadata.location;
       body.entity_metadata = location === undefined ? {} : { location: location };
     } else {
@@ -5619,17 +5623,26 @@ export class GuildScheduledEventManager {
   // cached event unless `force` is set.
   fetch(options: any = {}): any {
     const opts: any = options === null || options === undefined ? {} : options;
-    const id: string = this.resolveId(opts.guildScheduledEvent ?? opts);
-    const withUserCount: boolean = opts.withUserCount ?? true;
+    let target: any = opts;
+    let force: boolean = false;
+    let cache: boolean = true;
+    let withUserCount: boolean = true;
+    if (kind opts === "object") {
+      if (opts.guildScheduledEvent !== undefined) { target = opts.guildScheduledEvent; }
+      if (opts.force === true) { force = true; }
+      if (opts.cache === false) { cache = false; }
+      if (opts.withUserCount !== undefined) { withUserCount = opts.withUserCount; }
+    }
+    const id: string = this.resolveId(target);
     const query: string = "with_user_count=" + (withUserCount ? "true" : "false");
     if (id !== "") {
-      if (opts.force !== true) {
+      if (!force) {
         const held: any = this.cache.get(id);
         if (held !== undefined) { return held; }
       }
       const data: any = this.client.rest.get(
         Routes.guildScheduledEvent(this.guildId, id), { query: query });
-      if (opts.cache !== false) {
+      if (cache) {
         const held: any = this.cache.get(id);
         if (held !== undefined) {
           held._patch(data);
@@ -5637,7 +5650,7 @@ export class GuildScheduledEventManager {
         }
       }
       const event = new GuildScheduledEvent(this.client, data);
-      if (opts.cache !== false) { this.cache.set(event.id, event); }
+      if (cache) { this.cache.set(event.id, event); }
       return event;
     }
     const data: any = this.client.rest.get(
@@ -5645,7 +5658,7 @@ export class GuildScheduledEventManager {
     const out: Collection = new Collection();
     for (const raw of data ?? []) {
       let event: any = null;
-      if (opts.cache !== false) {
+      if (cache) {
         const held: any = this.cache.get(raw.id ?? "");
         if (held !== undefined) {
           held._patch(raw);
@@ -5654,7 +5667,7 @@ export class GuildScheduledEventManager {
       }
       if (event === null) {
         event = new GuildScheduledEvent(this.client, raw);
-        if (opts.cache !== false) { this.cache.set(event.id, event); }
+        if (cache) { this.cache.set(event.id, event); }
       }
       out.set(event.id, event);
     }
