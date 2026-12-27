@@ -5,14 +5,14 @@
 # time. This scans it at build time instead. Every <name>.tdm in the folder
 # must export a const named <name>.
 #
-#   tools/commands-index.sh <dir> [output] [path-to-index.tdm]
+#   tools/commands-index.sh <dir> [output] [package-name]
 #
-# Defaults: output <dir>/all.tdm, library index "../index.tdm".
+# Defaults: output <dir>/all.tdm, package name "discord-tdm".
 set -euo pipefail
 
-dir=${1:?usage: tools/commands-index.sh <dir> [output] [path-to-index.tdm]}
+dir=${1:?usage: tools/commands-index.sh <dir> [output] [package-name]}
 out=${2:-$dir/all.tdm}
-lib=${3:-../index.tdm}
+lib=${3:-discord-tdm}
 
 names=()
 for f in "$dir"/*.tdm; do
