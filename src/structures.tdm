@@ -5729,14 +5729,34 @@ export class StageInstance {
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.channelId = data.channel_id;
-    this.topic = data.topic;
-    this.privacyLevel = data.privacy_level;
-    this.discoverableDisabled = data.send_start_notification === true;
-    this.creatorId = data.created_by ?? "";
-    this.guildScheduledEventId = data.guild_scheduled_event_id ?? null;
+    this.id = data.id ?? "";
+    this.guildId = "";
+    this.channelId = "";
+    this.topic = "";
+    this.privacyLevel = 0;
+    this.discoverableDisabled = false;
+    this.creatorId = "";
+    this.guildScheduledEventId = null;
+    this._patch(data);
+  }
+
+  // A gateway frame can carry only the fields that changed, and an edit's
+  // answer can omit the ones it did not touch: an absent field keeps what the
+  // instance already had.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (hasKey(data, "guild_id")) { this.guildId = data.guild_id ?? ""; }
+    if (hasKey(data, "channel_id")) { this.channelId = data.channel_id ?? ""; }
+    if (present(data, "topic")) { this.topic = data.topic; }
+    if (present(data, "privacy_level")) { this.privacyLevel = data.privacy_level; }
+    if (hasKey(data, "send_start_notification")) {
+      this.discoverableDisabled = data.send_start_notification === true;
+    }
+    if (hasKey(data, "created_by")) { this.creatorId = data.created_by ?? ""; }
+    if (hasKey(data, "guild_scheduled_event_id")) {
+      this.guildScheduledEventId = data.guild_scheduled_event_id ?? null;
+    }
   }
 
   // Where the instance is: discord.js answers the channel and the guild it
@@ -5751,6 +5771,20 @@ export class StageInstance {
     return this.client.channels.get(this.channelId);
   }
 
+  // The scheduled event the instance belongs to, out of the guild's manager
+  // cache; an instance with no event, or one the client has not seen, answers
+  // null rather than a half-built object.
+  get guildScheduledEvent(): any {
+    const guild: any = this.guild;
+    if (guild === undefined || guild === null || guild.scheduledEvents === undefined) {
+      return null;
+    }
+    if (this.guildScheduledEventId === null || this.guildScheduledEventId === "") {
+      return null;
+    }
+    return guild.scheduledEvents.cache.get(this.guildScheduledEventId) ?? null;
+  }
+
   // A stage instance's id is a snowflake, so its creation time is in it, the
   // same way a command's or a channel's is.
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
@@ -5758,16 +5792,19 @@ export class StageInstance {
 
   // discord.js names the privacy level the caller's way and sends the API's own
   // `privacy_level`; a camelCase key is ignored by Discord, so the straight
-  // passthrough this replaces sent nothing for it.
+  // passthrough this replaces sent nothing for it. When the guild is cached the
+  // edit goes through its manager, so the cache holds the same object.
   edit(options: any): StageInstance {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.stageInstances !== undefined) {
+      return guild.stageInstances.edit(this.channelId, options);
+    }
     const body: any = {};
     if (options.topic !== undefined) { body.topic = options.topic; }
     if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
     const data: any = this.client.rest.patch(Routes.stageInstance(this.channelId),
       { body: body });
-    this.raw = data;
-    if (data.topic !== undefined) { this.topic = data.topic; }
-    if (data.privacy_level !== undefined) { this.privacyLevel = data.privacy_level; }
+    this._patch(data);
     return this;
   }
 
