@@ -410,6 +410,18 @@ export async fn run(): void {
       "limit=5&guild_id=" + GUILD_ID + "&user_id=" + USER_ID + "&sku_ids=" + SKU_ID,
       "the tree's own option names are accepted too");
 
+    // A Collection of SKUs is what `fetchSKUs()` answers, so it is accepted
+    // where the reference accepts one.
+    const skuCollection: any = new Collection();
+    skuCollection.set(SKU_ID, sku);
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([entitlementData()]));
+    manager.fetch({ skus: skuCollection });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "sku_ids=" + SKU_ID,
+      "a Collection of SKUs resolves to its ids");
+
     wire.fake.reset();
     wire.fake.answer(200, JSON.stringify([entitlementData({
       id: "500000000000000004",

@@ -7360,8 +7360,12 @@ export class EntitlementManager {
       }
       const skus: any = options.skus !== undefined ? options.skus : options.skuIds;
       if (skus !== undefined && skus !== null) {
+        let list: any[] = [];
+        if (skus is Collection) { list = skus.values(); }
+        else if (Array.isArray(skus)) { list = skus; }
+        else { list = [skus]; }
         const ids: string[] = [];
-        for (const sku of skus) { ids.push(this.resolveSkuId(sku)); }
+        for (const sku of list) { ids.push(this.resolveSkuId(sku)); }
         if (ids.length > 0) { parts.push("sku_ids=" + ids.join(",")); }
       }
       if (options.excludeEnded !== undefined) {
