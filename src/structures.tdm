@@ -3467,6 +3467,7 @@ export class Guild {
   presences: PresenceManager;
   bans: GuildBanManager;
   invites: GuildInviteManager;
+  scheduledEvents: GuildScheduledEventManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3543,6 +3544,10 @@ export class Guild {
     this.presences = new PresenceManager(client, this.id);
     this.bans = new GuildBanManager(client, this.id);
     this.invites = new GuildInviteManager(client, this.id);
+    // The guild's scheduled events are a manager, as the reference answers
+    // them: a cache the gateway fills plus the routes that create and change
+    // an event, so a bot schedules from the guild it belongs to.
+    this.scheduledEvents = new GuildScheduledEventManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -4233,14 +4238,10 @@ export class Guild {
     for (const t of data ?? []) { out.push(new Template(t)); }
     return out;
   }
+  // Every scheduled event of the guild, keyed by id, through the manager that
+  // owns the cache and the route.
   fetchScheduledEvents(): Collection {
-    const data: any = this.client.rest.get(Routes.guildScheduledEvents(this.id));
-    const out: Collection = new Collection();
-    for (const event of data ?? []) {
-      const struct = new GuildScheduledEvent(this.client, event);
-      out.set(struct.id, struct);
-    }
-    return out;
+    return this.scheduledEvents.fetch();
   }
   // The route the reference's `guild.autoModerationRules.create()` takes: the
   // same rename table as a rule edit, a POST to the guild's rules, and the reason

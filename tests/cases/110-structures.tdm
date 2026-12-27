@@ -729,8 +729,8 @@ export async fn run(): void {
     eq(events.size, 1, "fetchScheduledEvents answers a collection");
     eq(events.get("950000000000000001").name, "Town hall", "keyed by id, as a structure");
     eq(fake.last.url,
-      "https://discord.com/api/v10/guilds/900000000000000001/scheduled-events",
-      "from the scheduled-events route");
+      "https://discord.com/api/v10/guilds/900000000000000001/scheduled-events?with_user_count=true",
+      "from the scheduled-events route, asking for subscriber counts");
   });
 
 
