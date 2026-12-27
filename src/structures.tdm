@@ -5884,6 +5884,30 @@ export class GuildOnboarding {
       }
     }
   }
+
+  // Editing the flow is a PUT of the whole thing, so the answer is the new
+  // onboarding; this object takes the answer's fields and stays the one the
+  // caller holds, the shape WelcomeScreen.edit uses.
+  edit(options: any): GuildOnboarding {
+    const body: any = onboardingBody(options);
+    const data: any = this.client.rest.put(Routes.guildOnboarding(this.guildId),
+      { body: body, reason: options.reason === undefined ? "" : options.reason });
+    this._patch(data);
+    return this;
+  }
+
+  setEnabled(enabled: boolean = true): GuildOnboarding {
+    return this.edit({ enabled: enabled });
+  }
+  setMode(mode: number): GuildOnboarding {
+    return this.edit({ mode: mode });
+  }
+  setDefaultChannels(channels: any): GuildOnboarding {
+    return this.edit({ defaultChannels: channels });
+  }
+  setPrompts(prompts: any): GuildOnboarding {
+    return this.edit({ prompts: prompts });
+  }
 }
 
 // ---- monetization ---------------------------------------------------------
