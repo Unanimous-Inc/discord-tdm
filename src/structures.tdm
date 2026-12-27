@@ -2102,6 +2102,19 @@ export class Emoji {
     if (this.id === "") { return this.name; }
     return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
   }
+
+  // The emoji as a plain object: the fields a payload carries plus the derived
+  // ones the reference's own toJSON adds.
+  toJSON(): any {
+    return {
+      id: this.id,
+      name: this.name,
+      animated: this.animated,
+      createdTimestamp: this.createdTimestamp,
+      identifier: this.identifier,
+      imageURL: this.imageURL(),
+    };
+  }
 }
 
 // A guild's own emoji. The tree's `Emoji` is the reaction-shaped one: an id, a
@@ -7482,10 +7495,12 @@ export class ClientApplication {
   eventWebhooksStatus: number = 0;
   eventWebhooksTypes: any[] = [];
   entitlements: EntitlementManager;
+  emojis: ApplicationEmojiManager;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.entitlements = new EntitlementManager(client);
+    this.emojis = new ApplicationEmojiManager(this);
     this._patch(data);
   }
 
@@ -7696,6 +7711,227 @@ export class ClientApplication {
       out.set(sku.id, new SKU(this.client, sku));
     }
     return out;
+  }
+}
+
+// An emoji the application owns rather than a guild: uploaded to the
+// application, usable in every guild the bot is in. discord.js answers it as an
+// `ApplicationEmoji` extending `Emoji`; this tree's `Emoji` is the reaction-
+// shaped base, so this extends it and adds the application's own fields.
+export class ApplicationEmoji extends Emoji {
+  client: any;
+  application: any;
+  author: any = null;
+  managed: boolean = false;
+  requiresColons: boolean = true;
+  available: boolean = true;
+
+  constructor(client: any, data: any, application: any) {
+    super({
+      id: data.id,
+      name: optional(data, "name", ""),
+      animated: data.animated === true,
+    });
+    this.client = client;
+    this.application = application;
+    this._patch(data);
+  }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    if (hasKey(data, "name")) { this.name = data.name === null ? "" : data.name; }
+    if (hasKey(data, "animated")) { this.animated = data.animated === true; }
+    if (hasKey(data, "managed")) { this.managed = data.managed === true; }
+    if (hasKey(data, "require_colons")) {
+      this.requiresColons = data.require_colons === true;
+    }
+    if (hasKey(data, "available")) { this.available = data.available === true; }
+    if (hasKey(data, "user") && data.user !== null && data.user !== undefined) {
+      this.author = this.client._resolveUser(data.user);
+    }
+  }
+
+  // Who uploaded the emoji, read from the emoji's own route through the
+  // application's manager.
+  fetchAuthor(): any {
+    return this.application.emojis.fetchAuthor(this);
+  }
+
+  edit(options: any = null): ApplicationEmoji {
+    return this.application.emojis.edit(this.id, options);
+  }
+
+  setName(name: string): ApplicationEmoji {
+    return this.edit({ name: name });
+  }
+
+  delete(): ApplicationEmoji {
+    this.application.emojis.delete(this.id);
+    return this;
+  }
+
+  // The reference's own comparison: two application emojis are the same when
+  // every field it reads matches, and a raw payload when the id and name do.
+  equals(other: any): boolean {
+    if (other === null || other === undefined) { return false; }
+    if (other is ApplicationEmoji) {
+      return other.animated === this.animated && other.id === this.id &&
+        other.name === this.name && other.managed === this.managed &&
+        other.requiresColons === this.requiresColons &&
+        other.available === this.available;
+    }
+    return other.id === this.id && other.name === this.name;
+  }
+}
+
+// An application's own emojis: the cache the manager fills, the page a bot
+// reads, and the three calls that change one. discord.js reaches them through
+// `client.application.emojis`; this tree had no manager and no structure for
+// them, so a bot ported from the reference had no `application.emojis.create()`
+// to call.
+export class ApplicationEmojiManager {
+  client: any;
+  application: any;
+  cache: Collection = new Collection();
+
+  constructor(application: any) {
+    this.application = application;
+    this.client = application.client;
+  }
+
+  // The application the manager asks for: the one it belongs to, else the bare
+  // id the client was given.
+  get applicationId(): string {
+    const app: any = this.application;
+    if (app !== null && app !== undefined && app.id !== undefined && app.id !== "") {
+      return app.id;
+    }
+    return this.client.applicationId ?? "";
+  }
+
+  resolveId(emoji: any): string {
+    if (emoji === null || emoji === undefined) { return ""; }
+    if (kind emoji === "string") { return emoji; }
+    return emoji.id ?? "";
+  }
+
+  resolve(emoji: any): any {
+    const id: string = this.resolveId(emoji);
+    if (id === "") { return undefined; }
+    return this.cache.get(id);
+  }
+
+  _add(data: any, cache: boolean = true): ApplicationEmoji {
+    const id: string = data.id ?? "";
+    const held: any = this.cache.get(id);
+    if (held !== undefined) {
+      held._patch(data);
+      return held;
+    }
+    const emoji = new ApplicationEmoji(this.client, data, this.application);
+    if (cache) { this.cache.set(emoji.id, emoji); }
+    return emoji;
+  }
+
+  // Creating an emoji is a POST whose `image` is the picture as a data URL, the
+  // same field a guild emoji's create sends; a name and an image are both
+  // required, and a missing one is refused before any request.
+  create(options: any = null): ApplicationEmoji {
+    const opts: any = options === null || options === undefined ? {} : options;
+    const name: string = opts.name === undefined || opts.name === null
+      ? "" : String(opts.name);
+    if (name === "") {
+      throw "ApplicationEmojiManager.create: an emoji needs a name";
+    }
+    const image: any = opts.attachment !== undefined ? opts.attachment : opts.image;
+    if (image === undefined || image === null || image === "") {
+      throw "ApplicationEmojiManager.create: an emoji needs an image";
+    }
+    const body: any = { name: name, image: String(image) };
+    const data: any = this.client.rest.post(
+      Routes.applicationEmojis(this.applicationId), { body: body });
+    return this._add(data, true);
+  }
+
+  // One emoji by id or structure, from the cache unless `force`, or every emoji
+  // of the application for no id; `cache: false` leaves the cache alone.
+  fetch(id: any = null, options: any = null): any {
+    let cache: boolean = true;
+    let force: boolean = false;
+    if (options !== null && options !== undefined) {
+      if (options.cache === false) { cache = false; }
+      if (options.force === true) { force = true; }
+    }
+    if (id !== null && id !== undefined && id !== "") {
+      const emojiId: string = this.resolveId(id);
+      if (emojiId === "") {
+        throw "ApplicationEmojiManager.fetch: no emoji to fetch";
+      }
+      if (!force) {
+        const held: any = this.cache.get(emojiId);
+        if (held !== undefined) { return held; }
+      }
+      const data: any = this.client.rest.get(
+        Routes.applicationEmoji(this.applicationId, emojiId),
+        fetchOptions(options));
+      return this._add(data, cache);
+    }
+    const data: any = this.client.rest.get(
+      Routes.applicationEmojis(this.applicationId), fetchOptions(options));
+    // The API answers `{ items: [...] }` for the list; a bare array is accepted
+    // too so a caller's own fixture does not have to wrap it.
+    const list: any = data !== null && data !== undefined && data.items !== undefined
+      ? data.items : data;
+    const out: Collection = new Collection();
+    for (const item of list ?? []) {
+      const emoji: ApplicationEmoji = this._add(item, cache);
+      out.set(emoji.id, emoji);
+    }
+    return out;
+  }
+
+  // Editing is one PATCH; the cached emoji is patched in place when the manager
+  // holds it, and a fresh one is built and cached otherwise.
+  edit(emoji: any, options: any = null): ApplicationEmoji {
+    const id: string = this.resolveId(emoji);
+    if (id === "") {
+      throw "ApplicationEmojiManager.edit: no emoji to edit";
+    }
+    const opts: any = options === null || options === undefined ? {} : options;
+    const body: any = {};
+    if (opts.name !== undefined) { body.name = opts.name; }
+    const data: any = this.client.rest.patch(
+      Routes.applicationEmoji(this.applicationId, id), { body: body });
+    const held: any = this.cache.get(id);
+    if (held !== undefined) {
+      held._patch(data);
+      return held;
+    }
+    return this._add(data, true);
+  }
+
+  // Deleting sends the DELETE and removes the emoji from the cache: there is no
+  // gateway event for application emojis, so a deleted one left in the cache
+  // would be handed out forever.
+  delete(emoji: any): void {
+    const id: string = this.resolveId(emoji);
+    if (id === "") {
+      throw "ApplicationEmojiManager.delete: no emoji to delete";
+    }
+    this.client.rest.delete(Routes.applicationEmoji(this.applicationId, id));
+    this.cache.delete(id);
+  }
+
+  // Who uploaded an emoji, asked of the emoji's own route: the payload carries
+  // the user, and the emoji is cached on the way through.
+  fetchAuthor(emoji: any): any {
+    const id: string = this.resolveId(emoji);
+    if (id === "") {
+      throw "ApplicationEmojiManager.fetchAuthor: no emoji to read";
+    }
+    const data: any = this.client.rest.get(
+      Routes.applicationEmoji(this.applicationId, id));
+    return this._add(data, true).author;
   }
 }
 

@@ -26,6 +26,11 @@ export const Routes = {
     "/applications/" + id + "/entitlements/" + entitlementId,
   applicationEntitlementConsume: (id: string, entitlementId: string): string =>
     "/applications/" + id + "/entitlements/" + entitlementId + "/consume",
+  // An application's own emojis: uploaded to the application rather than to a
+  // guild, so a bot can use them in every guild it is in.
+  applicationEmojis: (id: string): string => "/applications/" + id + "/emojis",
+  applicationEmoji: (id: string, emojiId: string): string =>
+    "/applications/" + id + "/emojis/" + emojiId,
 
   channel: (id: string): string => "/channels/" + id,
   channelMessages: (id: string): string => "/channels/" + id + "/messages",
