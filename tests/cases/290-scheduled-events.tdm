@@ -1,0 +1,521 @@
+// Scheduled events as a manager: create, fetch, edit, delete, subscribers and
+// the event's own invite link.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/290-scheduled-events.tdm
+//
+// `guild.fetchScheduledEvents()` used to be the only way to reach an event, and
+// it answered a bare collection built from one GET. discord.js answers
+// `guild.scheduledEvents` as a manager that owns the cache and the routes, and
+// an event that carries its entity, recurrence rule, creator and partial flag.
+// These areas pin the manager, the structure's new fields, the invite link and
+// the subscriber collection.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Guild, GuildScheduledEvent, GuildScheduledEventManager, GuildMember, User,
+} from "../../src/structures.tdm";
+import {
+  GuildScheduledEventEntityType, GuildScheduledEventPrivacyLevel,
+  GuildScheduledEventStatus, GuildScheduledEventRecurrenceRuleFrequency,
+  GuildScheduledEventRecurrenceRuleWeekday, GuildScheduledEventRecurrenceRuleMonth,
+} from "../../src/constants.tdm";
+import { hasKey } from "../../src/core.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_ID = "910000000000000001";
+const EVENT_ID = "940000000000000001";
+const USER_ID = "1174109840999087000";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  const guild: any = new Guild(client, {
+    id: GUILD_ID, name: "g",
+    channels: [
+      { id: CHANNEL_ID, type: 2, name: "Voice", guild_id: GUILD_ID, position: 0 },
+    ],
+  });
+  client.guilds.set(guild.id, guild);
+  return { client: client, fake: fake, guild: guild };
+}
+
+fn userData(id: string = USER_ID): any {
+  return {
+    id: id, username: "arti", discriminator: "0", global_name: "Arti",
+    avatar: null, bot: false,
+  };
+}
+
+fn eventPayload(extra: any = null): any {
+  const out: any = {
+    id: EVENT_ID, guild_id: GUILD_ID, channel_id: CHANNEL_ID,
+    creator_id: USER_ID, name: "game night", description: "bring snacks",
+    scheduled_start_time: "2024-03-01T18:00:00+00:00",
+    scheduled_end_time: "2024-03-01T20:00:00+00:00",
+    privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
+    status: GuildScheduledEventStatus.Scheduled,
+    entity_type: GuildScheduledEventEntityType.Voice,
+    entity_id: null, entity_metadata: null, image: null, user_count: 3,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn answered(fake: any, body: any): void {
+  fake.reset();
+  fake.answer(200, JSON.stringify(body));
+}
+
+// The areas, for tests/smoke.tdm to run.
+export async fn run(): void {
+  await area("parse", () => {
+    const wire = wired();
+    const event: any = new GuildScheduledEvent(wire.client, eventPayload({
+      entity_id: "930000000000000009",
+      recurrence_rule: {
+        start: "2024-03-01T18:00:00+00:00", end: null, frequency: 2, interval: 1,
+        by_weekday: [1, 3], by_n_weekday: null, by_month: null, by_month_day: null,
+        by_year_day: null, count: 5,
+      },
+      creator: userData(),
+    }));
+
+    check(event is GuildScheduledEvent, "the event is a GuildScheduledEvent");
+    eq(event.entityId, "930000000000000009", "entity_id reads as entityId");
+    eq(event.creatorId, USER_ID, "creator_id reads as creatorId");
+    check(event.creator is User, "a creator payload resolves to a User");
+    eq(event.creator.id, USER_ID, "with the creator's id");
+    check(event.creator === wire.client.users.get(USER_ID), "and the cached user");
+    eq(event.partial, false, "a named event is not partial");
+    eq(event.toString(), event.url, "toString is the event's own link");
+    eq(event.url, "https://discord.com/events/" + GUILD_ID + "/" + EVENT_ID,
+      "which is the event route");
+
+    const rule: any = event.recurrenceRule;
+    eq(rule.frequency, GuildScheduledEventRecurrenceRuleFrequency.Weekly,
+      "the rule keeps its frequency");
+    eq(rule.interval, 1, "and interval");
+    eq(rule.byWeekday, [1, 3], "and weekdays");
+    eq(rule.count, 5, "and count");
+    eq(rule.startTimestamp, 1709316000000, "the rule's start is a timestamp");
+    eq(rule.startAt.getTime(), 1709316000000, "with a Date beside it");
+    eq(rule.endAt, null, "and no end answers null");
+
+    const bare: any = new GuildScheduledEvent(wire.client, {
+      id: EVENT_ID, guild_id: GUILD_ID,
+    });
+    eq(bare.partial, true, "an event with no name is partial");
+    eq(bare.recurrenceRule, null, "and has no recurrence rule");
+    eq(bare.creator, null, "and no creator");
+    eq(bare.entityId, "", "an absent entity id reads empty");
+    eq(bare.channelId, "", "an absent channel reads empty");
+    eq(bare.description, "", "an absent description reads empty");
+    eq(bare.scheduledEndAt, null, "and an absent end answers null");
+  });
+
+  await area("enums", () => {
+    eq(GuildScheduledEventRecurrenceRuleFrequency.Yearly, 0, "yearly is 0");
+    eq(GuildScheduledEventRecurrenceRuleFrequency.Monthly, 1, "monthly is 1");
+    eq(GuildScheduledEventRecurrenceRuleFrequency.Weekly, 2, "weekly is 2");
+    eq(GuildScheduledEventRecurrenceRuleFrequency.Daily, 3, "daily is 3");
+    eq(GuildScheduledEventRecurrenceRuleWeekday.Sunday, 0, "Sunday is 0");
+    eq(GuildScheduledEventRecurrenceRuleWeekday.Saturday, 6, "Saturday is 6");
+    eq(GuildScheduledEventRecurrenceRuleMonth.January, 1, "January is 1");
+    eq(GuildScheduledEventRecurrenceRuleMonth.December, 12, "December is 12");
+  });
+
+  await area("manager-create", () => {
+    const wire = wired();
+    check(wire.guild.scheduledEvents is GuildScheduledEventManager,
+      "guild.scheduledEvents is a GuildScheduledEventManager");
+    check(wire.guild.scheduledEvents.guild === wire.guild,
+      "and resolves the guild it belongs to");
+
+    // An external event has no channel and says where it is in entity_metadata.
+    answered(wire.fake, eventPayload({
+      entity_type: GuildScheduledEventEntityType.External, channel_id: null,
+      entity_metadata: { location: "the park" },
+    }));
+    const external: any = wire.guild.scheduledEvents.create({
+      name: "game night", privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
+      entityType: GuildScheduledEventEntityType.External,
+      scheduledStartTime: 1709316000000, scheduledEndTime: "2024-03-01T20:00:00Z",
+      description: "bring snacks", entityMetadata: { location: "the park" },
+      reason: "scheduling",
+    });
+    check(external is GuildScheduledEvent, "create answers a GuildScheduledEvent");
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events",
+      "on the guild's scheduled-events route");
+    eq(wire.fake.body(), {
+      name: "game night", privacy_level: 2,
+      entity_type: GuildScheduledEventEntityType.External,
+      scheduled_start_time: "2024-03-01T18:00:00.000Z",
+      scheduled_end_time: "2024-03-01T20:00:00.000Z",
+      description: "bring snacks",
+      entity_metadata: { location: "the park" },
+    }, "with the API's own keys and ISO instants");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "scheduling", "and its reason");
+    check(wire.guild.scheduledEvents.cache.get(EVENT_ID) === external,
+      "the new event lands in the manager's cache");
+
+    // A voice event names its channel, resolved from the structure the caller
+    // holds, and carries no entity metadata.
+    answered(wire.fake, eventPayload());
+    const voice: any = wire.guild.scheduledEvents.create({
+      name: "game night", privacyLevel: 2,
+      entityType: GuildScheduledEventEntityType.Voice,
+      channel: wire.guild.channels.get(CHANNEL_ID),
+      scheduledStartTime: new Date(1709316000000),
+    });
+    eq(wire.fake.body().channel_id, CHANNEL_ID,
+      "a channel structure resolves to its id");
+    check(!hasKey(wire.fake.body(), "entity_metadata"),
+      "a voice event sends no metadata");
+    eq(voice.channelId, CHANNEL_ID, "and the event reads its channel back");
+
+    // A voice event without a channel is refused before any request.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try {
+      wire.guild.scheduledEvents.create({
+        name: "nowhere", privacyLevel: 2,
+        entityType: GuildScheduledEventEntityType.Voice,
+        scheduledStartTime: 1709316000000,
+      });
+    } catch (e) { threw = true; }
+    check(threw, "a voice event with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+
+    // A recurrence rule is renamed to the API's keys.
+    answered(wire.fake, eventPayload({
+      recurrence_rule: {
+        start: "2024-03-01T18:00:00+00:00", end: null, frequency: 2, interval: 1,
+        by_weekday: [1], by_n_weekday: null, by_month: null, by_month_day: null,
+        by_year_day: null, count: null,
+      },
+    }));
+    const recurring: any = wire.guild.scheduledEvents.create({
+      name: "weekly", privacyLevel: 2,
+      entityType: GuildScheduledEventEntityType.Voice, channel: CHANNEL_ID,
+      scheduledStartTime: 1709316000000,
+      recurrenceRule: {
+        startAt: new Date(1709316000000), frequency: 2, interval: 1, byWeekday: [1],
+      },
+    });
+    const sentRule: any = wire.fake.body().recurrence_rule;
+    eq(sentRule.start, "2024-03-01T18:00:00.000Z",
+      "the rule's start is an ISO instant");
+    eq(sentRule.frequency, 2, "the rule's frequency travels");
+    eq(sentRule.interval, 1, "and its interval");
+    eq(sentRule.by_weekday, [1], "and its weekdays under the API's key");
+    eq(recurring.recurrenceRule.frequency, 2, "the answer carries the rule back");
+  });
+
+  await area("manager-fetch", () => {
+    const wire = wired();
+    answered(wire.fake, [eventPayload()]);
+    const all: any = wire.guild.scheduledEvents.fetch();
+    check(all.size === 1, "fetch with no id answers a collection");
+    check(all.get(EVENT_ID) is GuildScheduledEvent, "keyed by id, as a structure");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID +
+        "/scheduled-events?with_user_count=true",
+      "asking for subscriber counts by default");
+    check(wire.guild.scheduledEvents.cache.get(EVENT_ID) === all.get(EVENT_ID),
+      "and caching every event it read");
+
+    // A cached event answers without a request unless force is set.
+    wire.fake.reset();
+    const cached: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
+    check(cached === all.get(EVENT_ID), "a cached event answers the same object");
+    eq(wire.fake.count, 0, "with no request");
+
+    answered(wire.fake, eventPayload({ name: "renamed" }));
+    const forced: any = wire.guild.scheduledEvents.fetch({
+      guildScheduledEvent: EVENT_ID, force: true,
+    });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" +
+        EVENT_ID + "?with_user_count=true",
+      "a forced fetch asks the event's route");
+    eq(forced.name, "renamed", "and patches the cached event");
+    check(forced === cached, "the same object is answered");
+
+    // withUserCount false asks for no count.
+    answered(wire.fake, eventPayload());
+    wire.guild.scheduledEvents.fetch({
+      guildScheduledEvent: EVENT_ID, force: true, withUserCount: false,
+    });
+    check(wire.fake.last.url.endsWith("?with_user_count=false"),
+      "withUserCount false asks for no count");
+
+    // A structure resolves to its id, and cache false leaves the cache alone.
+    answered(wire.fake, eventPayload({ name: "fresh" }));
+    const fresh: any = wire.guild.scheduledEvents.fetch({
+      guildScheduledEvent: cached, force: true, cache: false,
+    });
+    eq(fresh.name, "fresh", "a structure resolves to its id");
+    check(fresh !== cached, "cache false answers a new object");
+    eq(wire.guild.scheduledEvents.cache.get(EVENT_ID).name, "renamed",
+      "and leaves the cached one alone");
+  });
+
+  await area("manager-edit", () => {
+    const wire = wired();
+    answered(wire.fake, [eventPayload()]);
+    const event: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
+
+    answered(wire.fake, eventPayload({
+      name: "renamed", status: GuildScheduledEventStatus.Active,
+    }));
+    const edited: any = wire.guild.scheduledEvents.edit(EVENT_ID, {
+      name: "renamed", status: GuildScheduledEventStatus.Active,
+      scheduledStartTime: 1709316000000, reason: "starting",
+    });
+    eq(wire.fake.last.method, "PATCH", "editing is a PATCH");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" + EVENT_ID,
+      "on the event's route");
+    eq(wire.fake.body(), {
+      name: "renamed", status: GuildScheduledEventStatus.Active,
+      scheduled_start_time: "2024-03-01T18:00:00.000Z",
+    }, "with the API's keys and an ISO instant");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "starting", "and its reason");
+    check(edited === event, "the cached event is the one answered");
+    eq(event.name, "renamed", "and it reads the change back");
+
+    // A channel structure and entity metadata are mapped the way the reference
+    // maps them.
+    answered(wire.fake, eventPayload({ entity_metadata: { location: "the park" } }));
+    wire.guild.scheduledEvents.edit(event, {
+      channel: wire.guild.channels.get(CHANNEL_ID),
+      entityMetadata: { location: "the park" },
+    });
+    eq(wire.fake.body().channel_id, CHANNEL_ID,
+      "a channel structure resolves to its id");
+    eq(wire.fake.body().entity_metadata, { location: "the park" },
+      "and the location travels inside entity_metadata");
+
+    // A recurrence rule edit renames its fields and clears with null.
+    answered(wire.fake, eventPayload());
+    wire.guild.scheduledEvents.edit(EVENT_ID, {
+      recurrenceRule: {
+        startAt: 1709316000000, frequency: 3, interval: 2, byMonthDay: [1, 15],
+      },
+    });
+    const rule: any = wire.fake.body().recurrence_rule;
+    eq(rule.start, "2024-03-01T18:00:00.000Z",
+      "the rule's start is an ISO instant");
+    eq(rule.frequency, 3, "the frequency travels");
+    eq(rule.interval, 2, "and the interval");
+    eq(rule.by_month_day, [1, 15], "and the month days under the API's key");
+
+    answered(wire.fake, eventPayload());
+    wire.guild.scheduledEvents.edit(EVENT_ID, { recurrenceRule: null });
+    eq(wire.fake.body().recurrence_rule, null, "a null rule clears it");
+
+    // Editing an event the cache does not hold creates and caches it.
+    wire.guild.scheduledEvents.cache.delete(EVENT_ID);
+    answered(wire.fake, eventPayload({ name: "rebuilt" }));
+    const rebuilt: any = wire.guild.scheduledEvents.edit(EVENT_ID, { name: "rebuilt" });
+    eq(rebuilt.name, "rebuilt", "an uncached edit answers the patched event");
+    check(wire.guild.scheduledEvents.cache.get(EVENT_ID) === rebuilt,
+      "and caches it");
+
+    // No id is refused before any request.
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.scheduledEvents.edit("", { name: "x" }); } catch (e) { threw = true; }
+    check(threw, "editing with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-delete", () => {
+    const wire = wired();
+    answered(wire.fake, [eventPayload()]);
+    wire.guild.scheduledEvents.fetch(EVENT_ID);
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    wire.guild.scheduledEvents.delete(EVENT_ID, "cancelled");
+    eq(wire.fake.last.method, "DELETE", "deleting is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" + EVENT_ID,
+      "on the event's route");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "cancelled", "with its reason");
+    eq(wire.guild.scheduledEvents.cache.has(EVENT_ID), false,
+      "and the event leaves the cache");
+
+    // The event's own delete goes through the manager and answers itself.
+    answered(wire.fake, [eventPayload()]);
+    const again: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    const gone: any = again.delete();
+    check(gone === again, "event.delete answers the event");
+    eq(wire.fake.last.method, "DELETE", "and deletes it");
+    eq(wire.guild.scheduledEvents.cache.has(EVENT_ID), false, "leaving the cache");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.scheduledEvents.delete(""); } catch (e) { threw = true; }
+    check(threw, "deleting with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("subscribers", () => {
+    const wire = wired();
+    answered(wire.fake, [
+      {
+        guild_scheduled_event_id: EVENT_ID, user: userData(USER_ID),
+        member: {
+          nick: "Arti", roles: [], joined_at: "2024-01-01T00:00:00+00:00",
+        },
+      },
+      {
+        guild_scheduled_event_id: EVENT_ID,
+        user: userData("1174109840999087001"), member: null,
+      },
+    ]);
+    const subs: any = wire.guild.scheduledEvents.fetchSubscribers(EVENT_ID, {
+      limit: 10, withMember: true, after: "1174109840999080000",
+    });
+    eq(wire.fake.last.method, "GET", "fetching subscribers is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" +
+        EVENT_ID + "/users?limit=10&with_member=true&after=1174109840999080000",
+      "on the event's users route with the query");
+    eq(subs.size, 2, "keyed by user id");
+    const first: any = subs.get(USER_ID);
+    eq(first.guildScheduledEventId, EVENT_ID, "each entry names its event");
+    check(first.user is User, "and carries the user");
+    check(first.user === wire.client.users.get(USER_ID),
+      "resolved through the client cache");
+    check(first.member is GuildMember, "with the member as a GuildMember");
+    eq(first.member.nickname, "Arti", "and its nickname");
+    eq(first.member.guildId, GUILD_ID, "in the event's guild");
+    const second: any = subs.get("1174109840999087001");
+    eq(second.member, null, "a subscriber with no member answers null");
+
+    // The event's own fetchSubscribers is the same collection.
+    answered(wire.fake, [
+      { guild_scheduled_event_id: EVENT_ID, user: userData(USER_ID), member: null },
+    ]);
+    const event: any = new GuildScheduledEvent(wire.client, eventPayload());
+    const own: any = event.fetchSubscribers();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" +
+        EVENT_ID + "/users",
+      "without options the route has no query");
+    eq(own.size, 1, "and the collection holds the subscriber");
+    eq(own.get(USER_ID).member, null, "with no member");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { wire.guild.scheduledEvents.fetchSubscribers(""); } catch (e) { threw = true; }
+    check(threw, "fetchSubscribers with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("event-methods", () => {
+    const wire = wired();
+    answered(wire.fake, [eventPayload()]);
+    const event: any = wire.guild.scheduledEvents.fetch(EVENT_ID);
+
+    // event.edit goes through the manager when the guild is cached, so the
+    // cache holds the object the caller already has.
+    answered(wire.fake, eventPayload({ name: "party" }));
+    const edited: any = event.edit({ name: "party" }, "renamed");
+    check(edited === event, "event.edit answers the cached event");
+    eq(wire.fake.body(), { name: "party" },
+      "sending only the field the caller set");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "renamed", "with the reason");
+
+    // event.fetch re-reads the event through the manager.
+    answered(wire.fake, eventPayload({ name: "refetched" }));
+    const fetched: any = event.fetch();
+    check(fetched === event, "event.fetch answers the cached event");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/scheduled-events/" +
+        EVENT_ID + "?with_user_count=true",
+      "asking the event's route for its subscriber count");
+    eq(event.name, "refetched", "and patches it");
+
+    // createInviteURL: a voice event invites in its own channel.
+    answered(wire.fake, { code: "abc123" });
+    const url: string = event.createInviteURL({
+      maxAge: 3600, maxUses: 5, temporary: true, unique: true, reason: "share",
+    });
+    eq(url, "https://discord.gg/abc123?event=" + EVENT_ID,
+      "the invite link carries the event id");
+    eq(wire.fake.last.method, "POST", "creating the invite is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL_ID + "/invites",
+      "in the event's own channel");
+    eq(wire.fake.body(),
+      { max_age: 3600, max_uses: 5, temporary: true, unique: true },
+      "with the invite options under the API's keys");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "share", "and its reason");
+
+    // An external event has no channel, so the caller names one.
+    const external: any = new GuildScheduledEvent(wire.client, eventPayload({
+      entity_type: GuildScheduledEventEntityType.External, channel_id: null,
+    }));
+    answered(wire.fake, { code: "ext1" });
+    const extUrl: string = external.createInviteURL({ channel: CHANNEL_ID });
+    eq(extUrl, "https://discord.gg/ext1?event=" + EVENT_ID,
+      "an external event's invite names the event");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL_ID + "/invites",
+      "in the channel the caller named");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { external.createInviteURL(); } catch (e) { threw = true; }
+    check(threw, "an external event with no channel throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("structure-patch", () => {
+    const wire = wired();
+    const event: any = new GuildScheduledEvent(wire.client, eventPayload({
+      creator: userData(),
+      recurrence_rule: {
+        start: "2024-03-01T18:00:00+00:00", end: null, frequency: 2, interval: 1,
+        by_weekday: [1], by_n_weekday: null, by_month: null, by_month_day: null,
+        by_year_day: null, count: null,
+      },
+    }));
+    const creator: any = event.creator;
+
+    // A partial frame keeps what the event already had.
+    event._patch({ status: GuildScheduledEventStatus.Active });
+    eq(event.status, GuildScheduledEventStatus.Active, "the changed status lands");
+    eq(event.name, "game night", "and the name it did not carry stays");
+    eq(event.channelId, CHANNEL_ID, "so does the channel");
+    eq(event.creator, creator, "and the creator");
+    eq(event.recurrenceRule.frequency, 2, "and the recurrence rule");
+
+    // A null clears a nullable field.
+    event._patch({ channel_id: null, description: null, entity_metadata: null });
+    eq(event.channelId, "", "a null channel reads empty");
+    eq(event.description, "", "a null description reads empty");
+    eq(event.entityMetadata, null, "and a null metadata is null");
+
+    // A creator_id without a creator payload resolves through the user cache.
+    const other: any = new GuildScheduledEvent(wire.client, eventPayload({
+      creator_id: "1174109840999087002",
+    }));
+    eq(other.creator, null, "an uncached creator id answers null");
+    wire.client.users.set("1174109840999087002",
+      new User(wire.client, userData("1174109840999087002")));
+    other._patch({ creator_id: "1174109840999087002" });
+    eq(other.creator.id, "1174109840999087002", "and a cached one resolves");
+  });
+}
