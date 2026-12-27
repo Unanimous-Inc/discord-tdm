@@ -1592,6 +1592,7 @@ export class Discord extends Client {
   static ApplicationEmojiManager: any = null;
   static Subscription: any = null;
   static SubscriptionManager: any = null;
+  static WidgetMember: any = null;
   static Collection: any = null;
   static Permissions: any = null;
   static Embed: any = null;
