@@ -270,8 +270,8 @@ fn onboardingBody(options: any): any {
           title: option.title,
           description: option.description,
           emoji_animated: emoji === null ? undefined : emoji.animated,
-          emoji_id: emoji === null ? undefined : emoji.id,
-          emoji_name: emoji === null ? undefined : emoji.name,
+          emoji_id: emoji === null || emoji.id === null ? undefined : emoji.id,
+          emoji_name: emoji === null || emoji.name === null ? undefined : emoji.name,
         });
       }
       prompts.push({
