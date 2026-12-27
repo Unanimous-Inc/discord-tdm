@@ -1045,6 +1045,45 @@ webhook settings — with `iconURL()`/`coverURL()`, `guild` out of the cache,
 other flags field in this tree; `SKUFlagsBitField` is the helper that reads it.
 The enums are `SKUType`, `SKUFlags`, `EntitlementType` and `EntitlementOwnerType`.
 
+### Application emojis
+
+An application's own emojis belong to the bot rather than to a guild, so they
+work in every guild it is in. `client.application.emojis` is the
+`ApplicationEmojiManager` that reads and changes them:
+
+```tandem
+const emojis = bot.application.emojis.fetch();      // a Collection keyed by id
+for (const emoji of emojis.values()) {
+  emoji.name; emoji.identifier;                     // "party:123…"
+  emoji.imageURL(128);                              // the CDN link
+  emoji.author;                                     // who uploaded it, a User
+}
+
+const made = bot.application.emojis.create({
+  name: "party", attachment: "data:image/png;base64,…",
+});
+made.setName("party-hard");                         // PATCH the emoji's route
+made.delete();                                      // DELETE, and it leaves the cache
+```
+
+`fetch()` with no id GETs `/applications/{id}/emojis` and answers a `Collection`
+keyed by emoji id, cached in `emojis.cache`; `fetch(id)` answers the cached
+`ApplicationEmoji` unless `{ force: true }`, and `{ cache: false }` leaves the
+cache alone. `create({ name, attachment })` POSTs the image as the API's
+`image` field (a data URL; `image` is accepted beside `attachment`) and refuses
+a missing name or image before any request. `edit(emoji, { name })` PATCHes the
+emoji's own route and patches the cached object in place; `delete(emoji)` sends
+the DELETE and removes it from the cache, because application emojis have no
+gateway event to do that for them. `fetchAuthor(emoji)` reads the emoji's route
+and answers the `User` who uploaded it.
+
+An `ApplicationEmoji` is an `Emoji` with the application's own fields —
+`application`, `author`, `managed`, `requiresColons`, `available` — plus
+`edit(options)`, `setName(name)`, `delete()`, `fetchAuthor()` and
+`equals(other)`, which compares two emojis field by field and a raw payload by
+id and name. `imageURL(size)` takes a size number like every other emoji in
+this tree.
+
 ### Answering, and waiting on the answer
 
 `reply` answers with the message Discord created, so a view that needs another
@@ -1337,7 +1376,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
@@ -1383,7 +1422,9 @@ registration on READY, identify, resume, heartbeat and zombie detection.
   with `fetch`, `fetchActive`, `fetchArchived` and `create`, `thread.members` is
   a `ThreadMemberManager` with `add`, `remove`, `fetch` and `fetchMe`,
   `client.application.entitlements` is an `EntitlementManager` with `fetch`,
-  `createTest`, `deleteTest` and `consume`, and
+  `createTest`, `deleteTest` and `consume`, `client.application.emojis` is an
+  `ApplicationEmojiManager` with `create`, `fetch`, `edit`, `delete` and
+  `fetchAuthor`, and
   `Poll`/`ReactionUserManager`/`ShardingManager` are their own classes — but most
   managers are still direct methods on the structure. Which names are absent is
   printed by `tools/parity-count.sh`, not listed here, because a hand-kept list
