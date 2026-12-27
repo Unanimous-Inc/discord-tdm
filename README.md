@@ -726,15 +726,26 @@ for (const rule of guild.fetchAutoModerationRules().values()) {
   rule.name; rule.enabled; rule.triggerMetadata;
 }
 guild.fetchWelcomeScreen().welcomeChannels;
-guild.fetchWidget();                // null when the guild has it switched off
+guild.fetchWidget();                // the public Widget, or null when switched off
 guild.fetchTemplates()[0].url;      // https://discord.new/<code>
 bot.fetchTemplate("abc");           // one Template by its code
 bot.fetchCommands();                // what is registered, as ApplicationCommand
 bot.fetchGuildCommands(devGuildId);
-bot.fetchGuildWidget(guildId);      // the public Widget, or null when switched off
+bot.fetchGuildWidget(guildId);      // the same public Widget by guild id
 bot.fetchSticker(stickerId);        // one Sticker by id, guild or standard
 bot.deleteWebhook(id, token);       // a token webhook, without the bot token
 ```
+
+`guild.fetchWidget()` and `bot.fetchGuildWidget(guildId)` read the public
+`/guilds/{id}/widget.json` route and answer a `Widget` — `id`, `name`,
+`instantInvite`, `presenceCount`, `channels` keyed by id and `members` as
+`WidgetMember`s keyed by their widget id (each with `username`, `status`,
+`avatarURL`, `deaf`/`mute`/`selfDeaf`/`selfMute`/`suppress`, `channelId` and
+`activity`). `widget.fetch()` re-reads the route and patches the object;
+`widget.imageURL(style)` is the PNG widget image, the same url
+`guild.widgetImageURL(style)` builds. The on/off switch and its channel are
+`guild.fetchWidgetSettings()`, which reads `/widget-settings` and answers
+`{ enabled, channel }`.
 
 Pruning is two calls on one route: `guild.fetchPruneCount({ days: 7,
 includeRoles })` answers how many members a prune would remove and kicks nobody,
@@ -1411,7 +1422,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
