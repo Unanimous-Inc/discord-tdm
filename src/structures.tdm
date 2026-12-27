@@ -5629,6 +5629,13 @@ export class GuildScheduledEventManager {
       }
       const data: any = this.client.rest.get(
         Routes.guildScheduledEvent(this.guildId, id), { query: query });
+      if (opts.cache !== false) {
+        const held: any = this.cache.get(id);
+        if (held !== undefined) {
+          held._patch(data);
+          return held;
+        }
+      }
       const event = new GuildScheduledEvent(this.client, data);
       if (opts.cache !== false) { this.cache.set(event.id, event); }
       return event;
@@ -5637,9 +5644,19 @@ export class GuildScheduledEventManager {
       Routes.guildScheduledEvents(this.guildId), { query: query });
     const out: Collection = new Collection();
     for (const raw of data ?? []) {
-      const event = new GuildScheduledEvent(this.client, raw);
+      let event: any = null;
+      if (opts.cache !== false) {
+        const held: any = this.cache.get(raw.id ?? "");
+        if (held !== undefined) {
+          held._patch(raw);
+          event = held;
+        }
+      }
+      if (event === null) {
+        event = new GuildScheduledEvent(this.client, raw);
+        if (opts.cache !== false) { this.cache.set(event.id, event); }
+      }
       out.set(event.id, event);
-      if (opts.cache !== false) { this.cache.set(event.id, event); }
     }
     return out;
   }
