@@ -26,7 +26,7 @@ import {
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
   SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
   SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
-  Sticker, Widget,
+  Sticker, Widget, AutoModerationRule, AutoModerationActionExecution,
 } from "./structures.tdm";
 import { Interaction, CommandInteraction, resolveInteraction } from "./interactions.tdm";
 import { ComponentCollector, MessageCollector, ReactionCollector }
@@ -1185,6 +1185,43 @@ export class Client extends Emitter {
       return;
     }
 
+    // Auto moderation answers the reference's structures: a rule create or
+    // update lands in the guild's manager cache before the handler runs, a
+    // delete leaves it, and an execution arrives as the action it describes
+    // rather than as the raw snake_case frame.
+    if (event === "autoModerationRuleCreate" || event === "autoModerationRuleUpdate") {
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      let rule: any = null;
+      if (guild !== undefined && guild.autoModerationRules !== undefined) {
+        rule = guild.autoModerationRules._add(data, true);
+      } else {
+        rule = new AutoModerationRule(this, data);
+      }
+      this._emitOne(event === "autoModerationRuleCreate"
+        ? Events.AutoModerationRuleCreate : Events.AutoModerationRuleUpdate, rule);
+      return;
+    }
+
+    if (event === "autoModerationRuleDelete") {
+      const guildId: string = optional(data, "guild_id", "");
+      const guild: any = guildId === "" ? undefined : this.guilds.get(guildId);
+      const cached: any = guild === undefined || guild.autoModerationRules === undefined
+        ? undefined : guild.autoModerationRules.cache.get(data.id ?? "");
+      if (guild !== undefined && guild.autoModerationRules !== undefined) {
+        guild.autoModerationRules.cache.delete(data.id ?? "");
+      }
+      this._emitOne(Events.AutoModerationRuleDelete,
+        cached ?? new AutoModerationRule(this, data));
+      return;
+    }
+
+    if (event === "autoModerationActionExecution") {
+      this._emitOne(Events.AutoModerationActionExecution,
+        new AutoModerationActionExecution(this, data));
+      return;
+    }
+
     if (event === "inviteCreate") {
       this._emitOne(Events.InviteCreate, new Invite(this, data));
       return;
@@ -1540,6 +1577,8 @@ export class Discord extends Client {
   static GuildOnboardingPromptOption: any = null;
   static StageInstance: any = null;
   static AutoModerationRule: any = null;
+  static AutoModerationRuleManager: any = null;
+  static AutoModerationActionExecution: any = null;
   static poll: any = null;
   static display: any = null;
   static section: any = null;

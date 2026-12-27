@@ -3468,6 +3468,7 @@ export class Guild {
   bans: GuildBanManager;
   invites: GuildInviteManager;
   scheduledEvents: GuildScheduledEventManager;
+  autoModerationRules: AutoModerationRuleManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3548,6 +3549,10 @@ export class Guild {
     // them: a cache the gateway fills plus the routes that create and change
     // an event, so a bot schedules from the guild it belongs to.
     this.scheduledEvents = new GuildScheduledEventManager(client, this.id);
+    // The guild's auto-moderation rules are a manager, as the reference answers
+    // them: a cache the gateway fills plus the routes that create and change a
+    // rule, so a moderation bot works from the guild it belongs to.
+    this.autoModerationRules = new AutoModerationRuleManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -4249,24 +4254,13 @@ export class Guild {
   // all -- a moderation bot could read and change the rules it found and had to
   // leave a guild's first rule to a human in the dashboard.
   createAutoModerationRule(options: any): AutoModerationRule {
-    const body: any = autoModerationRuleBody(options);
-    // `triggerType` is the one field only a create names: the reference's edit
-    // options do not carry it, because the API will not change what a rule
-    // watches once it exists.
-    if (options.triggerType !== undefined) { body.trigger_type = options.triggerType; }
-    const data: any = this.client.rest.post(
-      Routes.guildAutoModerationRules(this.id),
-      { body: body, reason: options.reason !== undefined ? options.reason : "" });
-    return new AutoModerationRule(this.client, data);
+    return this.autoModerationRules.create(options);
   }
 
+  // Every auto-moderation rule of the guild, keyed by id, through the manager
+  // that owns the cache and the route.
   fetchAutoModerationRules(): Collection {
-    const data: any = this.client.rest.get(Routes.guildAutoModerationRules(this.id));
-    const out: Collection = new Collection();
-    for (const r of data ?? []) {
-      out.set(r.id, new AutoModerationRule(this.client, r));
-    }
-    return out;
+    return this.autoModerationRules.fetch();
   }
 
   // The options the reference's `GuildChannelManager#create` sends. A voice
@@ -5913,6 +5907,9 @@ export fn autoModerationRuleBody(options: any): any {
         if (action.metadata.durationSeconds !== undefined) {
           meta.duration_seconds = action.metadata.durationSeconds;
         }
+        if (action.metadata.channel !== undefined) {
+          meta.channel_id = onboardingId(action.metadata.channel);
+        }
         if (action.metadata.customMessage !== undefined) {
           meta.custom_message = action.metadata.customMessage;
         }
@@ -5923,9 +5920,11 @@ export fn autoModerationRuleBody(options: any): any {
     body.actions = actions;
   }
   if (options.enabled !== undefined) { body.enabled = options.enabled; }
-  if (options.exemptRoles !== undefined) { body.exempt_roles = options.exemptRoles; }
+  if (options.exemptRoles !== undefined) {
+    body.exempt_roles = onboardingIds(options.exemptRoles);
+  }
   if (options.exemptChannels !== undefined) {
-    body.exempt_channels = options.exemptChannels;
+    body.exempt_channels = onboardingIds(options.exemptChannels);
   }
   return body;
 }
@@ -5948,22 +5947,31 @@ export class AutoModerationRule {
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.name = data.name;
-    this.creatorId = data.creator_id;
-    this.eventType = data.event_type;
-    this.triggerType = data.trigger_type;
-    this.triggerMetadata = data.trigger_metadata;
-    this.actions = data.actions;
-    this.enabled = data.enabled;
-    this.exemptRoles = data.exempt_roles ?? [];
-    this.exemptChannels = data.exempt_channels ?? [];
+    this.id = data.id ?? "";
+    this.guildId = data.guild_id ?? "";
+    this.name = "";
+    this.creatorId = "";
+    this.eventType = 0;
+    this.triggerType = 0;
+    this.triggerMetadata = {};
+    this.actions = [];
+    this.enabled = false;
+    this.exemptRoles = [];
+    this.exemptChannels = [];
+    this._patch(data);
   }
 
   // A rule's id is a snowflake, so the time it was created is in it.
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
   get createdAt(): any { return new Date(this.createdTimestamp); }
+
+  // The guild the rule belongs to, out of the client's cache; a guild this
+  // client has never seen answers undefined, the same way every other
+  // structure's guild getter does.
+  get guild(): any {
+    if (this.guildId === undefined || this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
 
   fetch(options: any = null): AutoModerationRule {
     const data = this.client.rest.get(
@@ -5975,7 +5983,13 @@ export class AutoModerationRule {
   // discord.js renames every field of a rule edit to the API's own spelling,
   // including the nested trigger metadata and each action's metadata, and sends
   // the reason as the audit-log header. A passthrough sent none of the renames.
+  // When the guild is cached the edit goes through its manager, so the cache
+  // holds the same object.
   edit(options: any): AutoModerationRule {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.autoModerationRules !== undefined) {
+      return guild.autoModerationRules.edit(this.id, options);
+    }
     const body: any = autoModerationRuleBody(options);
     const data: any = this.client.rest.patch(
       Routes.guildAutoModerationRule(this.guildId, this.id),
@@ -5987,11 +6001,14 @@ export class AutoModerationRule {
   // The same rule as every other `_patch`: an answer that omits a field, or
   // sends null for it, keeps what the rule already had.
   _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
     this.raw = data;
     if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "creator_id")) { this.creatorId = data.creator_id; }
     // The event type is what setEventType changes, so the answer has to be read
     // back or the rule keeps claiming the place it used to watch.
     if (present(data, "event_type")) { this.eventType = data.event_type; }
+    if (present(data, "trigger_type")) { this.triggerType = data.trigger_type; }
     if (present(data, "enabled")) { this.enabled = data.enabled; }
     if (present(data, "trigger_metadata")) { this.triggerMetadata = data.trigger_metadata; }
     if (present(data, "actions")) { this.actions = data.actions; }
@@ -6058,9 +6075,216 @@ export class AutoModerationRule {
     return this.edit({ exemptChannels: channels, reason: reason });
   }
 
-  delete(): any {
-    return this.client.rest.delete(
-      Routes.guildAutoModerationRule(this.guildId, this.id));
+  // Deleting removes the rule from the guild's cache when the guild is known;
+  // the reference's own signature answers nothing.
+  delete(reason: string = ""): void {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.autoModerationRules !== undefined) {
+      guild.autoModerationRules.delete(this.id, reason);
+      return;
+    }
+    this.client.rest.delete(Routes.guildAutoModerationRule(this.guildId, this.id),
+      { reason: reason });
+  }
+}
+
+// Where a guild's auto-moderation rules live: the cache the gateway and every
+// fetch fill, and the routes that create, change and remove a rule. discord.js
+// answers `guild.autoModerationRules` as this manager, so a moderation bot
+// creates a rule from the guild it belongs to rather than from a bare route.
+export class AutoModerationRuleManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  // The guild the manager belongs to, out of the cache; a guild this client has
+  // never seen answers null, the same way `AutoModerationRule#guild` does.
+  get guild(): any {
+    if (this.client === null) { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // A rule is named by its id or by the structure itself; the reference
+  // resolves both, and an empty answer means "nothing to act on".
+  resolveId(rule: any): string {
+    if (rule === null || rule === undefined) { return ""; }
+    if (kind rule === "string") { return rule; }
+    return rule.id ?? "";
+  }
+
+  // Creating a rule is one POST. `triggerType` is the one field only a create
+  // names: the API will not change what a rule watches once it exists.
+  create(options: any): AutoModerationRule {
+    const body: any = autoModerationRuleBody(options);
+    if (options.triggerType !== undefined) { body.trigger_type = options.triggerType; }
+    const data: any = this.client.rest.post(
+      Routes.guildAutoModerationRules(this.guildId),
+      { body: body, reason: options.reason !== undefined ? options.reason : "" });
+    const rule = new AutoModerationRule(this.client, data);
+    this.cache.set(rule.id, rule);
+    return rule;
+  }
+
+  // One rule by id, or every rule of the guild keyed by id. A cached rule is
+  // answered unless `force` is set, and `cache: false` leaves the cache alone.
+  fetch(options: any = null): any {
+    if (options === null || options === undefined) { return this._fetchMany(true); }
+    let target: any = options;
+    let force: boolean = false;
+    let cache: boolean = true;
+    if (kind options === "object") {
+      if (options.autoModerationRule !== undefined) { target = options.autoModerationRule; }
+      if (options.force === true) { force = true; }
+      if (options.cache === false) { cache = false; }
+    }
+    const id: string = this.resolveId(target);
+    if (id !== "") {
+      if (!force) {
+        const held: any = this.cache.get(id);
+        if (held !== undefined) { return held; }
+      }
+      const data: any = this.client.rest.get(
+        Routes.guildAutoModerationRule(this.guildId, id));
+      return this._add(data, cache);
+    }
+    return this._fetchMany(cache);
+  }
+
+  _fetchMany(cache: boolean): Collection {
+    const data: any = this.client.rest.get(
+      Routes.guildAutoModerationRules(this.guildId));
+    const out: Collection = new Collection();
+    for (const raw of data ?? []) {
+      const rule: any = this._add(raw, cache);
+      out.set(rule.id, rule);
+    }
+    return out;
+  }
+
+  // The reference's `_add`: a cached rule is patched and answered, a new one is
+  // built and cached unless the caller said not to.
+  _add(data: any, cache: boolean = true): AutoModerationRule {
+    if (cache) {
+      const held: any = this.cache.get(data.id ?? "");
+      if (held !== undefined) {
+        held._patch(data);
+        return held;
+      }
+    }
+    const rule = new AutoModerationRule(this.client, data);
+    if (cache) { this.cache.set(rule.id, rule); }
+    return rule;
+  }
+
+  // Editing through the manager answers the object the cache holds, so a
+  // handler holding the rule across an edit reads the new name either way.
+  edit(rule: any, options: any): AutoModerationRule {
+    const id: string = this.resolveId(rule);
+    if (id === "") {
+      throw new Error("AutoModerationRuleManager.edit: no auto-moderation rule to edit");
+    }
+    const body: any = autoModerationRuleBody(options);
+    const data: any = this.client.rest.patch(
+      Routes.guildAutoModerationRule(this.guildId, id),
+      { body: body, reason: options.reason !== undefined ? options.reason : "" });
+    return this._add(data, true);
+  }
+
+  // Deleting answers nothing and leaves the cache: the reference's own
+  // signature has no value to hand back, and a rule that is gone must not
+  // still be here.
+  delete(rule: any, reason: string = ""): void {
+    const id: string = this.resolveId(rule);
+    if (id === "") {
+      throw new Error("AutoModerationRuleManager.delete: no auto-moderation rule to delete");
+    }
+    this.client.rest.delete(Routes.guildAutoModerationRule(this.guildId, id),
+      { reason: reason });
+    this.cache.delete(id);
+  }
+}
+
+// The action Discord executed when an auto-moderation rule fired, as the
+// gateway sends it: the rule, the user and the message that triggered it, and
+// the action's own metadata in the reference's camelCase.
+export class AutoModerationActionExecution {
+  client: any;
+  raw: any;
+  guildId: string;
+  action: any;
+  ruleId: string;
+  ruleTriggerType: number;
+  userId: string;
+  channelId: any;
+  messageId: any;
+  alertSystemMessageId: any;
+  content: string;
+  matchedKeyword: any;
+  matchedContent: any;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = data.guild_id ?? "";
+    const action: any = data.action === undefined || data.action === null
+      ? {} : data.action;
+    const meta: any = action.metadata === undefined || action.metadata === null
+      ? {} : action.metadata;
+    this.action = {
+      type: action.type ?? 0,
+      metadata: {
+        durationSeconds: meta.duration_seconds ?? null,
+        channelId: meta.channel_id ?? null,
+        customMessage: meta.custom_message ?? null,
+      },
+    };
+    this.ruleId = data.rule_id ?? "";
+    this.ruleTriggerType = data.rule_trigger_type ?? 0;
+    this.userId = data.user_id ?? "";
+    this.channelId = data.channel_id ?? null;
+    this.messageId = data.message_id ?? null;
+    this.alertSystemMessageId = data.alert_system_message_id ?? null;
+    this.content = data.content ?? "";
+    this.matchedKeyword = data.matched_keyword ?? null;
+    this.matchedContent = data.matched_content ?? null;
+  }
+
+  get guild(): any {
+    if (this.guildId === undefined || this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
+  // The rule this action belongs to, out of the guild's manager cache; a rule
+  // the client has not seen answers null rather than a half-built object.
+  get autoModerationRule(): any {
+    const guild: any = this.guild;
+    if (guild === undefined || guild === null || guild.autoModerationRules === undefined) {
+      return null;
+    }
+    return guild.autoModerationRules.cache.get(this.ruleId) ?? null;
+  }
+
+  get channel(): any {
+    const guild: any = this.guild;
+    if (guild === undefined || guild === null) { return null; }
+    if (this.channelId === null || this.channelId === "") { return null; }
+    return guild.channels.get(this.channelId) ?? null;
+  }
+
+  get user(): any {
+    if (this.client === null) { return null; }
+    return this.client.users.get(this.userId) ?? null;
+  }
+
+  get member(): any {
+    const guild: any = this.guild;
+    if (guild === undefined || guild === null) { return null; }
+    return guild.members.get(this.userId) ?? null;
   }
 }
 
