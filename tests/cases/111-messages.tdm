@@ -15,7 +15,7 @@ import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
-  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, GuildTemplate, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   Poll, MessageMentions,
   Webhook,
@@ -273,11 +273,13 @@ export async fn run(): void {
         serialized_source_guild: { name: "The Guild" } },
     ]);
     const templates: any = guild.fetchTemplates();
-    eq(templates.length, 1, "templates are a list");
-    check(templates[0] is Template, "of structures");
-    eq(templates[0].url, "https://discord.new/abc", "whose url is the template code");
-    eq(templates[0].usageCount, 3, "usage_count");
-    check(templates[0].createdAt > 0, "and a creation timestamp");
+    eq(templates.size, 1, "templates are a collection keyed by code");
+    const template: any = templates.get("abc");
+    check(template is GuildTemplate, "of structures");
+    eq(template.url, "https://discord.new/abc", "whose url is the template code");
+    eq(template.usageCount, 3, "usage_count");
+    check(template.createdTimestamp > 0, "and a creation timestamp");
+    check(template.createdAt is Date, "whose createdAt is a Date");
 
     // The application id arrives with READY, so a cache-less client has to be
     // told it before it can read its own commands.
