@@ -16,7 +16,7 @@ import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import {
-  ClientApplication, Subscription, SubscriptionManager, SKU, User,
+  ClientApplication, Subscription, SubscriptionManager, SKU,
 } from "../../src/structures.tdm";
 import { Collection } from "../../src/core.tdm";
 import { Routes } from "../../src/rest.tdm";
