@@ -275,7 +275,7 @@ Tandem's dynamic `import()` resolves against modules already in the program, so
 a folder of command files is indexed at build time:
 
 ```sh
-tools/commands-index.sh commands commands/all.tdm ../index.tdm
+tools/commands-index.sh commands commands/all.tdm
 ```
 
 That writes `commands/all.tdm`, and the bot mounts it:
