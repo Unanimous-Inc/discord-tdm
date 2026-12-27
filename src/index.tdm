@@ -70,6 +70,7 @@ export {
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, Template, WebhookClient, SKU, Entitlement,
   ClientApplication, EntitlementManager, SKUFlagsBitField,
+  ApplicationEmoji, ApplicationEmojiManager,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
 
