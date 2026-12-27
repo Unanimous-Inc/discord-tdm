@@ -5970,6 +5970,14 @@ export class AutoModerationRule {
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
   get createdAt(): any { return new Date(this.createdTimestamp); }
 
+  // The guild the rule belongs to, out of the client's cache; a guild this
+  // client has never seen answers undefined, the same way every other
+  // structure's guild getter does.
+  get guild(): any {
+    if (this.guildId === undefined || this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
   fetch(options: any = null): AutoModerationRule {
     const data = this.client.rest.get(
       Routes.guildAutoModerationRule(this.guildId, this.id), fetchOptions(options));
@@ -5980,7 +5988,13 @@ export class AutoModerationRule {
   // discord.js renames every field of a rule edit to the API's own spelling,
   // including the nested trigger metadata and each action's metadata, and sends
   // the reason as the audit-log header. A passthrough sent none of the renames.
+  // When the guild is cached the edit goes through its manager, so the cache
+  // holds the same object.
   edit(options: any): AutoModerationRule {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.autoModerationRules !== undefined) {
+      return guild.autoModerationRules.edit(this.id, options);
+    }
     const body: any = autoModerationRuleBody(options);
     const data: any = this.client.rest.patch(
       Routes.guildAutoModerationRule(this.guildId, this.id),
