@@ -4034,12 +4034,15 @@ export class Guild {
     return new WelcomeScreen(this.client, this.id, {}).edit(options, reason);
   }
 
-  fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
+  fetchOnboarding(): GuildOnboarding {
+    return new GuildOnboarding(this.client,
+      this.client.rest.get(Routes.guildOnboarding(this.id)));
+  }
 
   // The onboarding flow a member walks on the way in. A caller names the prompts
   // and their options; each prompt still needs an id, even a new one Discord
   // will replace, so one is generated when the caller gives none.
-  editOnboarding(options: any): any {
+  editOnboarding(options: any): GuildOnboarding {
     const prompts: any[] = [];
     if (options.prompts !== undefined) {
       for (const prompt of options.prompts) {
@@ -4094,8 +4097,9 @@ export class Guild {
       enabled: options.enabled,
       mode: options.mode,
     };
-    return this.client.rest.put(Routes.guildOnboarding(this.id),
+    const data: any = this.client.rest.put(Routes.guildOnboarding(this.id),
       { body: body, reason: options.reason === undefined ? "" : options.reason });
+    return new GuildOnboarding(this.client, data);
   }
   fetchTemplates(): Template[] {
     const data: any = this.client.rest.get(Routes.guildTemplates(this.id));
