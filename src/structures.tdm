@@ -2102,6 +2102,19 @@ export class Emoji {
     if (this.id === "") { return this.name; }
     return (this.animated ? "<a:" : "<:") + this.name + ":" + this.id + ">";
   }
+
+  // The emoji as a plain object: the fields a payload carries plus the derived
+  // ones the reference's own toJSON adds.
+  toJSON(): any {
+    return {
+      id: this.id,
+      name: this.name,
+      animated: this.animated,
+      createdTimestamp: this.createdTimestamp,
+      identifier: this.identifier,
+      imageURL: this.imageURL(),
+    };
+  }
 }
 
 // A guild's own emoji. The tree's `Emoji` is the reaction-shaped one: an id, a
