@@ -1,0 +1,633 @@
+// The application the bot belongs to and its entitlement manager:
+// `client.application` as a `ClientApplication`, `client.application.entitlements`
+// as the reference's `EntitlementManager`, the SKU flags helper, and the three
+// entitlement gateway events.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/310-entitlements-manager.tdm
+//
+// discord.js answers `client.application` as a `ClientApplication` whose
+// `entitlements` manager is the door to what the application sells and who owns
+// it. This tree kept the READY payload raw and put the calls on the client, so a
+// bot ported from the reference had no `client.application.entitlements`. These
+// areas pin the application, the manager, the SKU flags helper and the gateway
+// frames that fill the cache.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Shard } from "../../src/shards.tdm";
+import {
+  ClientApplication, EntitlementManager, Entitlement, SKU, SKUFlagsBitField,
+  Guild, User,
+} from "../../src/structures.tdm";
+import { Collection, SnowflakeUtil } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+import {
+  Events, SKUType, SKUFlags, EntitlementType, EntitlementOwnerType,
+} from "../../src/constants.tdm";
+
+const APP = "300000000000000001";
+const SKU_ID = "400000000000000001";
+const SKU_B = "400000000000000002";
+const ENTITLEMENT = "500000000000000001";
+const ENTITLEMENT_B = "500000000000000002";
+const GUILD_ID = "900000000000000001";
+const USER_ID = "600000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  client.applicationId = APP;
+  return { client: client, fake: fake };
+}
+
+fn appData(extra: any = null): any {
+  const out: any = {
+    id: APP, name: "Builds", description: "a bot", icon: "iconhash",
+    cover_image: "coverhash", verify_key: "deadbeef",
+    terms_of_service_url: "https://example.test/terms",
+    privacy_policy_url: "https://example.test/privacy",
+    rpc_origins: ["https://example.test"], tags: ["builds"],
+    install_params: { scopes: ["bot", "applications.commands"], permissions: "8" },
+    integration_types_config: {
+      "0": { oauth2_install_params: { scopes: ["bot"], permissions: "2048" } },
+      "1": {},
+    },
+    custom_install_url: "https://example.test/install",
+    flags: 278528,
+    approximate_guild_count: 42,
+    approximate_user_install_count: 7,
+    approximate_user_authorization_count: 3,
+    guild_id: GUILD_ID,
+    bot_require_code_grant: true,
+    bot: { id: USER_ID, username: "builds", discriminator: "0", bot: true },
+    bot_public: true,
+    interactions_endpoint_url: "https://example.test/interactions",
+    role_connections_verification_url: "https://example.test/roles",
+    event_webhooks_url: "https://example.test/events",
+    event_webhooks_status: 1,
+    event_webhooks_types: ["APPLICATION_AUTHORIZED"],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn withApplication(): any {
+  const wire: any = wired();
+  const app: any = new ClientApplication(wire.client, appData());
+  wire.client.application = app;
+  wire.client.applicationId = app.id;
+  wire.app = app;
+  return wire;
+}
+
+fn entitlementData(extra: any = null): any {
+  const out: any = {
+    id: ENTITLEMENT, sku_id: SKU_ID, application_id: APP,
+    type: 1, deleted: false, consumed: false,
+    user_id: USER_ID, guild_id: null,
+    starts_at: "2024-01-01T00:00:00+00:00", ends_at: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("application-fields", () => {
+    const wire: any = withApplication();
+    const app: any = wire.app;
+    check(app is ClientApplication, "a ClientApplication");
+    eq(app.id, APP, "the id");
+    eq(app.name, "Builds", "the name");
+    eq(app.description, "a bot", "the description");
+    eq(app.icon, "iconhash", "the icon hash");
+    eq(app.cover, "coverhash", "the cover hash");
+    eq(app.verifyKey, "deadbeef", "the verify key");
+    eq(app.termsOfServiceURL, "https://example.test/terms", "the terms url");
+    eq(app.privacyPolicyURL, "https://example.test/privacy", "the privacy url");
+    eq(app.rpcOrigins.length, 1, "the rpc origins");
+    eq(app.tags[0], "builds", "the tags");
+    eq(app.installParams.scopes.length, 2, "the install scopes");
+    eq(app.installParams.permissions.bitfield, 8,
+      "the install permissions as a bitfield");
+    eq(app.integrationTypesConfig["0"].oauth2InstallParams.permissions.bitfield, 2048,
+      "the guild-install permissions");
+    eq(app.integrationTypesConfig["1"].oauth2InstallParams, null,
+      "a context with no params answers null");
+    eq(app.customInstallURL, "https://example.test/install",
+      "the custom install url");
+    eq(app.flags, 278528, "the flags word");
+    eq(app.approximateGuildCount, 42, "the guild count");
+    eq(app.approximateUserInstallCount, 7, "the user install count");
+    eq(app.approximateUserAuthorizationCount, 3, "the authorization count");
+    eq(app.guildId, GUILD_ID, "the guild id");
+    eq(app.botRequireCodeGrant, true, "bot_require_code_grant");
+    eq(app.botPublic, true, "bot_public");
+    check(app.bot is User, "the bot user is a User");
+    eq(app.bot.id, USER_ID, "with its id");
+    eq(app.interactionsEndpointURL, "https://example.test/interactions",
+      "the interactions url");
+    eq(app.roleConnectionsVerificationURL, "https://example.test/roles",
+      "the role connections url");
+    eq(app.eventWebhooksURL, "https://example.test/events",
+      "the event webhooks url");
+    eq(app.eventWebhooksStatus, 1, "the event webhooks status");
+    eq(app.eventWebhooksTypes[0], "APPLICATION_AUTHORIZED",
+      "the event webhook types");
+    eq(app.partial, false, "a named application is not partial");
+    eq(app.toString(), "Builds", "toString is the name");
+    eq(app.createdTimestamp, SnowflakeUtil.timestamp(APP),
+      "the snowflake timestamp");
+    eq(app.createdAt.toISOString(),
+      new Date(SnowflakeUtil.timestamp(APP)).toISOString(), "createdAt");
+    eq(app.iconURL(),
+      "https://cdn.discordapp.com/app-icons/" + APP + "/iconhash.png?size=128",
+      "the icon url");
+    eq(app.iconURL({ size: 256 }),
+      "https://cdn.discordapp.com/app-icons/" + APP + "/iconhash.png?size=256",
+      "with a size");
+    eq(app.coverURL(),
+      "https://cdn.discordapp.com/app-icons/" + APP + "/coverhash.png?size=128",
+      "the cover url");
+    check(app.entitlements is EntitlementManager,
+      "the application owns an EntitlementManager");
+    check(app.entitlements.cache is Collection, "whose cache is a Collection");
+
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "g" });
+    wire.client.guilds.set(guild.id, guild);
+    check(app.guild === guild, "the guild getter resolves the cached guild");
+
+    // A bare application is partial and answers null for what it has none of.
+    const bare: any = new ClientApplication(wire.client, { id: APP });
+    eq(bare.partial, true, "a bare application is partial");
+    eq(bare.iconURL(), null, "with no icon url");
+    eq(bare.coverURL(), null, "and no cover url");
+    eq(bare.guild, null, "and no guild");
+    eq(bare.bot, null, "and no bot user");
+    eq(bare.installParams, null, "and no install params");
+    eq(bare.integrationTypesConfig, null, "and no integration config");
+  });
+
+  await area("application-fetch-edit", () => {
+    const wire: any = withApplication();
+    const app: any = wire.app;
+
+    wire.fake.answer(200, JSON.stringify(appData({ name: "Builds Two" })));
+    const fetched: any = app.fetch();
+    eq(wire.fake.last.method, "GET", "fetch is a GET");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/applications/@me",
+      "on the current-application route");
+    check(fetched === app, "fetch answers the same object");
+    eq(app.name, "Builds Two", "patched with the answer");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(appData({
+      description: "edited", tags: ["builds", "ci"],
+    })));
+    const edited: any = app.edit({
+      description: "edited", customInstallURL: "https://example.test/new",
+      roleConnectionsVerificationURL: "https://example.test/roles2",
+      installParams: { scopes: ["bot"], permissions: 8 },
+      flags: 278528, icon: "newicon", coverImage: "newcover",
+      interactionsEndpointURL: "https://example.test/i2",
+      eventWebhooksURL: "https://example.test/e2",
+      eventWebhooksStatus: 2, eventWebhooksTypes: ["APPLICATION_AUTHORIZED"],
+      tags: ["builds", "ci"],
+    });
+    eq(wire.fake.last.method, "PATCH", "edit is a PATCH");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/applications/@me",
+      "on the current-application route");
+    eq(wire.fake.body(), {
+      custom_install_url: "https://example.test/new",
+      description: "edited",
+      role_connections_verification_url: "https://example.test/roles2",
+      install_params: { scopes: ["bot"], permissions: "8" },
+      flags: 278528,
+      icon: "newicon",
+      cover_image: "newcover",
+      interactions_endpoint_url: "https://example.test/i2",
+      event_webhooks_url: "https://example.test/e2",
+      event_webhooks_status: 2,
+      event_webhooks_types: ["APPLICATION_AUTHORIZED"],
+      tags: ["builds", "ci"],
+    }, "camelCase options become the API's keys");
+    check(edited === app, "edit answers the same object");
+    eq(app.description, "edited", "patched with the answer");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([
+      { id: SKU_ID, type: 2, application_id: APP, name: "Pro", slug: "pro",
+        flags: 4 },
+    ]));
+    const skus: any = app.fetchSKUs();
+    eq(wire.fake.last.method, "GET", "fetchSKUs is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/skus",
+      "on the application's SKU route");
+    eq(skus.size, 1, "one SKU");
+    check(skus.get(SKU_ID) is SKU, "a SKU structure");
+    eq(skus.get(SKU_ID).name, "Pro", "with its name");
+  });
+
+  await area("manager-wiring", () => {
+    const wire: any = withApplication();
+    const app: any = wire.app;
+    check(wire.client.application === app,
+      "client.application is the ClientApplication");
+    check(app.entitlements is EntitlementManager,
+      "its entitlements is an EntitlementManager");
+    check(wire.client._entitlements() === app.entitlements,
+      "the client's door is the application's manager");
+    eq(app.entitlements.applicationId, APP,
+      "the manager asks for the application's id");
+    check(Discord.ClientApplication === ClientApplication,
+      "Discord.ClientApplication");
+    check(Discord.EntitlementManager === EntitlementManager,
+      "Discord.EntitlementManager");
+    check(Discord.SKU === SKU, "Discord.SKU");
+    check(Discord.SKUFlagsBitField === SKUFlagsBitField,
+      "Discord.SKUFlagsBitField");
+    check(Discord.Entitlement === Entitlement, "Discord.Entitlement");
+    eq(Routes.currentApplication(), "/applications/@me",
+      "the current-application route");
+
+    // READY builds the application as a ClientApplication.
+    const ready: any = wired();
+    ready.client.shards.count = 1;
+    const shard: any = new Shard(ready.client.shards, 0);
+    ready.client.shards.list.push(shard);
+    shard.ready = true;
+    ready.client._shardReady(shard, {
+      user: { id: USER_ID, username: "builds", discriminator: "0", bot: true },
+      application: appData(),
+    });
+    check(ready.client.application is ClientApplication,
+      "READY builds client.application as a ClientApplication");
+    eq(ready.client.applicationId, APP, "and sets the application id from it");
+    eq(ready.client.application.name, "Builds", "with its fields");
+  });
+
+  await area("client-doors", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+    wire.fake.answer(200, JSON.stringify([entitlementData()]));
+    const page: any = wire.client.fetchEntitlements({ guildId: GUILD_ID });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?guild_id=" + GUILD_ID,
+      "client.fetchEntitlements asks the manager's route");
+    check(manager.cache.get(ENTITLEMENT) === page.get(ENTITLEMENT),
+      "and lands in the application's manager cache");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    const one: any = wire.client.fetchEntitlement(ENTITLEMENT);
+    check(one === manager.cache.get(ENTITLEMENT),
+      "client.fetchEntitlement answers the cached object");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({
+      guild_id: GUILD_ID, user_id: null,
+    })));
+    const created: any = wire.client.createTestEntitlement({
+      skuId: SKU_ID, ownerId: GUILD_ID, ownerType: "guild",
+    });
+    eq(wire.fake.body().owner_type, 1,
+      "client.createTestEntitlement still sends owner_type 1");
+    check(created is Entitlement, "and answers the entitlement");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([
+      { id: SKU_ID, type: 2, application_id: APP, name: "Pro", slug: "pro",
+        flags: 4 },
+    ]));
+    const skus: any = wire.client.fetchSKUs();
+    eq(skus.size, 1, "client.fetchSKUs answers the SKUs");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/skus",
+      "on the application's SKU route");
+  });
+
+  await area("manager-fetch-one", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    const held: any = manager.fetch(ENTITLEMENT);
+    eq(wire.fake.last.method, "GET", "fetch by id is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" + ENTITLEMENT,
+      "on the entitlement's own route");
+    check(held is Entitlement, "the answer is an Entitlement");
+    check(manager.cache.get(ENTITLEMENT) === held, "cached in the manager");
+
+    wire.fake.reset();
+    const again: any = manager.fetch(ENTITLEMENT);
+    check(again === held, "a cached entitlement is answered without a request");
+    eq(wire.fake.count, 0, "and nothing is sent");
+    check(manager.fetch(held) === held,
+      "an Entitlement structure resolves to itself");
+    eq(wire.fake.count, 0, "without a request");
+
+    wire.fake.answer(200, JSON.stringify(entitlementData({ consumed: true })));
+    const forced: any = manager.fetch(ENTITLEMENT, { force: true });
+    eq(wire.fake.count, 1, "force asks Discord again");
+    check(forced === held, "and patches the object the caller holds");
+    eq(held.consumed, true, "with the new state");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({ id: ENTITLEMENT_B })));
+    const byStructure: any = manager.fetch({ id: ENTITLEMENT_B });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" + ENTITLEMENT_B,
+      "a structure resolves to its id");
+    check(byStructure is Entitlement, "and answers the entitlement");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({
+      id: "500000000000000003",
+    })));
+    const uncached: any = manager.fetch("500000000000000003", { cache: false });
+    check(uncached is Entitlement, "cache: false still answers the entitlement");
+    eq(manager.cache.get("500000000000000003"), undefined,
+      "but leaves it out of the cache");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.fetch(""); } catch (e) { threw = true; }
+    check(threw, "fetching with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("manager-fetch-many", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+
+    wire.fake.answer(200, JSON.stringify([
+      entitlementData({ guild_id: GUILD_ID, user_id: null }),
+      entitlementData({ id: ENTITLEMENT_B }),
+    ]));
+    const all: any = manager.fetch();
+    eq(wire.fake.last.method, "GET", "fetch() is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements",
+      "on the application's entitlements route");
+    eq(all.size, 2, "both entitlements keyed by id");
+    check(all.get(ENTITLEMENT) is Entitlement, "each is an Entitlement");
+    check(manager.cache.get(ENTITLEMENT) === all.get(ENTITLEMENT), "and cached");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([entitlementData({ guild_id: GUILD_ID })]));
+    manager.fetch({ guild: GUILD_ID, limit: 10, excludeEnded: true,
+      excludeDeleted: true });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "limit=10&guild_id=" + GUILD_ID + "&exclude_ended=true&exclude_deleted=true",
+      "the reference's query order: limit, guild, the two exclusions");
+
+    const user: any = wire.client._resolveUser({ id: USER_ID, username: "buyer" });
+    const sku: any = new SKU(wire.client, {
+      id: SKU_ID, type: 2, application_id: APP, name: "Pro", slug: "pro", flags: 4,
+    });
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([entitlementData()]));
+    manager.fetch({ user: user, skus: [sku, SKU_B],
+      before: "500000000000000009", after: "500000000000000000" });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "user_id=" + USER_ID + "&sku_ids=" + SKU_ID + "," + SKU_B +
+      "&before=500000000000000009&after=500000000000000000",
+      "structures resolve to ids and the SKUs are comma-joined");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([entitlementData()]));
+    manager.fetch({ guildId: GUILD_ID, userId: USER_ID, skuIds: [SKU_ID], limit: 5 });
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
+      "limit=5&guild_id=" + GUILD_ID + "&user_id=" + USER_ID + "&sku_ids=" + SKU_ID,
+      "the tree's own option names are accepted too");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify([entitlementData({
+      id: "500000000000000004",
+    })]));
+    const uncached: any = manager.fetch({ cache: false });
+    eq(uncached.size, 1, "cache: false still answers the page");
+    eq(manager.cache.get("500000000000000004"), undefined,
+      "but does not cache it");
+  });
+
+  await area("manager-create-test", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+    const sku: any = new SKU(wire.client, {
+      id: SKU_ID, type: 2, application_id: APP, name: "Pro", slug: "pro", flags: 4,
+    });
+
+    wire.fake.answer(200, JSON.stringify(entitlementData({
+      guild_id: GUILD_ID, user_id: null,
+    })));
+    const created: any = manager.createTest({ sku: sku, guild: GUILD_ID });
+    eq(wire.fake.last.method, "POST", "creating is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements",
+      "on the application's entitlements route");
+    eq(wire.fake.body(), {
+      sku_id: SKU_ID, owner_id: GUILD_ID, owner_type: 1,
+    }, "with the SKU, the owner and owner_type 1 for a guild");
+    check(created is Entitlement, "the answer is an Entitlement");
+    eq(created.guildId, GUILD_ID, "owned by the guild");
+    eq(manager.cache.get(ENTITLEMENT), undefined,
+      "and not cached, as the reference leaves it");
+
+    const user: any = wire.client._resolveUser({ id: USER_ID, username: "buyer" });
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    manager.createTest({ sku: SKU_ID, user: user });
+    eq(wire.fake.body(), {
+      sku_id: SKU_ID, owner_id: USER_ID, owner_type: 2,
+    }, "a user owner is owner_type 2 and a structure resolves to its id");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.createTest({ sku: SKU_ID }); } catch (e) { threw = true; }
+    check(threw, "no owner throws");
+    threw = false;
+    try {
+      manager.createTest({ sku: SKU_ID, guild: GUILD_ID, user: USER_ID });
+    } catch (e) { threw = true; }
+    check(threw, "both owners throw");
+    threw = false;
+    try { manager.createTest({ guild: GUILD_ID }); } catch (e) { threw = true; }
+    check(threw, "no SKU throws");
+    eq(wire.fake.count, 0, "and none of the refusals sends anything");
+  });
+
+  await area("manager-delete-consume", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+    wire.fake.answer(200, JSON.stringify(entitlementData()));
+    const held: any = manager.fetch(ENTITLEMENT);
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    manager.deleteTest(held);
+    eq(wire.fake.last.method, "DELETE", "deleteTest is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" + ENTITLEMENT,
+      "on the entitlement's own route");
+    check(manager.cache.get(ENTITLEMENT) === held,
+      "the cache is left to the gateway's entitlementDelete");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    manager.deleteTest(ENTITLEMENT);
+    eq(wire.fake.last.method, "DELETE", "an id works too");
+
+    wire.fake.reset();
+    let threw: boolean = false;
+    try { manager.deleteTest(""); } catch (e) { threw = true; }
+    check(threw, "deleting with no entitlement throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(entitlementData({
+      type: 3, consumed: true,
+    })));
+    manager.consume(ENTITLEMENT);
+    eq(wire.fake.last.method, "POST", "consume is a POST");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/applications/" + APP + "/entitlements/" +
+        ENTITLEMENT + "/consume",
+      "on the entitlement's consume route");
+    eq(held.consumed, true, "and the cached entitlement is patched");
+
+    wire.fake.reset();
+    threw = false;
+    try { manager.consume(""); } catch (e) { threw = true; }
+    check(threw, "consuming with no id throws");
+    eq(wire.fake.count, 0, "and sends nothing");
+  });
+
+  await area("entitlement-predicates", () => {
+    const wire: any = withApplication();
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "g" });
+    wire.client.guilds.set(guild.id, guild);
+
+    const userOwned: any = new Entitlement(wire.client, entitlementData());
+    eq(userOwned.startsAt.toISOString(), "2024-01-01T00:00:00.000Z",
+      "startsAt is a Date");
+    eq(userOwned.endsAt, null, "endsAt is null when there is no end");
+    eq(userOwned.isActive(), true, "a live entitlement is active");
+    eq(userOwned.isTest(), false, "one with a start is not a test entitlement");
+    eq(userOwned.isUserSubscription(), true, "no guild is a user subscription");
+    eq(userOwned.isGuildSubscription(), false, "and not a guild subscription");
+    eq(userOwned.guild, null, "with no guild to resolve");
+
+    const guildOwned: any = new Entitlement(wire.client, entitlementData({
+      user_id: null, guild_id: GUILD_ID,
+    }));
+    eq(guildOwned.guild === guild, true,
+      "a guild entitlement resolves its cached guild");
+    eq(guildOwned.isGuildSubscription(), true, "and is a guild subscription");
+    eq(guildOwned.isUserSubscription(), false, "not a user subscription");
+
+    const test: any = new Entitlement(wire.client, entitlementData({
+      starts_at: null,
+    }));
+    eq(test.startsAt, null, "a test entitlement has no start");
+    eq(test.isTest(), true, "and says so");
+
+    const ended: any = new Entitlement(wire.client, entitlementData({
+      ends_at: "2020-01-01T00:00:00+00:00",
+    }));
+    eq(ended.endsAt.toISOString(), "2020-01-01T00:00:00.000Z", "endsAt is a Date");
+    eq(ended.isActive(), false, "an ended entitlement is not active");
+
+    const deleted: any = new Entitlement(wire.client, entitlementData({
+      deleted: true,
+    }));
+    eq(deleted.isActive(), false, "a deleted entitlement is not active");
+
+    userOwned._patch({ application_id: "300000000000000009", type: 5 });
+    eq(userOwned.applicationId, "300000000000000009",
+      "_patch moves the application id");
+    eq(userOwned.type, 5, "and the type");
+  });
+
+  await area("sku-flags", () => {
+    const wire: any = wired();
+    eq(SKUType.Durable, 2, "SKUType.Durable");
+    eq(SKUType.Consumable, 3, "SKUType.Consumable");
+    eq(SKUType.Subscription, 5, "SKUType.Subscription");
+    eq(SKUFlags.Available, 4, "SKUFlags.Available");
+    eq(SKUFlags.GuildSubscription, 128, "SKUFlags.GuildSubscription");
+    eq(SKUFlags.UserSubscription, 256, "SKUFlags.UserSubscription");
+    eq(EntitlementType.Purchase, 1, "EntitlementType.Purchase");
+    eq(EntitlementType.ApplicationSubscription, 8,
+      "EntitlementType.ApplicationSubscription");
+    eq(EntitlementOwnerType.Guild, 1, "EntitlementOwnerType.Guild");
+    eq(EntitlementOwnerType.User, 2, "EntitlementOwnerType.User");
+
+    check(SKUFlagsBitField.Flags === SKUFlags, "SKUFlagsBitField.Flags is SKUFlags");
+    check(SKUFlagsBitField.FLAGS === SKUFlags, "SKUFlagsBitField.FLAGS is SKUFlags");
+    eq(SKUFlagsBitField.resolve(4), 4, "resolve takes a number");
+    eq(SKUFlagsBitField.resolve("Available"), 4, "a name");
+    eq(SKUFlagsBitField.resolve(["Available", "GuildSubscription"]), 132,
+      "a list of names");
+    eq(SKUFlagsBitField.resolve(new SKUFlagsBitField(4)), 4, "and a bitfield");
+    const flags: any = new SKUFlagsBitField(4);
+    eq(flags.has(SKUFlags.Available), true, "has reads a bit");
+    eq(flags.any(SKUFlags.UserSubscription), false, "any reads a bit");
+    eq(flags.toArray(), [4], "toArray lists the bits");
+
+    const sku: any = new SKU(wire.client, {
+      id: SKU_ID, type: 2, application_id: APP, name: "Pro", slug: "pro", flags: 4,
+    });
+    eq(sku.flags, 4, "SKU.flags stays the number the payload carried");
+  });
+
+  await area("gateway-events", () => {
+    const wire: any = withApplication();
+    const manager: any = wire.app.entitlements;
+    const created: any[] = [];
+    const updated: any[] = [];
+    const deleted: any[] = [];
+    wire.client.on(Events.EntitlementCreate, (e: any) => { created.push(e); });
+    wire.client.on(Events.EntitlementUpdate, (e: any) => { updated.push(e); });
+    wire.client.on(Events.EntitlementDelete, (e: any) => { deleted.push(e); });
+
+    wire.client._dispatch("ENTITLEMENT_CREATE", entitlementData());
+    eq(created.length, 1, "ENTITLEMENT_CREATE reaches the handler");
+    check(created[0] is Entitlement, "with an Entitlement");
+    check(manager.cache.get(ENTITLEMENT) === created[0],
+      "cached in the application's manager");
+
+    wire.client._dispatch("ENTITLEMENT_UPDATE", entitlementData({
+      consumed: true,
+    }));
+    eq(updated.length, 1, "ENTITLEMENT_UPDATE reaches the handler");
+    check(updated[0] === created[0], "with the same object");
+    eq(created[0].consumed, true, "patched with the update");
+    check(manager.cache.get(ENTITLEMENT) === created[0],
+      "keeping the same object in the cache");
+
+    wire.client._dispatch("ENTITLEMENT_DELETE", entitlementData());
+    eq(deleted.length, 1, "ENTITLEMENT_DELETE reaches the handler");
+    check(deleted[0] is Entitlement, "with the Entitlement that was there");
+    eq(deleted[0].id, ENTITLEMENT, "its id");
+    eq(manager.cache.get(ENTITLEMENT), undefined,
+      "and it leaves the cache");
+
+    // With no application built yet, the events still answer structures.
+    const bare: any = wired();
+    const got: any[] = [];
+    bare.client.on(Events.EntitlementCreate, (e: any) => { got.push(e); });
+    bare.client._dispatch("ENTITLEMENT_CREATE", entitlementData());
+    eq(got.length, 1, "a client with no application still emits");
+    check(got[0] is Entitlement, "an Entitlement");
+  });
+}
