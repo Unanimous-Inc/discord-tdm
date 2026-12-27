@@ -395,7 +395,7 @@ export class Client extends Emitter {
 
   // ---- caches -------------------------------------------------------------
 
-  _addChannel(data: any): any {
+  _addChannel(data: any, cache: boolean = true): any {
     let channel: any;
     if (data.type === ChannelType.DM) {
       channel = new DMChannel(this, data);
@@ -415,10 +415,20 @@ export class Client extends Emitter {
     } else {
       channel = new TextChannel(this, data);
     }
+    if (!cache) { return channel; }
     this.channels.set(channel.id, channel);
     if (channel.guildId !== "") {
       const guild: any = this.guilds.get(channel.guildId);
       if (guild !== undefined) { guild.channels.set(channel.id, channel); }
+    }
+    // A thread is also one of its parent's threads: the manager's cache is
+    // filled here, the one place every channel payload goes through, so a
+    // gateway frame and a create land in the same collection.
+    if (channel.isThread()) {
+      const parent: any = this.channels.get(channel.parentId);
+      if (parent !== undefined && parent.threads !== undefined) {
+        parent.threads.cache.set(channel.id, channel);
+      }
     }
     return channel;
   }
@@ -1071,6 +1081,12 @@ export class Client extends Emitter {
     if (event === "threadDelete") {
       const cached: any = this.channels.get(data.id);
       this.channels.delete(data.id);
+      const parentId: string = cached === undefined
+        ? (data.parent_id ?? "") : cached.parentId;
+      const parent: any = parentId === "" ? undefined : this.channels.get(parentId);
+      if (parent !== undefined && parent.threads !== undefined) {
+        parent.threads.cache.delete(data.id);
+      }
       this._emitOne(Events.ThreadDelete, cached ?? data);
       return;
     }
