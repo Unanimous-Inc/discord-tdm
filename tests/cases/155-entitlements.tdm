@@ -77,8 +77,8 @@ export async fn run(): void {
     });
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
-      "guild_id=" + GUILD_ID + "&limit=10&exclude_ended=true",
-      "the filter reaches Discord as a query, in the order it was given");
+      "limit=10&guild_id=" + GUILD_ID + "&exclude_ended=true",
+      "the filter reaches Discord as a query in the reference's order: limit, guild, exclusions");
     eq(found.size, 1, "one entitlement");
     const owned: any = found.get(ENTITLEMENT);
     check(owned is Entitlement, "an entitlement is a structure");
@@ -87,8 +87,9 @@ export async fn run(): void {
     eq(owned.skuId, SKU_ID, "for this SKU");
   });
 
-  // The same question by user, with more than one SKU: the API repeats the
-  // parameter rather than joining the ids, and a joined list is a 400.
+  // The same question by user, with more than one SKU: the API takes the SKUs
+  // as one comma-delimited `sku_ids` parameter, which is what the reference
+  // sends and what Discord's own documentation names.
   await area("entitlements-by-user", async () => {
     const wire = wired();
     wire.fake.answer(200, JSON.stringify([entitlementData()]));
@@ -98,8 +99,8 @@ export async fn run(): void {
     });
     eq(wire.fake.last.url,
       "https://discord.com/api/v10/applications/" + APP + "/entitlements?" +
-      "sku_ids=" + SKU_ID + "&sku_ids=400000000000000002&user_id=" + USER_ID,
-      "each SKU is its own parameter");
+      "user_id=" + USER_ID + "&sku_ids=" + SKU_ID + ",400000000000000002",
+      "the SKUs are one comma-joined sku_ids parameter, as the reference sends them");
     eq(found.get(ENTITLEMENT).ownerType, "user", "owned by the person");
   });
 
@@ -124,7 +125,9 @@ export async fn run(): void {
   });
 
   // `active` is the field a bot actually reads, and the three ways it is false
-  // are all real: deleted, expired, or never there.
+  // are all real: deleted, expired, or never there. The manager caches what it
+  // reads, as the reference's does, so a re-read of the same id asks with
+  // `force` and patches the object the caller holds.
   await area("active", async () => {
     const wire = wired();
     wire.fake.answer(200, JSON.stringify(entitlementData()));
@@ -134,12 +137,12 @@ export async fn run(): void {
     wire.fake.reset();
     wire.fake.answer(200, JSON.stringify(entitlementData({
       ends_at: "2020-01-01T00:00:00+00:00" })));
-    eq(wire.client.fetchEntitlement(ENTITLEMENT).active, false,
+    eq(wire.client.fetchEntitlement(ENTITLEMENT, { force: true }).active, false,
       "an end date in the past is over");
 
     wire.fake.reset();
     wire.fake.answer(200, JSON.stringify(entitlementData({ deleted: true })));
-    eq(wire.client.fetchEntitlement(ENTITLEMENT).active, false,
+    eq(wire.client.fetchEntitlement(ENTITLEMENT, { force: true }).active, false,
       "a deleted entitlement grants nothing even before its end date");
   });
 
