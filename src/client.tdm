@@ -24,7 +24,8 @@ import {
   User, Guild, GuildMember, Role, Message, Webhook, Presence, Invite,
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel,
   CategoryChannel, VoiceChannel, StageChannel, ApplicationCommand,
-  SKU, Entitlement, Emoji, GuildEmoji, StickerPack, VoiceRegion,
+  SKU, Entitlement, ClientApplication, EntitlementManager, SKUFlagsBitField,
+  Emoji, GuildEmoji, StickerPack, VoiceRegion,
   SoundboardSound, GuildPreview, PresenceManager, VoiceState, Template,
   Sticker, Widget, AutoModerationRule, AutoModerationActionExecution,
   StageInstance,
@@ -998,8 +999,11 @@ export class Client extends Emitter {
   _shardReady(shard: Shard, data: any): void {
     if (this.user === null) {
       this.user = this._resolveUser(data.user);
-      this.application = data.application;
-      this.applicationId = data.application.id;
+      // The READY payload's application is built as the reference's
+      // `ClientApplication`, so `client.application.entitlements` is the door to
+      // what the application sells and who owns it.
+      this.application = new ClientApplication(this, data.application);
+      this.applicationId = this.application.id;
     }
     if (this.readyTimestamp === 0) { this.readyTimestamp = Date.now(); }
     this._emitOne(Events.ShardReady, shard);
