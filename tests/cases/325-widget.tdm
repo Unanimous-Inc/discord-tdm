@@ -1,0 +1,217 @@
+// The guild widget: the public `Widget` with its channels and `WidgetMember`
+// list, `widget.fetch()` and `widget.imageURL(style)`, and `guild.fetchWidget()`
+// reading the public `/guilds/{id}/widget.json` route as the reference does.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/325-widget.tdm
+//
+// discord.js answers a guild's public widget as a `Widget` carrying the guild
+// id, name, instant invite, channels, members and online count, with `fetch()`
+// and `imageURL(style)`, and `guild.fetchWidget()` reads the public route. This
+// tree's `Widget` carried the settings route's `enabled`/`channelId` instead and
+// `guild.fetchWidget()` read `/widget-settings`, so a bot ported from the
+// reference got a widget with none of the fields it reads. These areas pin the
+// structure, the member, the routes and the image url.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, Widget, WidgetMember } from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_ID = "910000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn widgetData(extra: any = null): any {
+  const out: any = {
+    id: GUILD_ID, name: "The Guild",
+    instant_invite: "https://discord.gg/abc", presence_count: 3,
+    channels: [
+      { id: CHANNEL_ID, name: "general", position: 0 },
+      { id: "910000000000000002", name: "voice", position: 1 },
+    ],
+    members: [
+      { id: "0", username: "someone", discriminator: "0",
+        avatar: null, status: "online", avatar_url: "https://cdn.discordapp.com/x.png",
+        deaf: false, mute: false, self_deaf: false, self_mute: false,
+        suppress: false, channel_id: CHANNEL_ID,
+        activity: { name: "Playing" } },
+      { id: "1", username: "another", discriminator: "0",
+        avatar: "hash", status: "idle", avatar_url: "https://cdn.discordapp.com/y.png" },
+    ],
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("widget-fields", () => {
+    const wire: any = wired();
+    const widget: any = new Widget(wire.client, widgetData());
+    check(widget is Widget, "a Widget");
+    check(widget.client === wire.client, "it names its client");
+    eq(widget.id, GUILD_ID, "the guild id");
+    eq(widget.name, "The Guild", "the guild name");
+    eq(widget.instantInvite, "https://discord.gg/abc", "the instant invite");
+    eq(widget.presenceCount, 3, "how many are online");
+    check(widget.channels is Collection, "the channels are a Collection");
+    eq(widget.channels.size, 2, "both channels");
+    eq(widget.channels.get(CHANNEL_ID).name, "general",
+      "keyed by id, carrying the payload's name");
+    eq(widget.channels.get(CHANNEL_ID).position, 0, "and its position");
+    check(widget.members is Collection, "the members are a Collection");
+    eq(widget.members.size, 2, "both members");
+    check(widget.members.get("0") is WidgetMember,
+      "each member is a WidgetMember");
+    eq(widget.members.get("0").username, "someone", "with its username");
+    eq(widget.toString(), "The Guild", "toString is the name");
+
+    // A partial payload keeps the defaults rather than stopping on undefined.
+    const bare: any = new Widget(wire.client, { id: GUILD_ID });
+    eq(bare.name, "", "no name reads empty");
+    eq(bare.instantInvite, null, "no invite reads null");
+    eq(bare.presenceCount, 0, "no presence count reads 0");
+    eq(bare.channels.size, 0, "no channels reads an empty Collection");
+    eq(bare.members.size, 0, "no members reads an empty Collection");
+
+    // A partial patch keeps what it did not carry.
+    widget._patch({ presence_count: 7, name: "Renamed" });
+    eq(widget.presenceCount, 7, "the presence count is patched");
+    eq(widget.name, "Renamed", "the name is patched");
+    eq(widget.id, GUILD_ID, "the id it did not carry is untouched");
+    eq(widget.channels.size, 2, "and so are the channels");
+    eq(widget.members.size, 2, "and the members");
+  });
+
+  await area("widget-member-fields", () => {
+    const wire: any = wired();
+    const member: any = new WidgetMember(wire.client, widgetData().members[0]);
+    check(member is WidgetMember, "a WidgetMember");
+    eq(member.id, "0", "the arbitrary widget id");
+    eq(member.username, "someone", "the username");
+    eq(member.discriminator, "0", "the discriminator");
+    eq(member.avatar, null, "no avatar hash reads null");
+    eq(member.status, "online", "the status");
+    eq(member.deaf, false, "server deafened");
+    eq(member.mute, false, "server muted");
+    eq(member.selfDeaf, false, "self deafened");
+    eq(member.selfMute, false, "self muted");
+    eq(member.suppress, false, "suppressed");
+    eq(member.channelId, CHANNEL_ID, "the voice channel it is in");
+    eq(member.avatarURL, "https://cdn.discordapp.com/x.png", "its avatar url");
+    eq(member.activity, { name: "Playing" }, "its activity");
+    eq(member.toString(), "someone", "toString is the username");
+
+    // A member with no voice flags keeps nulls rather than inventing false.
+    const bare: any = new WidgetMember(wire.client, widgetData().members[1]);
+    eq(bare.avatar, "hash", "an avatar hash is kept");
+    eq(bare.deaf, null, "no deaf flag reads null");
+    eq(bare.mute, null, "no mute flag reads null");
+    eq(bare.selfDeaf, null, "no self-deaf flag reads null");
+    eq(bare.selfMute, null, "no self-mute flag reads null");
+    eq(bare.suppress, null, "no suppress flag reads null");
+    eq(bare.channelId, null, "no channel reads null");
+    eq(bare.activity, null, "no activity reads null");
+  });
+
+  await area("widget-fetch", () => {
+    const wire: any = wired();
+    const widget: any = new Widget(wire.client, widgetData());
+
+    wire.fake.answer(200, JSON.stringify(widgetData({
+      name: "Renamed", presence_count: 9,
+    })));
+    const fetched: any = widget.fetch();
+    eq(wire.fake.last.method, "GET", "fetch is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/widget.json",
+      "on the guild's public widget route");
+    check(fetched === widget, "fetch answers the same object");
+    eq(widget.name, "Renamed", "patched with the answer");
+    eq(widget.presenceCount, 9, "including the presence count");
+  });
+
+  await area("widget-image-url", () => {
+    const wire: any = wired();
+    const widget: any = new Widget(wire.client, widgetData());
+    eq(widget.imageURL(),
+      "https://discord.com/api/guilds/" + GUILD_ID + "/widget.png",
+      "the bare widget image");
+    eq(widget.imageURL("shield"),
+      "https://discord.com/api/guilds/" + GUILD_ID + "/widget.png?style=shield",
+      "with a style");
+
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild" });
+    eq(widget.imageURL(), guild.widgetImageURL(),
+      "the same url the guild builds");
+    eq(widget.imageURL("shield"), guild.widgetImageURL("shield"),
+      "with the same style query");
+    eq(Routes.guildWidgetJSON(GUILD_ID), "/guilds/" + GUILD_ID + "/widget.json",
+      "the public widget route");
+  });
+
+  await area("guild-fetch-widget", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild" });
+
+    wire.fake.answer(200, JSON.stringify(widgetData()));
+    const widget: any = guild.fetchWidget();
+    eq(wire.fake.last.method, "GET", "guild.fetchWidget is a GET");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/widget.json",
+      "on the public widget route, as the reference reads it");
+    check(widget is Widget, "the answer is a Widget");
+    eq(widget.id, GUILD_ID, "with the guild id");
+    eq(widget.presenceCount, 3, "and the online count");
+    check(widget.client === wire.client, "built with the client");
+
+    wire.fake.reset();
+    wire.fake.answer(200, "null");
+    eq(guild.fetchWidget(), null, "a guild with the widget off answers null");
+
+    // The settings route is its own read: the switch and its channel.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ enabled: true, channel_id: CHANNEL_ID }));
+    const settings: any = guild.fetchWidgetSettings();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/widget-settings",
+      "fetchWidgetSettings reads the settings route");
+    eq(settings.enabled, true, "the switch");
+    eq(settings.channel, null, "and an uncached channel is null");
+    eq(guild.widgetEnabled, true, "the guild remembers the switch");
+    eq(guild.widgetChannelId, CHANNEL_ID, "and the channel id");
+  });
+
+  await area("client-fetch-widget", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(widgetData()));
+    const widget: any = wire.client.fetchGuildWidget(GUILD_ID);
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/widget.json",
+      "the client fetcher reads the public route");
+    check(widget is Widget, "the answer is a Widget");
+    check(widget.client === wire.client, "built with the client");
+    eq(widget.members.get("0").username, "someone",
+      "with its members as WidgetMembers");
+
+    wire.fake.reset();
+    wire.fake.answer(200, "");
+    eq(wire.client.fetchGuildWidget(GUILD_ID), null,
+      "an empty answer is null");
+  });
+
+  await area("wiring", () => {
+    check(Discord.Widget === Widget, "Discord.Widget");
+    check(Discord.WidgetMember === WidgetMember, "Discord.WidgetMember");
+  });
+}
