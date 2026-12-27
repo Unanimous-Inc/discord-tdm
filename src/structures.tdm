@@ -1960,6 +1960,10 @@ export class StageChannel extends VoiceChannel {
   // Starting a stage instance is a POST on the collection route with the
   // channel in the body; discord.js defaults the privacy level to guild-only.
   createStageInstance(options: any = null): StageInstance {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.stageInstances !== undefined) {
+      return guild.stageInstances.create(this.id, options);
+    }
     const body: any = { channel_id: this.id };
     body.privacy_level = 2;
     if (options !== null) {
@@ -3469,6 +3473,7 @@ export class Guild {
   invites: GuildInviteManager;
   scheduledEvents: GuildScheduledEventManager;
   autoModerationRules: AutoModerationRuleManager;
+  stageInstances: StageInstanceManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3553,6 +3558,10 @@ export class Guild {
     // them: a cache the gateway fills plus the routes that create and change a
     // rule, so a moderation bot works from the guild it belongs to.
     this.autoModerationRules = new AutoModerationRuleManager(client, this.id);
+    // The guild's stage instances are a manager, as the reference answers them:
+    // a cache the gateway fills plus the routes that start, change and end a
+    // stage, keyed by the channel each instance belongs to.
+    this.stageInstances = new StageInstanceManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
