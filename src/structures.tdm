@@ -4263,11 +4263,11 @@ export class Guild {
   fetchPreview(): GuildPreview {
     return new GuildPreview(this.client.rest.get(Routes.guildPreview(this.id)));
   }
-  // `widget.json` is the public widget: null when the guild has it switched
-  // off, which is a real answer rather than a failure.
+  // `widget.json` is the public widget, through the client's own fetcher: null
+  // when the guild has it switched off, which is a real answer rather than a
+  // failure. The on/off switch and its channel are `fetchWidgetSettings()`.
   fetchWidget(): any {
-    const data: any = this.client.rest.get(Routes.guildWidgetJSON(this.id));
-    return data === null || data === undefined ? null : new Widget(data);
+    return this.client.fetchGuildWidget(this.id);
   }
   fetchWelcomeScreen(): any {
     return new WelcomeScreen(this.client, this.id,
