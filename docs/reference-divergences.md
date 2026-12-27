@@ -209,21 +209,27 @@ caller who wrote code against that field finds the reason here instead of in a c
 - **If you change it:** wrap the field in the bitfield for every flags field in one unit, update
   this entry and the case together.
 
-## Absent fields on an entitlement and an application read as empty
+## Absent fields on an entitlement, an application and a subscription read as empty
 
 - **The reference:** an entitlement's `guildId` and `userId` are `null` when the payload carries
   none, and `startsAt`/`endsAt` are `Date | null`; an application's `guildId`, `icon` and `cover`
-  are `null` when absent.
+  are `null` when absent; a subscription's `userId` is `undefined` without one, its `skuIds` and
+  `entitlementIds` are `undefined` when the payload omits them, and its period timestamps are
+  `NaN` from `Date.parse(undefined)`.
 - **This tree:** the same convention as the user entry above — `guildId` and `userId` read as `""`,
   `startsTimestamp`/`endsTimestamp` as `0`, and the `startsAt`/`endsAt` getters answer a `Date` or
   `null`; `ClientApplication#guildId`, `icon` and `cover` read as `""` and `iconURL()`/`coverURL()`
-  answer `null` when there is no hash.
+  answer `null` when there is no hash; `Subscription#userId` reads as `""`, `skuIds` and
+  `entitlementIds` as `[]`, the period timestamps as `0` (their `At` getters still answer a
+  `Date`), and `renewalSkuIds`, `canceledTimestamp`/`canceledAt` and `country` as `null`.
 - **Why:** a typed field holding `undefined` is a runtime type error in this language, so every
   field has a value and the getters answer the reference's `null` where the reference has one.
 - **What the case pins:** `tests/cases/310-entitlements-manager.tdm`, areas
   `entitlement-predicates` and `application-fields` — the getters answer `null` for an absent
   start, end, guild, icon or cover, and the predicates (`isTest`, `isUserSubscription`,
-  `isGuildSubscription`) read the same empty forms.
+  `isGuildSubscription`) read the same empty forms; `tests/cases/320-subscriptions.tdm`, area
+  `subscription-fields` — a bare `{ id }` subscription reads the empty forms and `null` for the
+  nullable fields.
 - **If you change it:** change the convention for every structure in one unit, and update this
   entry.
 
