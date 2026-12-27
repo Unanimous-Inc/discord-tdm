@@ -560,6 +560,34 @@ export const GuildScheduledEventRecurrenceRuleMonth = {
   December: 12,
 };
 
+// Auto moderation: what a rule watches, when it fires, what it does, and the
+// keyword presets Discord ships. discord-api-types' own numbers.
+export const AutoModerationRuleEventType = {
+  MessageSend: 1,
+  MemberUpdate: 2,
+};
+
+export const AutoModerationRuleTriggerType = {
+  Keyword: 1,
+  Spam: 3,
+  KeywordPreset: 4,
+  MentionSpam: 5,
+  MemberProfile: 6,
+};
+
+export const AutoModerationRuleKeywordPresetType = {
+  Profanity: 1,
+  SexualContent: 2,
+  Slurs: 3,
+};
+
+export const AutoModerationActionType = {
+  BlockMessage: 1,
+  SendAlertMessage: 2,
+  Timeout: 3,
+  BlockMemberInteraction: 4,
+};
+
 export const SortOrderType = { LatestActivity: 0, CreationDate: 1 };
 
 export const ForumLayoutType = { NotSet: 0, ListView: 1, GalleryView: 2 };
