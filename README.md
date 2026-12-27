@@ -151,7 +151,7 @@ claim fails a command rather than misinforming a reader.
 | class members | 1849 |
 | case files under `tests/cases/` | 58 |
 | case areas | 501 |
-| assertions | 4509 |
+| assertions | 4508 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
