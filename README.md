@@ -1054,7 +1054,7 @@ channel.threads.fetch();                      // { threads, members } of the act
 channel.threads.fetchActive();                // the same, named
 channel.threads.fetchArchived({ limit: 50 }); // { threads, members, hasMore }
 channel.threads.fetchArchived({ type: "private", fetchAll: true });
-channel.threads.fetchArchived({ before: thread });  // page by archive timestamp
+channel.threads.fetchArchived({ before: "2026-12-20T00:00:00.000Z" });  // or a thread, paged by its archive timestamp
 
 thread.join();                        // follow it
 thread.fetchMembers();                // who is following it
