@@ -799,6 +799,39 @@ set, and patches the answer back onto the object you already hold - the same
 shape as `Role.edit` and `Channel.edit`. An entry in `welcomeChannels` may set
 only some of `{ channelId, description, emojiId, emojiName }`.
 
+### Invites
+
+An invite is an `Invite` carrying the reference's fields: `code`, `type`
+(`InviteType.Guild`, `GroupDM` or `Friend`), `guild` (the cached `Guild` or an
+`InviteGuild` with its `welcomeScreen`), `channel` (a channel structure) and
+`channelId`, `inviter` and `inviterId`, `targetType` (`InviteTargetType.Stream`
+or `EmbeddedApplication`), `targetUser`, `targetApplication`, `roles` (a
+`Collection` of the guild's `Role`s or `InviteRole`s keyed by id, or `null`),
+`uses`, `maxUses`, `maxAge`, `temporary`, `presenceCount` and `memberCount`
+(the approximate counts when Discord sends them), `flags` (an
+`InviteFlagsBitField`), `stageInstance` (an `InviteStageInstance`),
+`guildScheduledEvent`, `createdTimestamp`/`createdAt`,
+`expiresTimestamp`/`expiresAt`, `url`, `toString()` (the url) and `valueOf()`
+(the code).
+
+```tandem
+const invite = bot.fetchInvite("https://discord.gg/abc123");  // a code or a link
+invite.channelId; invite.inviterId; invite.presenceCount;
+invite.targetUser; invite.flags.has(InviteFlags.IsGuestInvite);
+invite.deletable;                    // the bot may delete it
+invite.delete("expired");            // DELETE and answers the invite
+invite.toJSON();                     // the plain object, ids under the id keys
+guild.invites.fetch("https://discord.com/invite/abc123");  // the manager resolves links too
+```
+
+`bot.fetchInvite`, `guild.invites.fetch` and `guild.invites.delete` accept a
+code or a `discord.gg` / `discord.com/invite` / `discordapp.com/invite` link,
+resolved by `resolveInviteCode`. `deletable` is true when the guild is cached
+with the bot's member in it and the bot holds Manage Guild on the guild or
+Manage Channels on the invite's channel; it answers false rather than throwing
+when the member is missing. `invite.fetchTargetUsersJobStatus()` reads the
+target-users job's status with camelCase keys and Dates for the two stamps.
+
 ### Onboarding
 
 A guild's onboarding flow is read and replaced as one object:
@@ -1435,7 +1468,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
