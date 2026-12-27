@@ -5913,6 +5913,9 @@ export fn autoModerationRuleBody(options: any): any {
         if (action.metadata.durationSeconds !== undefined) {
           meta.duration_seconds = action.metadata.durationSeconds;
         }
+        if (action.metadata.channel !== undefined) {
+          meta.channel_id = onboardingId(action.metadata.channel);
+        }
         if (action.metadata.customMessage !== undefined) {
           meta.custom_message = action.metadata.customMessage;
         }
@@ -5923,9 +5926,11 @@ export fn autoModerationRuleBody(options: any): any {
     body.actions = actions;
   }
   if (options.enabled !== undefined) { body.enabled = options.enabled; }
-  if (options.exemptRoles !== undefined) { body.exempt_roles = options.exemptRoles; }
+  if (options.exemptRoles !== undefined) {
+    body.exempt_roles = onboardingIds(options.exemptRoles);
+  }
   if (options.exemptChannels !== undefined) {
-    body.exempt_channels = options.exemptChannels;
+    body.exempt_channels = onboardingIds(options.exemptChannels);
   }
   return body;
 }
