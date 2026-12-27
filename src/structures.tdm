@@ -6,11 +6,12 @@
 
 import { Routes, REST } from "./rest.tdm";
 import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, bitOr,
-  bitRemove, resolveColor, parseEmoji }
+  bitRemove, resolveColor, parseEmoji, BitField }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
-  GuildScheduledEventStatus, GuildScheduledEventEntityType } from "./constants.tdm";
+  GuildScheduledEventStatus, GuildScheduledEventEntityType, SKUFlags,
+  EntitlementOwnerType } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 import { WebhookType } from "./constants.tdm";
 
@@ -7060,9 +7061,40 @@ export class GuildOnboarding {
 
 // ---- monetization ---------------------------------------------------------
 
-// What an application sells. `type` is 4 (durable) or 5 (consumable), and the
-// two behave differently: a durable purchase is a subscription the player keeps,
-// a consumable is a one-off the bot redeems with `consume()`.
+// The bits a SKU's `flags` word carries: whether it is on sale, and whether it
+// is a subscription for a guild or for a user. `SKU#flags` stays a number like
+// every other flags field in this tree; this is the helper that reads it.
+export class SKUFlagsBitField extends BitField {
+  static Flags = SKUFlags;
+  static FLAGS = SKUFlags;
+
+  constructor(bits: any = 0) {
+    super(SKUFlagsBitField.resolve(bits));
+  }
+
+  static resolve(bits: any): number {
+    if (bits is BitField) { return bits.bitfield; }
+    if (Array.isArray(bits)) {
+      let out: number = 0;
+      for (const bit of bits) { out = bitOr(out, SKUFlagsBitField.resolve(bit)); }
+      return out;
+    }
+    if (kind bits === "number") { return bits; }
+    if (kind bits === "string") {
+      const named: any = SKUFlags;
+      if (named[bits] !== undefined) { return named[bits]; }
+      const number: number = Number(bits);
+      if (number === number) { return number; }
+      throw "sku flags: '" + bits + "' is not a SKU flag name or a bitfield number";
+    }
+    throw "sku flags: cannot read " + String(bits) + " as a SKU flag";
+  }
+}
+
+// What an application sells. `type` is 2 (durable), 3 (consumable) or 5 (a
+// subscription), and they behave differently: a durable purchase is a
+// subscription the player keeps, a consumable is a one-off the bot redeems with
+// `consume()`.
 export class SKU {
   client: any;
   id: string;
@@ -7122,6 +7154,31 @@ export class Entitlement {
     if (this.endsTimestamp === 0) { return true; }
     return Date.now() < this.endsTimestamp;
   }
+
+  // The start and end of the entitlement as Dates, and null when the payload
+  // carried none: a test entitlement has no start, a durable one no end.
+  get startsAt(): any {
+    return this.startsTimestamp === 0 ? null : new Date(this.startsTimestamp);
+  }
+
+  get endsAt(): any {
+    return this.endsTimestamp === 0 ? null : new Date(this.endsTimestamp);
+  }
+
+  // The guild the entitlement belongs to, out of the cache; a user-owned
+  // entitlement has none.
+  get guild(): any {
+    if (this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // The reference's predicates over the same fields `active` and `ownerType`
+  // read: a test entitlement is one with no start, a user subscription one with
+  // no guild, a guild subscription one with a guild.
+  isActive(): boolean { return this.active; }
+  isTest(): boolean { return this.startsTimestamp === 0; }
+  isUserSubscription(): boolean { return this.guildId === ""; }
+  isGuildSubscription(): boolean { return this.guildId !== ""; }
 
   get ownerType(): string {
     if (this.guildId !== "") { return "guild"; }
