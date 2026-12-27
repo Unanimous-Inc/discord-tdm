@@ -5947,17 +5947,18 @@ export class AutoModerationRule {
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.name = data.name;
-    this.creatorId = data.creator_id;
-    this.eventType = data.event_type;
-    this.triggerType = data.trigger_type;
-    this.triggerMetadata = data.trigger_metadata;
-    this.actions = data.actions;
-    this.enabled = data.enabled;
-    this.exemptRoles = data.exempt_roles ?? [];
-    this.exemptChannels = data.exempt_channels ?? [];
+    this.id = data.id ?? "";
+    this.guildId = data.guild_id ?? "";
+    this.name = "";
+    this.creatorId = "";
+    this.eventType = 0;
+    this.triggerType = 0;
+    this.triggerMetadata = {};
+    this.actions = [];
+    this.enabled = false;
+    this.exemptRoles = [];
+    this.exemptChannels = [];
+    this._patch(data);
   }
 
   // A rule's id is a snowflake, so the time it was created is in it.
@@ -6000,11 +6001,14 @@ export class AutoModerationRule {
   // The same rule as every other `_patch`: an answer that omits a field, or
   // sends null for it, keeps what the rule already had.
   _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
     this.raw = data;
     if (present(data, "name")) { this.name = data.name; }
+    if (present(data, "creator_id")) { this.creatorId = data.creator_id; }
     // The event type is what setEventType changes, so the answer has to be read
     // back or the rule keeps claiming the place it used to watch.
     if (present(data, "event_type")) { this.eventType = data.event_type; }
+    if (present(data, "trigger_type")) { this.triggerType = data.trigger_type; }
     if (present(data, "enabled")) { this.enabled = data.enabled; }
     if (present(data, "trigger_metadata")) { this.triggerMetadata = data.trigger_metadata; }
     if (present(data, "actions")) { this.actions = data.actions; }
