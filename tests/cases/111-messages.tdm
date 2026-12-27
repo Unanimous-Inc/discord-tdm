@@ -251,11 +251,18 @@ export async fn run(): void {
     eq(screen.description, "Welcome!", "with its description");
     eq(screen.welcomeChannels[0].emoji_name, "📜", "and its channels");
 
-    answered(fake, { enabled: true, channel_id: "9" });
+    answered(fake, { id: "900000000000000001", name: "The Guild",
+      instant_invite: "https://discord.gg/abc", presence_count: 3,
+      channels: [{ id: "9", name: "general", position: 0 }],
+      members: [{ id: "0", username: "someone", discriminator: "0",
+        status: "online", avatar_url: "https://cdn.discordapp.com/x.png" }] });
     const widget: any = guild.fetchWidget();
     check(widget is Widget, "the widget is a structure");
-    eq(widget.enabled, true, "enabled");
-    eq(widget.channelId, "9", "pointing at a channel");
+    eq(widget.id, "900000000000000001", "the guild id");
+    eq(widget.name, "The Guild", "the guild name");
+    eq(widget.presenceCount, 3, "how many are online");
+    eq(widget.channels.size, 1, "its channels");
+    eq(widget.members.size, 1, "and its members");
     fake.reset();
     fake.answer(200, "null");
     eq(guild.fetchWidget(), null, "a guild with the widget off answers null, not a crash");
