@@ -530,6 +530,20 @@ export const SortOrderType = { LatestActivity: 0, CreationDate: 1 };
 
 export const ForumLayoutType = { NotSet: 0, ListView: 1, GalleryView: 2 };
 
+// The two modes an onboarding flow can run in: the default counts only the
+// default channels towards Discord's limits, the advanced mode counts the
+// default channels and the questions. A prompt is either a multiple-choice
+// list or a dropdown, and the numbers are discord-api-types' own.
+export const GuildOnboardingMode = {
+  OnboardingDefault: 0,
+  OnboardingAdvanced: 1,
+};
+
+export const GuildOnboardingPromptType = {
+  MultipleChoice: 0,
+  Dropdown: 1,
+};
+
 // ---- stickers, invites, webhooks ------------------------------------------
 export const StickerType = { Standard: 1, Guild: 2 };
 
