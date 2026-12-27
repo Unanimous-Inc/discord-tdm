@@ -7495,10 +7495,12 @@ export class ClientApplication {
   eventWebhooksStatus: number = 0;
   eventWebhooksTypes: any[] = [];
   entitlements: EntitlementManager;
+  emojis: ApplicationEmojiManager;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.entitlements = new EntitlementManager(client);
+    this.emojis = new ApplicationEmojiManager(this);
     this._patch(data);
   }
 
