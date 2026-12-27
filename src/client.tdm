@@ -538,7 +538,7 @@ export class Client extends Emitter {
   // guild can still draw it; null when the guild has the widget switched off.
   fetchGuildWidget(guildId: string): any {
     const data: any = this.rest.get(Routes.guildWidgetJSON(guildId));
-    return data === null || data === undefined ? null : new Widget(data);
+    return data === null || data === undefined ? null : new Widget(this, data);
   }
 
   fetchGuild(id: string, options: any = null): Guild {
