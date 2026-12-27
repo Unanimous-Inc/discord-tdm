@@ -1960,6 +1960,10 @@ export class StageChannel extends VoiceChannel {
   // Starting a stage instance is a POST on the collection route with the
   // channel in the body; discord.js defaults the privacy level to guild-only.
   createStageInstance(options: any = null): StageInstance {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.stageInstances !== undefined) {
+      return guild.stageInstances.create(this.id, options);
+    }
     const body: any = { channel_id: this.id };
     body.privacy_level = 2;
     if (options !== null) {
@@ -3469,6 +3473,7 @@ export class Guild {
   invites: GuildInviteManager;
   scheduledEvents: GuildScheduledEventManager;
   autoModerationRules: AutoModerationRuleManager;
+  stageInstances: StageInstanceManager;
 
   constructor(client: any, data: any) {
     this.client = client;
@@ -3553,6 +3558,10 @@ export class Guild {
     // them: a cache the gateway fills plus the routes that create and change a
     // rule, so a moderation bot works from the guild it belongs to.
     this.autoModerationRules = new AutoModerationRuleManager(client, this.id);
+    // The guild's stage instances are a manager, as the reference answers them:
+    // a cache the gateway fills plus the routes that start, change and end a
+    // stage, keyed by the channel each instance belongs to.
+    this.stageInstances = new StageInstanceManager(client, this.id);
     this.stickers = new GuildStickerManager(client, this.id);
     if (hasKey(data, "stickers")) {
       for (const raw of data.stickers) {
@@ -5729,14 +5738,34 @@ export class StageInstance {
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.channelId = data.channel_id;
-    this.topic = data.topic;
-    this.privacyLevel = data.privacy_level;
-    this.discoverableDisabled = data.send_start_notification === true;
-    this.creatorId = data.created_by ?? "";
-    this.guildScheduledEventId = data.guild_scheduled_event_id ?? null;
+    this.id = data.id ?? "";
+    this.guildId = "";
+    this.channelId = "";
+    this.topic = "";
+    this.privacyLevel = 0;
+    this.discoverableDisabled = false;
+    this.creatorId = "";
+    this.guildScheduledEventId = null;
+    this._patch(data);
+  }
+
+  // A gateway frame can carry only the fields that changed, and an edit's
+  // answer can omit the ones it did not touch: an absent field keeps what the
+  // instance already had.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (hasKey(data, "guild_id")) { this.guildId = data.guild_id ?? ""; }
+    if (hasKey(data, "channel_id")) { this.channelId = data.channel_id ?? ""; }
+    if (present(data, "topic")) { this.topic = data.topic; }
+    if (present(data, "privacy_level")) { this.privacyLevel = data.privacy_level; }
+    if (hasKey(data, "send_start_notification")) {
+      this.discoverableDisabled = data.send_start_notification === true;
+    }
+    if (hasKey(data, "created_by")) { this.creatorId = data.created_by ?? ""; }
+    if (hasKey(data, "guild_scheduled_event_id")) {
+      this.guildScheduledEventId = data.guild_scheduled_event_id ?? null;
+    }
   }
 
   // Where the instance is: discord.js answers the channel and the guild it
@@ -5751,6 +5780,20 @@ export class StageInstance {
     return this.client.channels.get(this.channelId);
   }
 
+  // The scheduled event the instance belongs to, out of the guild's manager
+  // cache; an instance with no event, or one the client has not seen, answers
+  // null rather than a half-built object.
+  get guildScheduledEvent(): any {
+    const guild: any = this.guild;
+    if (guild === undefined || guild === null || guild.scheduledEvents === undefined) {
+      return null;
+    }
+    if (this.guildScheduledEventId === null || this.guildScheduledEventId === "") {
+      return null;
+    }
+    return guild.scheduledEvents.cache.get(this.guildScheduledEventId) ?? null;
+  }
+
   // A stage instance's id is a snowflake, so its creation time is in it, the
   // same way a command's or a channel's is.
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
@@ -5758,16 +5801,19 @@ export class StageInstance {
 
   // discord.js names the privacy level the caller's way and sends the API's own
   // `privacy_level`; a camelCase key is ignored by Discord, so the straight
-  // passthrough this replaces sent nothing for it.
+  // passthrough this replaces sent nothing for it. When the guild is cached the
+  // edit goes through its manager, so the cache holds the same object.
   edit(options: any): StageInstance {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.stageInstances !== undefined) {
+      return guild.stageInstances.edit(this.channelId, options);
+    }
     const body: any = {};
     if (options.topic !== undefined) { body.topic = options.topic; }
     if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
     const data: any = this.client.rest.patch(Routes.stageInstance(this.channelId),
       { body: body });
-    this.raw = data;
-    if (data.topic !== undefined) { this.topic = data.topic; }
-    if (data.privacy_level !== undefined) { this.privacyLevel = data.privacy_level; }
+    this._patch(data);
     return this;
   }
 
@@ -5776,8 +5822,163 @@ export class StageInstance {
     return this.edit({ topic: topic });
   }
 
-  delete(): any {
-    return this.client.rest.delete(Routes.stageInstance(this.channelId));
+  // Ending the stage removes the instance from the guild's cache when the guild
+  // is known, and answers the instance itself, which is what the reference
+  // hands back.
+  delete(): StageInstance {
+    const guild: any = this.guild;
+    if (guild !== undefined && guild !== null && guild.stageInstances !== undefined) {
+      guild.stageInstances.delete(this.channelId);
+      return this;
+    }
+    this.client.rest.delete(Routes.stageInstance(this.channelId));
+    return this;
+  }
+}
+
+// Where a guild's stage instances live: the cache the gateway and every fetch
+// fill, and the routes that start, change and end a stage. discord.js answers
+// `guild.stageInstances` as this manager, keyed by the channel each instance
+// belongs to.
+export class StageInstanceManager {
+  client: any;
+  guildId: string;
+  cache: Collection = new Collection();
+
+  constructor(client: any, guildId: string) {
+    this.client = client;
+    this.guildId = guildId;
+  }
+
+  // The guild the manager belongs to, out of the cache; a guild this client has
+  // never seen answers null, the same way `StageInstance#guild` does.
+  get guild(): any {
+    if (this.client === null) { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // The channel an instance belongs to: a bare id passes through, and a
+  // channel structure answers its own id.
+  resolveChannelId(channel: any): string {
+    if (channel === null || channel === undefined) { return ""; }
+    if (kind channel === "string") { return channel; }
+    return channel.id ?? "";
+  }
+
+  // The scheduled event an instance names: a bare id passes through, and the
+  // structure answers its own id.
+  resolveScheduledEventId(event: any): string {
+    if (event === null || event === undefined) { return ""; }
+    if (kind event === "string") { return event; }
+    return event.id ?? "";
+  }
+
+  // Starting a stage is one POST on the collection route with the channel in
+  // the body; discord.js defaults the privacy level to guild-only.
+  create(channel: any, options: any = null): StageInstance {
+    const channelId: string = this.resolveChannelId(channel);
+    if (channelId === "") {
+      throw new Error(
+        "StageInstanceManager.create: no stage channel to create an instance in");
+    }
+    const body: any = { channel_id: channelId, privacy_level: 2 };
+    if (options !== null && options !== undefined) {
+      if (options.topic !== undefined) { body.topic = options.topic; }
+      if (options.privacyLevel !== undefined) {
+        body.privacy_level = options.privacyLevel;
+      }
+      if (options.sendStartNotification !== undefined) {
+        body.send_start_notification = options.sendStartNotification;
+      }
+      if (options.guildScheduledEvent !== undefined) {
+        body.guild_scheduled_event_id =
+          this.resolveScheduledEventId(options.guildScheduledEvent);
+      }
+      if (options.guildScheduledEventId !== undefined) {
+        body.guild_scheduled_event_id = options.guildScheduledEventId;
+      }
+    }
+    const data: any = this.client.rest.post(Routes.stageInstances(),
+      { body: body });
+    const instance = new StageInstance(this.client, data);
+    this.cache.set(instance.id, instance);
+    return instance;
+  }
+
+  // The instance a stage channel currently has, out of the cache unless `force`
+  // is set; `cache: false` leaves the cache alone.
+  fetch(channel: any, options: any = null): StageInstance {
+    const channelId: string = this.resolveChannelId(channel);
+    if (channelId === "") {
+      throw new Error(
+        "StageInstanceManager.fetch: no stage channel to fetch an instance for");
+    }
+    let force: boolean = false;
+    let cache: boolean = true;
+    if (options !== null && options !== undefined) {
+      if (options.force === true) { force = true; }
+      if (options.cache === false) { cache = false; }
+    }
+    if (!force) {
+      const held: any = this.findByChannel(channelId);
+      if (held !== undefined) { return held; }
+    }
+    const data: any = this.client.rest.get(Routes.stageInstance(channelId));
+    return this._add(data, cache);
+  }
+
+  // A stage channel has at most one instance, so the cache is searched by
+  // channel rather than by id.
+  findByChannel(channelId: string): any {
+    for (const instance of this.cache.values()) {
+      if (instance.channelId === channelId) { return instance; }
+    }
+    return undefined;
+  }
+
+  // The reference's `_add`: a cached instance is patched and answered, a new
+  // one is built and cached unless the caller said not to.
+  _add(data: any, cache: boolean = true): StageInstance {
+    if (cache) {
+      const held: any = this.cache.get(data.id ?? "");
+      if (held !== undefined) {
+        held._patch(data);
+        return held;
+      }
+    }
+    const instance = new StageInstance(this.client, data);
+    if (cache) { this.cache.set(instance.id, instance); }
+    return instance;
+  }
+
+  // Editing through the manager answers the instance the cache holds, so a
+  // handler holding it across an edit reads the new topic either way.
+  edit(channel: any, options: any): StageInstance {
+    const channelId: string = this.resolveChannelId(channel);
+    if (channelId === "") {
+      throw new Error(
+        "StageInstanceManager.edit: no stage channel to edit an instance in");
+    }
+    const body: any = {};
+    if (options.topic !== undefined) { body.topic = options.topic; }
+    if (options.privacyLevel !== undefined) { body.privacy_level = options.privacyLevel; }
+    const data: any = this.client.rest.patch(Routes.stageInstance(channelId),
+      { body: body });
+    return this._add(data, true);
+  }
+
+  // Ending a stage answers nothing and leaves the cache: the reference's own
+  // signature has no value to hand back, and an instance that is gone must not
+  // still be here.
+  delete(channel: any): void {
+    const channelId: string = this.resolveChannelId(channel);
+    if (channelId === "") {
+      throw new Error(
+        "StageInstanceManager.delete: no stage channel to delete an instance from");
+    }
+    this.client.rest.delete(Routes.stageInstance(channelId));
+    const held: any = this.findByChannel(channelId);
+    if (held !== undefined) { this.cache.delete(held.id); }
   }
 }
 

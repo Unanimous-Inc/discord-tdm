@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 129 |
-| class members | 1757 |
-| case files under `tests/cases/` | 55 |
-| case areas | 473 |
-| assertions | 4135 |
+| exported classes in `src/` | 130 |
+| class members | 1772 |
+| case files under `tests/cases/` | 56 |
+| case areas | 480 |
+| assertions | 4221 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 78 |
-| reference members not here | 288 |
+| reference classes present here | 79 |
+| reference members not here | 286 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **78 of those classes exist here, and 288 members the
+and 1843 declared members. **79 of those classes exist here, and 286 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -930,6 +930,43 @@ reference's camelCase (`durationSeconds`, `channelId`, `customMessage`). Its
 `autoModerationRule`, `channel`, `user` and `member` getters resolve through the
 caches and answer `null` when the client has not seen one.
 
+### Stage instances
+
+A guild's stage instances are a manager on the guild, keyed by the channel each
+instance belongs to, the way discord.js answers them:
+
+```tandem
+const instance = guild.stageInstances.create(stageChannel, {
+  topic: "Ask anything",
+  privacyLevel: 2,                       // guild-only, the default
+  sendStartNotification: true,
+  guildScheduledEvent: event,            // an event structure or its id
+});
+
+guild.stageInstances.fetch(stageChannel);          // cached unless { force: true }
+guild.stageInstances.edit(stageChannel, { topic: "New topic" });
+guild.stageInstances.delete(stageChannel);
+
+instance.guildScheduledEvent;          // the event from the guild's cache, or null
+instance.setTopic("New topic");
+instance.delete();                     // answers the instance
+```
+
+`guild.stageInstances` is a `StageInstanceManager` whose `cache` holds every
+instance it has read, keyed by instance id and searched by channel: a stage
+channel has at most one instance, so `fetch(channel)` answers the cached one
+unless `{ force: true }`, and `{ cache: false }` leaves the cache alone.
+`create(channel, options)` posts `/stage-instances` with the channel in the body
+and defaults the privacy level to guild-only; `edit(channel, options)` renames
+`privacyLevel` to `privacy_level` and patches the cached instance;
+`delete(channel)` removes it. `stage.createStageInstance(options)` is the same
+create through the guild's manager. The three gateway events answer structures:
+`stageInstanceCreate` and `stageInstanceUpdate` emit a `StageInstance` cached in
+the guild's manager before the handler runs, and `stageInstanceDelete` emits the
+instance that was cached and removes it. `guildScheduledEvent` resolves through
+`guild.scheduledEvents.cache` and answers `null` when the client has not seen the
+event.
+
 ### Selling something
 
 Monetization is two questions: what the application sells, and who owns one.
@@ -1223,7 +1260,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |

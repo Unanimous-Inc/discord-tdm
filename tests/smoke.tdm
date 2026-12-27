@@ -73,6 +73,7 @@ import * as voiceRtp from "./cases/280-voice-rtp.tdm";
 import * as onboarding from "./cases/285-onboarding.tdm";
 import * as scheduledEvents from "./cases/290-scheduled-events.tdm";
 import * as autoModeration from "./cases/295-auto-moderation.tdm";
+import * as stageInstances from "./cases/300-stage-instances.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -130,6 +131,7 @@ const names: string[] = [
   "tests/cases/285-onboarding.tdm",
   "tests/cases/290-scheduled-events.tdm",
   "tests/cases/295-auto-moderation.tdm",
+  "tests/cases/300-stage-instances.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -188,6 +190,7 @@ const runners: (() => any)[] = [
   onboarding.run,
   scheduledEvents.run,
   autoModeration.run,
+  stageInstances.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh

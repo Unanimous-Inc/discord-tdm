@@ -10,7 +10,7 @@ import {
   ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
   Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   GuildScheduledEventManager,
-  StageInstance, AutoModerationRule, AutoModerationRuleManager,
+  StageInstance, StageInstanceManager, AutoModerationRule, AutoModerationRuleManager,
   AutoModerationActionExecution, WebhookClient, ThreadMember, AuditLogEntry,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
@@ -121,6 +121,7 @@ Discord.GuildOnboarding = GuildOnboarding;
 Discord.GuildOnboardingPrompt = GuildOnboardingPrompt;
 Discord.GuildOnboardingPromptOption = GuildOnboardingPromptOption;
 Discord.StageInstance = StageInstance;
+Discord.StageInstanceManager = StageInstanceManager;
 Discord.AutoModerationRule = AutoModerationRule;
 Discord.AutoModerationRuleManager = AutoModerationRuleManager;
 Discord.AutoModerationActionExecution = AutoModerationActionExecution;
