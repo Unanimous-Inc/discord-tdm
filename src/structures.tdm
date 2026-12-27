@@ -194,6 +194,45 @@ fn incidentInstant(value: any): any {
   return value.toISOString();
 }
 
+// A scheduled event's recurrence rule, as the API sends it and as the structure
+// answers it: the wire keys become the reference's camelCase names and the two
+// instants become timestamps with Dates beside them.
+fn scheduledEventRecurrence(data: any): any {
+  if (data === null || data === undefined) { return null; }
+  const start: number = parseTimestamp(data.start ?? null);
+  const end: any = data.end === undefined || data.end === null
+    ? null : parseTimestamp(data.end);
+  return {
+    startTimestamp: start,
+    startAt: new Date(start),
+    endTimestamp: end,
+    endAt: end === null ? null : new Date(end),
+    frequency: data.frequency ?? 0,
+    interval: data.interval ?? 0,
+    byWeekday: data.by_weekday ?? null,
+    byNWeekday: data.by_n_weekday ?? null,
+    byMonth: data.by_month ?? null,
+    byMonthDay: data.by_month_day ?? null,
+    byYearDay: data.by_year_day ?? null,
+    count: data.count ?? null,
+  };
+}
+
+// The recurrence rule an edit sends: the reference's camelCase options become
+// the API's own keys, and the start is an ISO instant.
+fn scheduledEventRecurrenceBody(rule: any): any {
+  const body: any = {};
+  if (rule.startAt !== undefined) { body.start = incidentInstant(rule.startAt); }
+  if (rule.start !== undefined) { body.start = incidentInstant(rule.start); }
+  if (rule.frequency !== undefined) { body.frequency = rule.frequency; }
+  if (rule.interval !== undefined) { body.interval = rule.interval; }
+  if (rule.byWeekday !== undefined) { body.by_weekday = rule.byWeekday; }
+  if (rule.byNWeekday !== undefined) { body.by_n_weekday = rule.byNWeekday; }
+  if (rule.byMonth !== undefined) { body.by_month = rule.byMonth; }
+  if (rule.byMonthDay !== undefined) { body.by_month_day = rule.byMonthDay; }
+  return body;
+}
+
 // A list a caller may hand the onboarding edit: an array, a Collection (what a
 // fetched structure holds), or one value.
 fn onboardingList(value: any): any[] {
@@ -5171,31 +5210,81 @@ export class GuildScheduledEvent {
   privacyLevel: number;
   status: number;
   entityType: number;
+  entityId: string;
   entityMetadata: any;
   image: any;
   userCount: number;
+  recurrenceRule: any;
+  creator: any;
 
   constructor(client: any, data: any) {
     this.client = client;
     this.raw = data;
-    this.id = data.id;
-    this.guildId = data.guild_id;
-    this.channelId = data.channel_id ?? "";
-    this.creatorId = data.creator_id ?? "";
-    this.name = data.name;
-    this.description = data.description ?? "";
-    this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time ?? null);
-    this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time ?? null);
-    // Every field below is optional in a partial payload (a gateway event can
-    // carry only the fields that changed), and an undefined in a typed field is
-    // a process death rather than a missing value.
-    this.privacyLevel = data.privacy_level ?? 0;
-    this.status = data.status ?? 0;
-    this.entityType = data.entity_type ?? 0;
-    this.entityMetadata = optional(data, "entity_metadata", null);
-    this.image = optional(data, "image", null);
-    this.userCount = data.user_count ?? 0;
+    this.id = data.id ?? "";
+    this.guildId = data.guild_id ?? "";
+    this.channelId = "";
+    this.creatorId = "";
+    this.name = "";
+    this.description = "";
+    this.scheduledStartTimestamp = 0;
+    this.scheduledEndTimestamp = 0;
+    this.privacyLevel = 0;
+    this.status = 0;
+    this.entityType = 0;
+    this.entityId = "";
+    this.entityMetadata = null;
+    this.image = null;
+    this.userCount = 0;
+    this.recurrenceRule = null;
+    this.creator = null;
+    this._patch(data);
   }
+
+  // A gateway frame can carry only the fields that changed, and an edit's
+  // answer can omit the ones it did not touch: an absent field keeps what the
+  // event already had, and a nullable field clears with a null.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (hasKey(data, "channel_id")) {
+      this.channelId = data.channel_id === null ? "" : data.channel_id;
+    }
+    if (hasKey(data, "creator_id")) {
+      this.creatorId = data.creator_id === null ? "" : data.creator_id;
+    }
+    if (present(data, "name")) { this.name = data.name; }
+    if (hasKey(data, "description")) {
+      this.description = data.description === null ? "" : data.description;
+    }
+    if (present(data, "scheduled_start_time")) {
+      this.scheduledStartTimestamp = parseTimestamp(data.scheduled_start_time);
+    }
+    if (hasKey(data, "scheduled_end_time")) {
+      this.scheduledEndTimestamp = parseTimestamp(data.scheduled_end_time);
+    }
+    if (present(data, "privacy_level")) { this.privacyLevel = data.privacy_level; }
+    if (present(data, "status")) { this.status = data.status; }
+    if (present(data, "entity_type")) { this.entityType = data.entity_type; }
+    if (hasKey(data, "entity_id")) {
+      this.entityId = data.entity_id === null ? "" : data.entity_id;
+    }
+    if (hasKey(data, "entity_metadata")) { this.entityMetadata = data.entity_metadata; }
+    if (hasKey(data, "image")) { this.image = data.image; }
+    if (present(data, "user_count")) { this.userCount = data.user_count; }
+    if (hasKey(data, "recurrence_rule")) {
+      this.recurrenceRule = scheduledEventRecurrence(data.recurrence_rule);
+    }
+    if (present(data, "creator")) {
+      this.creator = this.client === null ? null : this.client._resolveUser(data.creator);
+    } else if (hasKey(data, "creator_id") && this.client !== null && this.creatorId !== "") {
+      this.creator = this.client.users.get(this.creatorId) ?? null;
+    }
+  }
+
+  // A partial event is one Discord sent without a name (an audit-log target or
+  // a gateway frame that carried only the changed fields); the tree's absent
+  // string reads empty, so that is the question.
+  get partial(): boolean { return this.name === ""; }
 
   // Where the event is: the channel it is held in and the guild it belongs to,
   // resolved through the client's caches the way discord.js resolves them.
@@ -5221,6 +5310,10 @@ export class GuildScheduledEvent {
   get url(): string {
     return "https://discord.com/events/" + this.guildId + "/" + this.id;
   }
+
+  // When concatenated with a string, an event reads as its own link, the way
+  // the reference answers it.
+  toString(): string { return this.url; }
 
 
   // Editing a scheduled event is one PATCH. discord.js renames the caller's
