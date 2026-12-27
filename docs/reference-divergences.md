@@ -317,3 +317,35 @@ caller who wrote code against them finds the reason here instead of in a closed 
 - **If you change it:** put the settings back on `Widget` only with a second structure for the
   public widget, and rewrite this entry in the same pull request; do not add `enabled`/`channelId`
   back to `Widget` as aliases.
+
+## The guild template is `GuildTemplate`, and its collection is keyed by code (a shape change, not a value divergence)
+
+The fourth entry here that is not a value divergence: after it the tree answers exactly what the
+reference answers. It is recorded because the change moved names and a return shape an earlier unit
+had shipped, so a caller who wrote code against them finds the reason here instead of in a closed
+pull request.
+
+- **What changed:** the tree's `Template` is now the reference's `GuildTemplate` — the class name,
+  the `(client, data)` constructor, `createdTimestamp`/`createdAt` as a Date (the tree's `createdAt`
+  was the epoch number), `updatedTimestamp`/`updatedAt`, `guildId`, `serializedGuild` (was
+  `serializedSourceGuild`), `unSynced`, `creator`, `guild`, `toString()` and the four calls `edit`,
+  `sync`, `delete` and `createGuild`. `guild.fetchTemplates()` now answers a `Collection` keyed by
+  code instead of a plain list, `guild.createTemplate()` answers a `GuildTemplate`, and
+  `client.fetchGuildTemplate(code | link)` is the reference's name for the read (the older
+  `client.fetchTemplate(code)` is kept as an alias). `GuildTemplate` is exported on the package, the
+  `Discord` namespace and the `Discord` statics.
+- **Why:** the reference's class is `GuildTemplate` and its `fetchTemplates()` answers a Collection
+  keyed by code; the tree's `Template` had no client, so none of the four calls could exist, and
+  `createdAt` was the number the reference calls `createdTimestamp`. `GuildTemplatesPattern` is a
+  RegExp in the reference and Tandem has no RegExp, so `resolveTemplateCode` reads the same
+  `discord.new` and `discord.com/template` links by hand and `fetchGuildTemplate` accepts a code or
+  a link.
+- **What the cases pin:** `tests/cases/330-guild-templates.tdm` — the fields, the partial payload
+  and `_patch`, `edit`/`sync`/`delete`/`createGuild` on their routes, `guild.fetchTemplates()` as a
+  Collection keyed by code, `guild.createTemplate()`, `client.fetchGuildTemplate` with a code and
+  with both link shapes, `resolveTemplateCode`, and the exports. `tests/cases/111-messages.tdm` and
+  `tests/cases/113-guild-settings.tdm` were updated to the `GuildTemplate` name and the Collection
+  shape.
+- **If you change it:** put `Template` back only with a second class for the reference's
+  `GuildTemplate`, and rewrite this entry in the same pull request; do not add
+  `serializedSourceGuild` or a numeric `createdAt` back as aliases.
