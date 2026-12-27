@@ -24,8 +24,7 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 156 rows, 156 of
-156 implemented, 155 full, 1 partial, 0 not at all (counted 27 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 159 rows, 159 of 159 implemented, 158 full, 1 partial, 0 not at all (counted 27 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -189,6 +188,9 @@ moved five more rows from "no" to "part".
 | F23 | `guild.fetchOnboarding()` / `GuildOnboarding` | yes | yes | yes | GET on the guild's onboarding route; prompts and options keyed by id; default channels and option channels/roles resolved through the guild cache, an uncached id still a key; emoji is the guild emoji, a plain Emoji or null |
 | F24 | `guild.editOnboarding(options)` / `GuildOnboarding.edit(options)` | yes | yes | yes | PUT of the whole flow; only the fields set are sent, so a partial edit cannot clear prompts; arrays or Collections and the structures themselves accepted; reason on the audit-log header |
 | F25 | `GuildOnboarding.setEnabled/setMode/setDefaultChannels/setPrompts` | yes | yes | yes | each is the edit with one field named, and the answer patches the object the caller holds |
+| F26 | `guild.scheduledEvents` / `GuildScheduledEventManager` (create, fetch, edit, delete) | yes | yes | yes | POST/PATCH/DELETE on the guild's scheduled-events routes; camelCase options become the API's keys and instants go out as ISO; an external event carries `entity_metadata.location` and no channel, a voice or stage event without a channel is refused before any request; fetch asks `with_user_count` (default true), answers a cached event unless `force`, patches it and leaves the cache alone with `cache: false`; edit patches the cached event; delete removes it; reason on the audit-log header |
+| F27 | `GuildScheduledEvent` fields (`entityId`, `recurrenceRule`, `creator`, `partial`, `toString`, `_patch`) | yes | yes | yes | entity_id, the recurrence rule with timestamps and Dates beside them, the creator resolved through the client's user cache, `partial` for a nameless event, `toString()` as the event link, and `_patch` keeping fields a partial frame did not carry while a null clears a nullable one |
+| F28 | `GuildScheduledEvent.createInviteURL` / `fetchSubscribers` | yes | yes | yes | invite POST on the event's own channel, or `options.channel` for an external event (refused without one), snake_case invite options and reason, link `https://discord.gg/<code>?event=<id>`; subscribers keyed by user id with the user resolved and the member a `GuildMember` when Discord sends one, query `limit`/`with_member`/`before`/`after` |
 
 ## G. Structures the layout table claims
 
@@ -207,7 +209,7 @@ nothing today.
 | G8 | `Emoji` / `Sticker` | yes | yes | yes | `Emoji` names, tags and both urls; `Sticker` fields, its url, the type a message sticker implies when the payload omits one, and `sticker_ids` on send |
 | G9 | `Invite` / `Webhook` / `Presence` / `Activity` | yes | yes | yes | invite url/expiry, webhook url and `WebhookClient`, `Presence` with its `Activity` list |
 | G10 | `ApplicationCommand` | yes | yes | yes | `fetchCommands`/`fetchGuildCommands` read the registry back as structures |
-| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | yes | all four, `StageInstance` including its `send_start_notification` mapping |
+| G11 | `Poll` / `GuildScheduledEvent` / `StageInstance` / `ThreadMember` | yes | yes | yes | all four, `StageInstance` including its `send_start_notification` mapping; the event's manager and own methods are F26-F28 |
 | G12 | `AutoModerationRule` / `AuditLogEntry` / `WelcomeScreen` / `Widget` / `Template` | yes | yes | yes | each through the guild fetcher that returns it, with a partial or null answer |
 | G13 | `PermissionsBitField` | yes | yes | yes | names, missing, toArray, serialize |
 | G14 | `PermissionOverwrites` / `computePermissions` | yes | yes | yes | overwrite math, including `GuildMember.permissionsIn` |
