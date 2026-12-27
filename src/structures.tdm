@@ -7234,6 +7234,467 @@ export class Entitlement {
   }
 }
 
+// An application's entitlements: the cache the gateway fills, the page a bot
+// asks for by guild, user or SKU, and the three calls that change one. discord.js
+// reaches these through `client.application.entitlements`; this tree had the
+// calls on the client itself and no manager, so a bot ported from the reference
+// had no `client.application.entitlements.fetch()` to call.
+export class EntitlementManager {
+  client: any;
+  cache: Collection = new Collection();
+
+  constructor(client: any) {
+    this.client = client;
+  }
+
+  // The application the manager asks for: the client's own application when it
+  // has one, else the bare id the client was given.
+  get applicationId(): string {
+    const app: any = this.client.application;
+    if (app !== null && app !== undefined && app.id !== undefined && app.id !== "") {
+      return app.id;
+    }
+    return this.client.applicationId ?? "";
+  }
+
+  // An entitlement resolvable is an Entitlement or its id; a SKU resolvable is
+  // a SKU or its id; an owner resolvable is a guild, a user, or either id.
+  resolveId(entitlement: any): string {
+    if (entitlement === null || entitlement === undefined) { return ""; }
+    if (kind entitlement === "string") { return entitlement; }
+    return entitlement.id ?? "";
+  }
+
+  resolve(entitlement: any): any {
+    const id: string = this.resolveId(entitlement);
+    if (id === "") { return undefined; }
+    return this.cache.get(id);
+  }
+
+  resolveSkuId(sku: any): string {
+    if (sku === null || sku === undefined) { return ""; }
+    if (kind sku === "string") { return sku; }
+    return sku.id ?? "";
+  }
+
+  resolveOwnerId(owner: any): string {
+    if (owner === null || owner === undefined) { return ""; }
+    if (kind owner === "string") { return owner; }
+    return owner.id ?? "";
+  }
+
+  // The reference's `_add`: an entitlement already held is patched and answered,
+  // a new one is built and cached unless the caller said not to.
+  _add(data: any, cache: boolean = true): Entitlement {
+    const id: string = data.id ?? "";
+    const held: any = this.cache.get(id);
+    if (held !== undefined) {
+      held._patch(data);
+      return held;
+    }
+    const entitlement = new Entitlement(this.client, data);
+    if (cache) { this.cache.set(entitlement.id, entitlement); }
+    return entitlement;
+  }
+
+  // One entitlement by id or structure, or a page of them by guild, user or
+  // SKU. `force` skips the cache for one, `cache: false` leaves it alone.
+  fetch(options: any = null, cacheOptions: any = null): any {
+    let cache: boolean = true;
+    let force: boolean = false;
+    if (cacheOptions !== null && cacheOptions !== undefined) {
+      if (cacheOptions.cache === false) { cache = false; }
+      if (cacheOptions.force === true) { force = true; }
+    }
+    if (options === null || options === undefined) {
+      return this._fetchMany({}, cache, null);
+    }
+    if (kind options === "string" || options is Entitlement) {
+      return this._fetchSingle(this.resolveId(options), cache, force, cacheOptions);
+    }
+    if (options.entitlement !== undefined && options.entitlement !== null) {
+      if (options.cache === false) { cache = false; }
+      if (options.force === true) { force = true; }
+      return this._fetchSingle(this.resolveId(options.entitlement), cache, force,
+        options);
+    }
+    if (options.id !== undefined && options.id !== null) {
+      if (options.cache === false) { cache = false; }
+      if (options.force === true) { force = true; }
+      return this._fetchSingle(options.id, cache, force, options);
+    }
+    if (options.cache === false) { cache = false; }
+    return this._fetchMany(options, cache, options);
+  }
+
+  _fetchSingle(id: string, cache: boolean = true, force: boolean = false,
+               options: any = null): Entitlement {
+    if (id === "") {
+      throw "EntitlementManager.fetch: no entitlement to fetch";
+    }
+    if (!force) {
+      const held: any = this.cache.get(id);
+      if (held !== undefined) { return held; }
+    }
+    const data: any = this.client.rest.get(
+      Routes.applicationEntitlement(this.applicationId, id),
+      fetchOptions(options));
+    return this._add(data, cache);
+  }
+
+  // The page query in the reference's own order: limit, guild, user, SKUs
+  // comma-joined, the two exclusions, then the cursor. A guild or user
+  // structure resolves to its id, and the tree's own `guildId`/`userId`/
+  // `skuIds` spellings are accepted beside the reference's.
+  _fetchMany(options: any, cache: boolean = true, raw: any = null): Collection {
+    const parts: string[] = [];
+    if (options !== null && options !== undefined) {
+      if (options.limit !== undefined) { parts.push("limit=" + String(options.limit)); }
+      const guild: any = options.guild !== undefined ? options.guild : options.guildId;
+      if (guild !== undefined && guild !== null) {
+        parts.push("guild_id=" + this.resolveOwnerId(guild));
+      }
+      const user: any = options.user !== undefined ? options.user : options.userId;
+      if (user !== undefined && user !== null) {
+        parts.push("user_id=" + this.resolveOwnerId(user));
+      }
+      const skus: any = options.skus !== undefined ? options.skus : options.skuIds;
+      if (skus !== undefined && skus !== null) {
+        const ids: string[] = [];
+        for (const sku of skus) { ids.push(this.resolveSkuId(sku)); }
+        if (ids.length > 0) { parts.push("sku_ids=" + ids.join(",")); }
+      }
+      if (options.excludeEnded !== undefined) {
+        parts.push("exclude_ended=" + (options.excludeEnded === true ? "true" : "false"));
+      }
+      if (options.excludeDeleted !== undefined) {
+        parts.push("exclude_deleted=" + (options.excludeDeleted === true ? "true" : "false"));
+      }
+      if (options.before !== undefined) { parts.push("before=" + options.before); }
+      if (options.after !== undefined) { parts.push("after=" + options.after); }
+    }
+    const query: string = parts.join("&");
+    const opts: any = {};
+    if (query !== "") { opts.query = query; }
+    const signalOpts: any = fetchOptions(raw);
+    if (signalOpts !== null) { opts.signal = signalOpts.signal; }
+    const data: any = this.client.rest.get(
+      Routes.applicationEntitlements(this.applicationId),
+      query === "" && signalOpts === null ? null : opts);
+    const out: Collection = new Collection();
+    for (const item of data ?? []) {
+      const entitlement: Entitlement = this._add(item, cache);
+      out.set(entitlement.id, entitlement);
+    }
+    return out;
+  }
+
+  // A test entitlement is the only one a bot creates: one SKU, and either a
+  // guild or a user as the owner, never both and never neither.
+  createTest(options: any): Entitlement {
+    const opts: any = options === null || options === undefined ? {} : options;
+    const skuId: string = this.resolveSkuId(opts.sku);
+    if (skuId === "") {
+      throw "EntitlementManager.createTest: sku must be a SKU or its id";
+    }
+    const hasGuild: boolean = opts.guild !== undefined && opts.guild !== null;
+    const hasUser: boolean = opts.user !== undefined && opts.user !== null;
+    if ((hasGuild && hasUser) || (!hasGuild && !hasUser)) {
+      throw "EntitlementManager.createTest: give either guild or user, not both";
+    }
+    const ownerId: string = hasGuild
+      ? this.resolveOwnerId(opts.guild) : this.resolveOwnerId(opts.user);
+    if (ownerId === "") {
+      throw "EntitlementManager.createTest: the owner has no id";
+    }
+    const body: any = {
+      sku_id: skuId,
+      owner_id: ownerId,
+      owner_type: hasGuild ? EntitlementOwnerType.Guild : EntitlementOwnerType.User,
+    };
+    const data: any = this.client.rest.post(
+      Routes.applicationEntitlements(this.applicationId), { body: body });
+    return new Entitlement(this.client, data);
+  }
+
+  // Deleting is for test entitlements only; the cache is left to the gateway's
+  // `entitlementDelete`, as the reference leaves it.
+  deleteTest(entitlement: any): void {
+    const id: string = this.resolveId(entitlement);
+    if (id === "") {
+      throw "EntitlementManager.deleteTest: no entitlement to delete";
+    }
+    this.client.rest.delete(
+      Routes.applicationEntitlement(this.applicationId, id));
+  }
+
+  // Spending a consumable answers nothing, as the reference's own signature
+  // does; the cached entitlement is patched with the answer when one is held.
+  consume(entitlementId: string): void {
+    const id: string = this.resolveId(entitlementId);
+    if (id === "") {
+      throw "EntitlementManager.consume: no entitlement to consume";
+    }
+    const data: any = this.client.rest.post(
+      Routes.applicationEntitlementConsume(this.applicationId, id));
+    const held: any = this.cache.get(id);
+    if (held !== undefined && data !== null && data !== undefined) {
+      held._patch(data);
+    }
+  }
+}
+
+// The application the bot belongs to: what `client.application` answers once
+// the gateway is READY. discord.js builds it as a `ClientApplication` whose
+// `entitlements` manager is the door to what the application sells and who owns
+// it; this tree kept the READY payload raw and put the calls on the client, so
+// a bot ported from the reference had no `client.application.entitlements`.
+export class ClientApplication {
+  client: any;
+  id: string = "";
+  name: string = "";
+  description: string = "";
+  icon: string = "";
+  cover: string = "";
+  verifyKey: string = "";
+  termsOfServiceURL: string = "";
+  privacyPolicyURL: string = "";
+  rpcOrigins: string[] = [];
+  tags: string[] = [];
+  installParams: any = null;
+  integrationTypesConfig: any = null;
+  customInstallURL: string = "";
+  flags: number = 0;
+  approximateGuildCount: number = 0;
+  approximateUserInstallCount: number = 0;
+  approximateUserAuthorizationCount: number = 0;
+  guildId: string = "";
+  botRequireCodeGrant: boolean = false;
+  bot: any = null;
+  botPublic: boolean = false;
+  interactionsEndpointURL: string = "";
+  roleConnectionsVerificationURL: string = "";
+  eventWebhooksURL: string = "";
+  eventWebhooksStatus: number = 0;
+  eventWebhooksTypes: any[] = [];
+  entitlements: EntitlementManager;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.entitlements = new EntitlementManager(client);
+    this._patch(data);
+  }
+
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    if (data.id !== undefined) { this.id = data.id; }
+    if (hasKey(data, "name")) { this.name = data.name === null ? "" : data.name; }
+    if (hasKey(data, "description")) {
+      this.description = data.description === null ? "" : data.description;
+    }
+    if (hasKey(data, "icon")) { this.icon = data.icon === null ? "" : data.icon; }
+    if (hasKey(data, "cover_image")) {
+      this.cover = data.cover_image === null ? "" : data.cover_image;
+    }
+    if (hasKey(data, "verify_key")) {
+      this.verifyKey = data.verify_key === null ? "" : data.verify_key;
+    }
+    if (hasKey(data, "terms_of_service_url")) {
+      this.termsOfServiceURL = data.terms_of_service_url === null
+        ? "" : data.terms_of_service_url;
+    }
+    if (hasKey(data, "privacy_policy_url")) {
+      this.privacyPolicyURL = data.privacy_policy_url === null
+        ? "" : data.privacy_policy_url;
+    }
+    if (hasKey(data, "rpc_origins")) {
+      this.rpcOrigins = data.rpc_origins === null ? [] : data.rpc_origins;
+    }
+    if (hasKey(data, "tags")) { this.tags = data.tags === null ? [] : data.tags; }
+    if (hasKey(data, "install_params")) {
+      if (data.install_params === null) {
+        this.installParams = null;
+      } else {
+        this.installParams = {
+          scopes: data.install_params.scopes ?? [],
+          permissions: new PermissionsBitField(data.install_params.permissions ?? 0),
+        };
+      }
+    }
+    if (hasKey(data, "integration_types_config")) {
+      if (data.integration_types_config === null) {
+        this.integrationTypesConfig = null;
+      } else {
+        const config: any = {};
+        for (const key of Object.keys(data.integration_types_config)) {
+          const entry: any = data.integration_types_config[key];
+          let params: any = null;
+          if (entry !== null && entry !== undefined &&
+              entry.oauth2_install_params !== undefined &&
+              entry.oauth2_install_params !== null) {
+            params = {
+              scopes: entry.oauth2_install_params.scopes ?? [],
+              permissions: new PermissionsBitField(
+                entry.oauth2_install_params.permissions ?? 0),
+            };
+          }
+          config[key] = { oauth2InstallParams: params };
+        }
+        this.integrationTypesConfig = config;
+      }
+    }
+    if (hasKey(data, "custom_install_url")) {
+      this.customInstallURL = data.custom_install_url === null
+        ? "" : data.custom_install_url;
+    }
+    if (present(data, "flags")) { this.flags = data.flags; }
+    if (present(data, "approximate_guild_count")) {
+      this.approximateGuildCount = data.approximate_guild_count;
+    }
+    if (present(data, "approximate_user_install_count")) {
+      this.approximateUserInstallCount = data.approximate_user_install_count;
+    }
+    if (present(data, "approximate_user_authorization_count")) {
+      this.approximateUserAuthorizationCount =
+        data.approximate_user_authorization_count;
+    }
+    if (hasKey(data, "guild_id")) {
+      this.guildId = data.guild_id === null ? "" : data.guild_id;
+    }
+    if (hasKey(data, "bot_require_code_grant")) {
+      this.botRequireCodeGrant = data.bot_require_code_grant === true;
+    }
+    if (hasKey(data, "bot")) {
+      this.bot = data.bot === null ? null : this.client._resolveUser(data.bot);
+    }
+    if (hasKey(data, "bot_public")) {
+      this.botPublic = data.bot_public === true;
+    }
+    if (hasKey(data, "interactions_endpoint_url")) {
+      this.interactionsEndpointURL = data.interactions_endpoint_url === null
+        ? "" : data.interactions_endpoint_url;
+    }
+    if (hasKey(data, "role_connections_verification_url")) {
+      this.roleConnectionsVerificationURL =
+        data.role_connections_verification_url === null
+          ? "" : data.role_connections_verification_url;
+    }
+    if (hasKey(data, "event_webhooks_url")) {
+      this.eventWebhooksURL = data.event_webhooks_url === null
+        ? "" : data.event_webhooks_url;
+    }
+    if (present(data, "event_webhooks_status")) {
+      this.eventWebhooksStatus = data.event_webhooks_status;
+    }
+    if (hasKey(data, "event_webhooks_types")) {
+      this.eventWebhooksTypes = data.event_webhooks_types === null
+        ? [] : data.event_webhooks_types;
+    }
+  }
+
+  get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+
+  // The guild the application is installed in, when Discord names one, out of
+  // the cache; a user-installed application has none.
+  get guild(): any {
+    if (this.guildId === "") { return null; }
+    return this.client.guilds.get(this.guildId) ?? null;
+  }
+
+  // A partial application is one the payload gave no name for, which is how the
+  // reference tells a bare `{ id }` from a full application.
+  get partial(): boolean { return this.name === ""; }
+
+  // The application's icon and cover image, under the CDN's own app-icons
+  // route; a size option is honoured the way every other icon url honours it.
+  iconURL(options: any = null): any {
+    if (this.icon === "") { return null; }
+    let size: number = 128;
+    if (options !== null && options !== undefined && options.size !== undefined) {
+      size = options.size;
+    }
+    return cdnIcon("app-icons", this.id, this.icon, size);
+  }
+
+  coverURL(options: any = null): any {
+    if (this.cover === "") { return null; }
+    let size: number = 128;
+    if (options !== null && options !== undefined && options.size !== undefined) {
+      size = options.size;
+    }
+    return cdnIcon("app-icons", this.id, this.cover, size);
+  }
+
+  toString(): string { return this.name; }
+
+  // Editing the application is a PATCH on the current-application route with
+  // the reference's camelCase options renamed to the API's keys; the answer
+  // patches this object, as the reference does.
+  edit(options: any = null): ClientApplication {
+    const body: any = {};
+    if (options !== null && options !== undefined) {
+      if (options.customInstallURL !== undefined) {
+        body.custom_install_url = options.customInstallURL;
+      }
+      if (options.description !== undefined) { body.description = options.description; }
+      if (options.roleConnectionsVerificationURL !== undefined) {
+        body.role_connections_verification_url = options.roleConnectionsVerificationURL;
+      }
+      if (options.installParams !== undefined) {
+        const params: any = options.installParams;
+        if (params === null) {
+          body.install_params = null;
+        } else {
+          body.install_params = {
+            scopes: params.scopes,
+            permissions: String(PermissionsBitField.resolve(params.permissions ?? 0)),
+          };
+        }
+      }
+      if (options.flags !== undefined) { body.flags = options.flags; }
+      if (options.icon !== undefined) { body.icon = options.icon; }
+      if (options.coverImage !== undefined) { body.cover_image = options.coverImage; }
+      if (options.interactionsEndpointURL !== undefined) {
+        body.interactions_endpoint_url = options.interactionsEndpointURL;
+      }
+      if (options.eventWebhooksURL !== undefined) {
+        body.event_webhooks_url = options.eventWebhooksURL;
+      }
+      if (options.eventWebhooksStatus !== undefined) {
+        body.event_webhooks_status = options.eventWebhooksStatus;
+      }
+      if (options.eventWebhooksTypes !== undefined) {
+        body.event_webhooks_types = options.eventWebhooksTypes;
+      }
+      if (options.tags !== undefined) { body.tags = options.tags; }
+    }
+    const data: any = this.client.rest.patch(Routes.currentApplication(),
+      { body: body });
+    this._patch(data);
+    return this;
+  }
+
+  // Re-reading the application is one GET on the same route, patching this
+  // object and answering it.
+  fetch(): ClientApplication {
+    const data: any = this.client.rest.get(Routes.currentApplication());
+    this._patch(data);
+    return this;
+  }
+
+  // What the application sells, keyed by SKU id: the same route the client's
+  // own `fetchSKUs` reads, reached through the application the reference names.
+  fetchSKUs(): Collection {
+    const data: any = this.client.rest.get(Routes.applicationSKUs(this.id));
+    const out: Collection = new Collection();
+    for (const sku of data ?? []) {
+      out.set(sku.id, new SKU(this.client, sku));
+    }
+    return out;
+  }
+}
+
 // A voice region a channel can be hosted in. Discord's own list is public, so a
 // bot that offers a region picker asks this and not a guild.
 export class VoiceRegion {
