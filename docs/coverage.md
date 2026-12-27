@@ -24,8 +24,8 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 153 rows, 153 of
-153 implemented, 152 full, 1 partial, 0 not at all (counted 24 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 156 rows, 156 of
+156 implemented, 155 full, 1 partial, 0 not at all (counted 27 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
@@ -186,6 +186,9 @@ moved five more rows from "no" to "part".
 | F20 | the whole `Events` table (85 names) | yes | yes | yes | one listener per name, the frame Discord really sends, and a guard that reads `Object.keys(Events)` so a name with nothing emitting it fails; `guildUnavailable` from a `GUILD_DELETE` outage and `shardError` from a socket that cannot open were the two that did not fire |
 | F21 | `guild.fetchWelcomeScreen()` / `WelcomeScreen.edit()` | yes | yes | yes | fetched with `enabled`, edited by PATCH on the guild's route, only the fields set are sent, the answer patched back, and a partial answer leaves the rest alone |
 | F22 | SKUs and entitlements (`fetchSKUs`, `fetchEntitlements`, `consume`, test entitlements) | yes | yes | yes | SKUs keyed by id; entitlements filtered by guild or user with `sku_ids` repeated; `consume` posts on the entitlement's route and patches `consumed`; `active` false for deleted or expired; a test entitlement created and deleted |
+| F23 | `guild.fetchOnboarding()` / `GuildOnboarding` | yes | yes | yes | GET on the guild's onboarding route; prompts and options keyed by id; default channels and option channels/roles resolved through the guild cache, an uncached id still a key; emoji is the guild emoji, a plain Emoji or null |
+| F24 | `guild.editOnboarding(options)` / `GuildOnboarding.edit(options)` | yes | yes | yes | PUT of the whole flow; only the fields set are sent, so a partial edit cannot clear prompts; arrays or Collections and the structures themselves accepted; reason on the audit-log header |
+| F25 | `GuildOnboarding.setEnabled/setMode/setDefaultChannels/setPrompts` | yes | yes | yes | each is the edit with one field named, and the answer patches the object the caller holds |
 
 ## G. Structures the layout table claims
 

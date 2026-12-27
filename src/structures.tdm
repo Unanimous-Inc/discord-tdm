@@ -194,6 +194,107 @@ fn incidentInstant(value: any): any {
   return value.toISOString();
 }
 
+// A list a caller may hand the onboarding edit: an array, a Collection (what a
+// fetched structure holds), or one value.
+fn onboardingList(value: any): any[] {
+  if (value === undefined || value === null) { return []; }
+  if (Array.isArray(value)) { return value; }
+  if (value is Collection) { return value.values(); }
+  return [value];
+}
+
+// A channel or role as an id: the id itself, or the object's own id.
+fn onboardingId(value: any): string {
+  if (kind value === "string") { return value; }
+  if (value === null || value === undefined) { return ""; }
+  return value.id ?? "";
+}
+
+// The ids of a channel or role list. A Collection keyed by id keeps its key
+// when the guild had no object cached behind it, so a fetched option handed
+// back to an edit still names every channel it was built from.
+fn onboardingIds(value: any): any[] {
+  const out: any[] = [];
+  if (value === undefined || value === null) { return out; }
+  if (value is Collection) {
+    for (const entry of value.entries()) {
+      const item: any = entry.value;
+      if (item === undefined || item === null) {
+        out.push(entry.key);
+      } else {
+        out.push(onboardingId(item));
+      }
+    }
+    return out;
+  }
+  for (const item of onboardingList(value)) {
+    const id: string = onboardingId(item);
+    if (id !== "") { out.push(id); }
+  }
+  return out;
+}
+
+// An emoji in an edit may be the mention string a caller writes, an Emoji or
+// GuildEmoji structure, or the parsed form: all three become the three fields
+// Discord reads.
+fn onboardingEmoji(value: any): any {
+  if (value === undefined || value === null) { return null; }
+  if (kind value === "string") { return parseEmoji(value); }
+  if (kind value === "object") {
+    const id: any = value.id === undefined || value.id === null || value.id === ""
+      ? null : value.id;
+    const name: any = value.name === undefined || value.name === null
+      ? null : value.name;
+    if (id === null && name === null) { return null; }
+    return { animated: value.animated === true, name: name, id: id };
+  }
+  return null;
+}
+
+// The onboarding edit body. Discord replaces the whole flow with one PUT, so a
+// field the caller did not name has to be left out of the body rather than
+// sent as an empty list: `{ enabled: true }` used to send `prompts: []` and
+// `default_channel_ids: []`, which cleared the flow it meant to switch on.
+fn onboardingBody(options: any): any {
+  const body: any = {};
+  if (options.prompts !== undefined) {
+    const prompts: any[] = [];
+    for (const prompt of onboardingList(options.prompts)) {
+      const entries: any[] = [];
+      for (const option of onboardingList(prompt.options)) {
+        const emoji: any = onboardingEmoji(option.emoji);
+        entries.push({
+          id: option.id === undefined ? null : option.id,
+          channel_ids: onboardingIds(option.channels),
+          role_ids: onboardingIds(option.roles),
+          title: option.title,
+          description: option.description,
+          emoji_animated: emoji === null ? undefined : emoji.animated,
+          emoji_id: emoji === null || emoji.id === null ? undefined : emoji.id,
+          emoji_name: emoji === null || emoji.name === null ? undefined : emoji.name,
+        });
+      }
+      prompts.push({
+        id: prompt.id === undefined || prompt.id === null
+          ? SnowflakeUtil.generate() : prompt.id,
+        title: prompt.title,
+        single_select: prompt.singleSelect,
+        required: prompt.required,
+        in_onboarding: prompt.inOnboarding,
+        type: prompt.type,
+        options: entries,
+      });
+    }
+    body.prompts = prompts;
+  }
+  if (options.defaultChannels !== undefined) {
+    body.default_channel_ids = onboardingIds(options.defaultChannels);
+  }
+  if (options.enabled !== undefined) { body.enabled = options.enabled; }
+  if (options.mode !== undefined) { body.mode = options.mode; }
+  return body;
+}
+
 
 // The guild a user has chosen to be known by, which is what draws the small tag
 // and badge beside their name in a member list. discord.js answers it as a plain
@@ -4034,68 +4135,19 @@ export class Guild {
     return new WelcomeScreen(this.client, this.id, {}).edit(options, reason);
   }
 
-  fetchOnboarding(): any { return this.client.rest.get(Routes.guildOnboarding(this.id)); }
+  fetchOnboarding(): GuildOnboarding {
+    return new GuildOnboarding(this.client,
+      this.client.rest.get(Routes.guildOnboarding(this.id)));
+  }
 
   // The onboarding flow a member walks on the way in. A caller names the prompts
   // and their options; each prompt still needs an id, even a new one Discord
   // will replace, so one is generated when the caller gives none.
-  editOnboarding(options: any): any {
-    const prompts: any[] = [];
-    if (options.prompts !== undefined) {
-      for (const prompt of options.prompts) {
-        const entries: any[] = [];
-        for (const option of prompt.options) {
-          const emoji: any = option.emoji === undefined || option.emoji === null
-            ? null : parseEmoji(option.emoji);
-          const channels: any[] = [];
-          if (option.channels !== undefined) {
-            for (const channel of option.channels) {
-              channels.push(kind channel === "string" ? channel : channel.id);
-            }
-          }
-          const roles: any[] = [];
-          if (option.roles !== undefined) {
-            for (const role of option.roles) {
-              roles.push(kind role === "string" ? role : role.id);
-            }
-          }
-          entries.push({
-            id: option.id === undefined ? null : option.id,
-            channel_ids: channels,
-            role_ids: roles,
-            title: option.title,
-            description: option.description,
-            emoji_animated: emoji === null ? undefined : emoji.animated,
-            emoji_id: emoji === null ? undefined : emoji.id,
-            emoji_name: emoji === null ? undefined : emoji.name,
-          });
-        }
-        prompts.push({
-          id: prompt.id === undefined || prompt.id === null
-            ? SnowflakeUtil.generate() : prompt.id,
-          title: prompt.title,
-          single_select: prompt.singleSelect,
-          required: prompt.required,
-          in_onboarding: prompt.inOnboarding,
-          type: prompt.type,
-          options: entries,
-        });
-      }
-    }
-    const defaults: any[] = [];
-    if (options.defaultChannels !== undefined) {
-      for (const channel of options.defaultChannels) {
-        defaults.push(kind channel === "string" ? channel : channel.id);
-      }
-    }
-    const body: any = {
-      prompts: prompts,
-      default_channel_ids: defaults,
-      enabled: options.enabled,
-      mode: options.mode,
-    };
-    return this.client.rest.put(Routes.guildOnboarding(this.id),
+  editOnboarding(options: any): GuildOnboarding {
+    const body: any = onboardingBody(options);
+    const data: any = this.client.rest.put(Routes.guildOnboarding(this.id),
       { body: body, reason: options.reason === undefined ? "" : options.reason });
+    return new GuildOnboarding(this.client, data);
   }
   fetchTemplates(): Template[] {
     const data: any = this.client.rest.get(Routes.guildTemplates(this.id));
@@ -5710,6 +5762,191 @@ export class WelcomeScreen {
   setEnabled(enabled: boolean = true): WelcomeScreen { return this.edit({ enabled: enabled }); }
   setDescription(description: string): WelcomeScreen {
     return this.edit({ description: description });
+  }
+}
+
+// One choice inside an onboarding prompt: the channels a member joins and the
+// roles they are given when they pick it. Both are collections keyed by id and
+// resolved through the guild's caches, the way discord.js answers them; an id
+// the guild has not cached is still a key, with no object behind it.
+export class GuildOnboardingPromptOption {
+  client: any;
+  raw: any;
+  guildId: string;
+  id: string;
+  channels: Collection = new Collection();
+  roles: Collection = new Collection();
+  title: string;
+  description: string;
+  _emoji: any;
+
+  constructor(client: any, data: any, guildId: string) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = data.id ?? "";
+    this.title = data.title ?? "";
+    // An option without a description is a value, not a missing field: the
+    // tree's convention is that an absent string reads empty.
+    this.description = data.description ?? "";
+    this._emoji = data.emoji ?? null;
+    const guild: any = this.guild;
+    for (const channelId of data.channel_ids ?? []) {
+      this.channels.set(channelId,
+        guild === undefined ? undefined : guild.channels.get(channelId));
+    }
+    for (const roleId of data.role_ids ?? []) {
+      this.roles.set(roleId,
+        guild === undefined ? undefined : guild.roles.get(roleId));
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
+  // The emoji as a structure a caller can print or compare: the guild's own
+  // emoji when the id is one it holds, otherwise the plain Emoji the payload
+  // describes. An option with neither an id nor a name has no emoji at all,
+  // which is null rather than an empty Emoji.
+  get emoji(): any {
+    if (this._emoji === null || this._emoji === undefined) { return null; }
+    const id: string = this._emoji.id === undefined || this._emoji.id === null
+      ? "" : this._emoji.id;
+    const name: string = this._emoji.name === undefined || this._emoji.name === null
+      ? "" : this._emoji.name;
+    if (id === "" && name === "") { return null; }
+    const guild: any = this.guild;
+    if (id !== "" && guild !== undefined) {
+      const cached: any = guild.emojis.cache.get(id);
+      if (cached !== undefined) { return cached; }
+    }
+    return new Emoji(this._emoji);
+  }
+}
+
+// One question in a guild's onboarding flow: its title, whether it takes one
+// answer or many, whether it is required, whether it shows on the way in, and
+// the options a member picks from. The options are a Collection keyed by id,
+// as the reference answers them.
+export class GuildOnboardingPrompt {
+  client: any;
+  raw: any;
+  guildId: string;
+  id: string;
+  options: Collection = new Collection();
+  title: string;
+  singleSelect: boolean;
+  required: boolean;
+  inOnboarding: boolean;
+  type: number;
+
+  constructor(client: any, data: any, guildId: string) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = data.id ?? "";
+    this.title = data.title ?? "";
+    this.singleSelect = data.single_select === true;
+    this.required = data.required === true;
+    this.inOnboarding = data.in_onboarding === true;
+    this.type = data.type ?? 0;
+    for (const option of data.options ?? []) {
+      const struct = new GuildOnboardingPromptOption(client, option, guildId);
+      this.options.set(struct.id, struct);
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+}
+
+// A guild's onboarding flow: the prompts a new member answers, the channels
+// they are opted into by default, whether the flow is on and which mode it
+// runs in. `fetchOnboarding()` used to hand back the raw JSON; this is the
+// structure discord.js answers, so a bot reads `onboarding.prompts` and gets
+// prompts and options it can walk instead of wire keys.
+export class GuildOnboarding {
+  client: any;
+  raw: any;
+  guildId: string;
+  prompts: Collection = new Collection();
+  defaultChannels: Collection = new Collection();
+  enabled: boolean;
+  mode: number;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = data.guild_id ?? "";
+    this.enabled = data.enabled === true;
+    this.mode = data.mode ?? 0;
+    for (const prompt of data.prompts ?? []) {
+      const struct = new GuildOnboardingPrompt(client, prompt, this.guildId);
+      this.prompts.set(struct.id, struct);
+    }
+    const guild: any = this.guild;
+    for (const channelId of data.default_channel_ids ?? []) {
+      this.defaultChannels.set(channelId,
+        guild === undefined ? undefined : guild.channels.get(channelId));
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
+  // The answer to an edit is the whole flow again, so the fields it carries
+  // replace what this object held; a field it omits keeps its old value.
+  _patch(data: any): void {
+    if (data === null || data === undefined) { return; }
+    this.raw = data;
+    if (present(data, "guild_id")) { this.guildId = data.guild_id; }
+    if (present(data, "enabled")) { this.enabled = data.enabled === true; }
+    if (present(data, "mode")) { this.mode = data.mode; }
+    if (present(data, "prompts")) {
+      this.prompts = new Collection();
+      for (const prompt of data.prompts) {
+        const struct = new GuildOnboardingPrompt(this.client, prompt, this.guildId);
+        this.prompts.set(struct.id, struct);
+      }
+    }
+    if (present(data, "default_channel_ids")) {
+      this.defaultChannels = new Collection();
+      const guild: any = this.guild;
+      for (const channelId of data.default_channel_ids) {
+        this.defaultChannels.set(channelId,
+          guild === undefined ? undefined : guild.channels.get(channelId));
+      }
+    }
+  }
+
+  // Editing the flow is a PUT of the whole thing, so the answer is the new
+  // onboarding; this object takes the answer's fields and stays the one the
+  // caller holds, the shape WelcomeScreen.edit uses.
+  edit(options: any): GuildOnboarding {
+    const body: any = onboardingBody(options);
+    const data: any = this.client.rest.put(Routes.guildOnboarding(this.guildId),
+      { body: body, reason: options.reason === undefined ? "" : options.reason });
+    this._patch(data);
+    return this;
+  }
+
+  setEnabled(enabled: boolean = true): GuildOnboarding {
+    return this.edit({ enabled: enabled });
+  }
+  setMode(mode: number): GuildOnboarding {
+    return this.edit({ mode: mode });
+  }
+  setDefaultChannels(channels: any): GuildOnboarding {
+    return this.edit({ defaultChannels: channels });
+  }
+  setPrompts(prompts: any): GuildOnboarding {
+    return this.edit({ prompts: prompts });
   }
 }
 

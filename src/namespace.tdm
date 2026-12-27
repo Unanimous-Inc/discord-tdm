@@ -10,6 +10,7 @@ import {
   ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
   Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   StageInstance, AutoModerationRule, WebhookClient, ThreadMember, AuditLogEntry,
+  GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
 import {
   Embed, Row, Button, Menu, Form, Input, SlashCommand, ContextCommand, Arg,
@@ -113,6 +114,9 @@ Discord.Section = Section;
 Discord.TextDisplay = TextDisplay;
 Discord.WebhookClient = WebhookClient;
 Discord.GuildScheduledEvent = GuildScheduledEvent;
+Discord.GuildOnboarding = GuildOnboarding;
+Discord.GuildOnboardingPrompt = GuildOnboardingPrompt;
+Discord.GuildOnboardingPromptOption = GuildOnboardingPromptOption;
 Discord.StageInstance = StageInstance;
 Discord.AutoModerationRule = AutoModerationRule;
 Discord.poll = poll;

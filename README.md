@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.13.0, checked against
-the tree at `ce5d700`. `./tools/parity-count.sh --check` holds every number in
+the tree at `f71ccda`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader. The counts are
 derived, not hand-edited: after changing `src/` or `tests/`, run
@@ -36,7 +36,9 @@ on any of them is the same one-line option.
 ## Requirements
 
 - The Tandem compiler, 4.12.0 or newer: `../tandem/bin/tandem` (build it with
-  `make` there, or install a release). This tree is documented against 4.13.0.
+  `make` there, or install a release). This tree is documented against 4.13.0,
+  and CI builds the `v4.13.0` tag; a unit that needs a newer compiler moves the
+  pin in its own commit.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
@@ -145,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 123 |
-| class members | 1671 |
-| case files under `tests/cases/` | 52 |
-| case areas | 451 |
-| assertions | 3798 |
+| exported classes in `src/` | 126 |
+| class members | 1707 |
+| case files under `tests/cases/` | 53 |
+| case areas | 456 |
+| assertions | 3884 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 72 |
+| reference classes present here | 75 |
 | reference members not here | 297 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **72 of those classes exist here, and 297 members the
+and 1843 declared members. **75 of those classes exist here, and 297 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -754,8 +756,9 @@ with `entitlement.fetchUser()`; and a voice channel invites with
 `{ entries, users, webhooks, integrations }`, with `entries` and `users` keyed by
 id and users resolved through the client's cache.
 
-The welcome screen is the one of those that is also editable, because the
-message a new member reads is the first thing a guild gets wrong:
+The welcome screen and the onboarding flow are the two of those that are also
+editable, because what a new member reads and answers is the first thing a
+guild gets wrong:
 
 ```tandem
 const screen = guild.fetchWelcomeScreen();
@@ -771,6 +774,52 @@ screen.edit({ welcomeChannels: [
 set, and patches the answer back onto the object you already hold - the same
 shape as `Role.edit` and `Channel.edit`. An entry in `welcomeChannels` may set
 only some of `{ channelId, description, emojiId, emojiName }`.
+
+### Onboarding
+
+A guild's onboarding flow is read and replaced as one object:
+
+```tandem
+const onboarding = guild.fetchOnboarding();
+onboarding.enabled;                 // false for a guild that never turned it on
+onboarding.mode;                    // GuildOnboardingMode.OnboardingDefault or OnboardingAdvanced
+for (const prompt of onboarding.prompts.values()) {
+  prompt.title; prompt.singleSelect; prompt.required; prompt.inOnboarding;
+  for (const option of prompt.options.values()) {
+    option.title; option.description;
+    option.channels;                // Collection of the guild's channels, keyed by id
+    option.roles;                   // Collection of the guild's roles, keyed by id
+    option.emoji;                   // the guild's emoji, a plain Emoji, or null
+  }
+}
+onboarding.defaultChannels;         // Collection of the channels new members join
+
+onboarding.setEnabled(true);
+onboarding.setMode(GuildOnboardingMode.OnboardingAdvanced);
+onboarding.setDefaultChannels([guild.channels.get(rulesId)]);
+onboarding.setPrompts([{
+  title: "What brings you here?",
+  singleSelect: true, required: true, inOnboarding: true,
+  type: GuildOnboardingPromptType.MultipleChoice,
+  options: [{
+    title: "Chatting", description: "say hello",
+    channels: [general], roles: [member], emoji: "👋",
+  }],
+}]);
+```
+
+`fetchOnboarding()` answers a `GuildOnboarding` whose `prompts` are
+`GuildOnboardingPrompt`s and whose options are `GuildOnboardingPromptOption`s,
+each keyed by id. A channel or role the guild has not cached is still a key in
+the collection, with no object behind it. `editOnboarding(options)` replaces the
+flow with one PUT and answers the new `GuildOnboarding`; `onboarding.edit(options)`
+does the same and patches the object you already hold. Only the fields you set
+are sent, so `guild.editOnboarding({ enabled: true })` switches the flow on
+without clearing its prompts or default channels. `prompts` and `defaultChannels`
+accept arrays or Collections, and a prompt or option may be a plain object or
+the structure `fetchOnboarding()` answered, so a fetched flow can be edited and
+sent back. Each prompt needs an id; a new one gets a generated id because
+Discord requires the field even for a prompt it will replace.
 
 ### Selling something
 
@@ -1065,7 +1114,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |

@@ -68,10 +68,17 @@ jobs:
       - name: Check out this repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
 
+      # The compiler this tree is documented against, pinned the way
+      # redis-tandem pins TANDEM_REV and loki pins v4.12.0. Tandem main removed
+      # `this` as a keyword on 24 Dec (fcfb442), which breaks every case file
+      # here; a unit that needs a newer compiler moves this pin in its own
+      # commit, so a red case is never blamed on a compiler that changed
+      # underneath it.
       - name: Check out the Tandem compiler beside it
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v6.1.0
         with:
           repository: Unanimous-Inc/tandem
+          ref: v4.13.0
           path: tandem
           token: ${{ github.token }}
 
@@ -103,7 +110,9 @@ jobs:
           clang --version | head -1
 
       - name: Build the compiler
-        run: make -C tandem -j2
+        run: |
+          make -C tandem -j2
+          ./tandem/bin/tandem --version
 
       # Sliced round-robin by index, not by duration: the suite does not emit
       # per-case timings, so any cost model here would be invented. run.sh takes
