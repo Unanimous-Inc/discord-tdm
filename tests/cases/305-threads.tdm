@@ -16,9 +16,10 @@ import { area, check, eq } from "../support/harness.tdm";
 import { FakeRest } from "../support/fakes.tdm";
 import { Client } from "../../src/client.tdm";
 import {
-  Collection, Message, TextChannel, ForumChannel, ThreadChannel, ThreadMember,
+  Message, ForumChannel, ThreadChannel, ThreadMember,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
 } from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
 import { Discord } from "../../src/index.tdm";
 import { Events } from "../../src/constants.tdm";
 
