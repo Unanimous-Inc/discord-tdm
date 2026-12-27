@@ -71,6 +71,7 @@ export {
   VoiceRegion,
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, WidgetMember, GuildTemplate, WebhookClient, SKU, Entitlement,
+  InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField,
   ClientApplication, EntitlementManager, SKUFlagsBitField,
   ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,

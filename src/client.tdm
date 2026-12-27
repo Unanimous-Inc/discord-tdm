@@ -1594,6 +1594,10 @@ export class Discord extends Client {
   static Emoji: any = null;
   static Sticker: any = null;
   static Invite: any = null;
+  static InviteGuild: any = null;
+  static InviteRole: any = null;
+  static InviteStageInstance: any = null;
+  static InviteFlagsBitField: any = null;
   static Webhook: any = null;
   static Presence: any = null;
   static ApplicationCommand: any = null;
