@@ -48,7 +48,7 @@ prints.
 ## Quick start
 
 ```tandem
-import { Bot, GatewayIntentBits, slash, required } from "./src/index.tdm";
+import { Bot, GatewayIntentBits, slash, required } from "discord-tdm";
 
 const bot = new Bot()
   .intends(GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages)
