@@ -57,7 +57,7 @@ export {
   Channel, TextChannel, DMChannel, ThreadChannel, ForumChannel, CategoryChannel,
   VoiceChannel, StageChannel, Attachment, Emoji, Sticker, StickerPack, MessageReaction,
   Message, Guild, Invite, Webhook, Activity, Presence, ApplicationCommand,
-  Poll, GuildScheduledEvent, StageInstance, ThreadMember, PrimaryGuild,
+  Poll, GuildScheduledEvent, GuildScheduledEventManager, StageInstance, ThreadMember, PrimaryGuild,
   GuildPreview,
   ThreadMemberManager,
   SoundboardSound,

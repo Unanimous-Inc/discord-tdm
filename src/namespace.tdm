@@ -9,6 +9,7 @@ import {
   Message, User, Guild, GuildMember, Role, Channel, TextChannel, DMChannel,
   ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
   Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
+  GuildScheduledEventManager,
   StageInstance, AutoModerationRule, WebhookClient, ThreadMember, AuditLogEntry,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
@@ -114,6 +115,7 @@ Discord.Section = Section;
 Discord.TextDisplay = TextDisplay;
 Discord.WebhookClient = WebhookClient;
 Discord.GuildScheduledEvent = GuildScheduledEvent;
+Discord.GuildScheduledEventManager = GuildScheduledEventManager;
 Discord.GuildOnboarding = GuildOnboarding;
 Discord.GuildOnboardingPrompt = GuildOnboardingPrompt;
 Discord.GuildOnboardingPromptOption = GuildOnboardingPromptOption;
