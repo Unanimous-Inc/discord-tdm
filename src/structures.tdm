@@ -5713,6 +5713,67 @@ export class WelcomeScreen {
   }
 }
 
+// One choice inside an onboarding prompt: the channels a member joins and the
+// roles they are given when they pick it. Both are collections keyed by id and
+// resolved through the guild's caches, the way discord.js answers them; an id
+// the guild has not cached is still a key, with no object behind it.
+export class GuildOnboardingPromptOption {
+  client: any;
+  raw: any;
+  guildId: string;
+  id: string;
+  channels: Collection = new Collection();
+  roles: Collection = new Collection();
+  title: string;
+  description: string;
+  _emoji: any;
+
+  constructor(client: any, data: any, guildId: string) {
+    this.client = client;
+    this.raw = data;
+    this.guildId = guildId;
+    this.id = data.id ?? "";
+    this.title = data.title ?? "";
+    // An option without a description is a value, not a missing field: the
+    // tree's convention is that an absent string reads empty.
+    this.description = data.description ?? "";
+    this._emoji = data.emoji ?? null;
+    const guild: any = this.guild;
+    for (const channelId of data.channel_ids ?? []) {
+      this.channels.set(channelId,
+        guild === undefined ? undefined : guild.channels.get(channelId));
+    }
+    for (const roleId of data.role_ids ?? []) {
+      this.roles.set(roleId,
+        guild === undefined ? undefined : guild.roles.get(roleId));
+    }
+  }
+
+  get guild(): any {
+    if (this.guildId === "") { return undefined; }
+    return this.client.guilds.get(this.guildId);
+  }
+
+  // The emoji as a structure a caller can print or compare: the guild's own
+  // emoji when the id is one it holds, otherwise the plain Emoji the payload
+  // describes. An option with neither an id nor a name has no emoji at all,
+  // which is null rather than an empty Emoji.
+  get emoji(): any {
+    if (this._emoji === null || this._emoji === undefined) { return null; }
+    const id: string = this._emoji.id === undefined || this._emoji.id === null
+      ? "" : this._emoji.id;
+    const name: string = this._emoji.name === undefined || this._emoji.name === null
+      ? "" : this._emoji.name;
+    if (id === "" && name === "") { return null; }
+    const guild: any = this.guild;
+    if (id !== "" && guild !== undefined) {
+      const cached: any = guild.emojis.cache.get(id);
+      if (cached !== undefined) { return cached; }
+    }
+    return new Emoji(this._emoji);
+  }
+}
+
 // ---- monetization ---------------------------------------------------------
 
 // What an application sells. `type` is 4 (durable) or 5 (consumable), and the
