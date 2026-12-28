@@ -3133,6 +3133,16 @@ export class MessageReaction {
   // Reacting with the emoji this reaction is for is the message's own call:
   // the route, the identifier and the `@me` are the same either way.
   react(): any { return this.message.react(this.emoji); }
+
+  // Clearing the reaction takes every user off it: the route without a user id
+  // is Discord's delete-all, and the reference answers the reaction back.
+  remove(): MessageReaction {
+    this.message.client.rest.delete(
+      Routes.channelMessageReaction(this.message.channelId, this.message.id,
+        this.emoji.identifier));
+    this.count = 0;
+    return this;
+  }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
