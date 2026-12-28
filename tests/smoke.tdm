@@ -81,6 +81,7 @@ import * as subscriptions from "./cases/320-subscriptions.tdm";
 import * as widget from "./cases/325-widget.tdm";
 import * as guildTemplates from "./cases/330-guild-templates.tdm";
 import * as invites from "./cases/335-invites.tdm";
+import * as roles from "./cases/340-roles.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -146,6 +147,7 @@ const names: string[] = [
   "tests/cases/325-widget.tdm",
   "tests/cases/330-guild-templates.tdm",
   "tests/cases/335-invites.tdm",
+  "tests/cases/340-roles.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -212,6 +214,7 @@ const runners: (() => any)[] = [
   widget.run,
   guildTemplates.run,
   invites.run,
+  roles.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
