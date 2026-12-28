@@ -2436,6 +2436,28 @@ export class Attachment {
   // Discord marks a spoiler in the filename rather than with a flag, so this is
   // the same test a person makes looking at the channel.
   get spoiler(): boolean { return this.name.indexOf("SPOILER_") === 0; }
+
+  // The attachment as a plain object: every field the constructor read, the
+  // flags as their number and the spoiler as the filename test above.
+  toJSON(): any {
+    return {
+      id: this.id,
+      name: this.name,
+      description: this.description,
+      contentType: this.contentType,
+      size: this.size,
+      url: this.url,
+      proxyURL: this.proxyURL,
+      height: this.height,
+      width: this.width,
+      ephemeral: this.ephemeral,
+      duration: this.duration,
+      waveform: this.waveform,
+      title: this.title,
+      flags: this.flags.bitfield,
+      spoiler: this.spoiler,
+    };
+  }
 }
 
 // A reaction takes a literal string ("👍", "name:id") or an Emoji structure, and
