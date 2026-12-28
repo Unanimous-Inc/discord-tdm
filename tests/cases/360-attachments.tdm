@@ -1,0 +1,96 @@
+// An attachment's reference fields: the duration and waveform a voice message
+// carries, the title Discord rewrites a name into, an AttachmentFlagsBitField
+// and the plain object toJSON answers.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/360-attachments.tdm
+//
+// discord.js reads `duration` from `duration_secs`, `waveform`, `title` and
+// `flags` as an AttachmentFlagsBitField off the same payload this tree read,
+// and serialises the whole thing with `toJSON()`. This tree's attachment
+// carried the name, size, urls and dimensions only, so a bot rendering a voice
+// message or a spoiler-by-flag attachment got nothing to read.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { Attachment, AttachmentFlagsBitField } from "../../src/structures.tdm";
+import { AttachmentFlags } from "../../src/constants.tdm";
+
+fn attachmentData(extra: any = null): any {
+  const out: any = {
+    id: "940000000000000001", filename: "report.pdf",
+    content_type: "application/pdf", size: 1024,
+    url: "https://cdn.discordapp.com/attachments/1/2/report.pdf",
+    proxy_url: "https://media.discordapp.net/attachments/1/2/report.pdf",
+    height: null, width: null, ephemeral: false,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("attachment-fields", () => {
+    const plain: any = new Attachment(attachmentData());
+    eq(plain.name, "report.pdf", "the filename is the name");
+    eq(plain.title, null, "a plain attachment has no title");
+    eq(plain.duration, null, "and no duration");
+    eq(plain.waveform, null, "and no waveform");
+    eq(plain.contentType, "application/pdf", "the content type is read");
+
+    // A voice message: duration from duration_secs, the sampled waveform and
+    // the title Discord gave the rewritten filename.
+    const voice: any = new Attachment(attachmentData({
+      filename: "voice-message.ogg", content_type: "audio/ogg",
+      duration_secs: 12.5, waveform: "AAAA", title: "voice message",
+    }));
+    eq(voice.duration, 12.5, "duration reads duration_secs");
+    eq(voice.waveform, "AAAA", "the waveform is carried as sent");
+    eq(voice.title, "voice message", "and the title Discord wrote");
+
+    // The older key spelling of the name still reads.
+    const legacy: any = new Attachment({
+      id: "940000000000000002", name: "old.txt", size: 1,
+      url: "https://cdn.discordapp.com/attachments/1/2/old.txt",
+      proxy_url: "https://media.discordapp.net/attachments/1/2/old.txt",
+    });
+    eq(legacy.name, "old.txt", "a payload with name rather than filename");
+    eq(legacy.duration, null, "keeps the empty forms");
+  });
+
+  await area("attachment-flags", () => {
+    const plain: any = new Attachment(attachmentData());
+    check(plain.flags is AttachmentFlagsBitField, "flags are a bitfield");
+    eq(plain.flags.bitfield, 0, "a payload with no flags reads zero");
+
+    const remix: any = new Attachment(attachmentData({ flags: 4 }));
+    eq(remix.flags.bitfield, AttachmentFlags.IsRemix, "the flag bit is read");
+    check(remix.flags.has(AttachmentFlags.IsRemix), "and translates to a name");
+
+    const clip: any = new Attachment(attachmentData({ flags: 1 }));
+    check(clip.flags.has(AttachmentFlags.IsClip), "IsClip is bit 1");
+    eq(clip.flags.has(AttachmentFlags.IsSpoiler), false, "and not IsSpoiler");
+
+    // The tree still marks a spoiler by the filename, so that test is unchanged.
+    const marked: any = new Attachment(attachmentData({ filename: "SPOILER_x.png" }));
+    eq(marked.spoiler, true, "SPOILER_ in the name is still a spoiler");
+    eq(marked.flags.bitfield, 0, "with no flag set");
+  });
+
+  await area("attachment-json", () => {
+    const attachment: any = new Attachment(attachmentData({
+      filename: "SPOILER_voice.ogg", duration_secs: 3, waveform: "QQ==",
+      title: "voice", flags: 8,
+    }));
+    const json: any = attachment.toJSON();
+    eq(json.id, "940000000000000001", "the id");
+    eq(json.name, "SPOILER_voice.ogg", "the name");
+    eq(json.contentType, "application/pdf", "the content type");
+    eq(json.size, 1024, "the size");
+    eq(json.url, attachment.url, "the url");
+    eq(json.proxyURL, attachment.proxyURL, "the proxy url");
+    eq(json.duration, 3, "the duration");
+    eq(json.waveform, "QQ==", "the waveform");
+    eq(json.title, "voice", "the title");
+    eq(json.flags, 8, "the flags as a number");
+    eq(json.spoiler, true, "and the spoiler test");
+    eq(json.ephemeral, false, "the ephemeral flag");
+  });
+}

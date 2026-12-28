@@ -148,20 +148,20 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 156 |
-| class members | 2187 |
-| case files under `tests/cases/` | 67 |
-| case areas | 573 |
-| assertions | 5325 |
+| class members | 2192 |
+| case files under `tests/cases/` | 68 |
+| case areas | 576 |
+| assertions | 5355 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
 | reference classes present here | 106 |
-| reference members not here | 248 |
+| reference members not here | 243 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **106 of those classes exist here, and 248 members the
+and 1843 declared members. **106 of those classes exist here, and 243 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -608,6 +608,17 @@ there, and older payloads call it `name`, so both are read — `spoiler` is true
 when the filename starts with `SPOILER_`, and `height`/`width` are `null` rather
 than 0 for a file with no dimensions. A sticker in a message carries no `type`, so it reads
 as a standard sticker (1) unless it names a guild.
+
+A voice message's attachment carries its own fields, and every attachment
+answers a bitfield and a plain object:
+
+```tandem
+file.duration;   // duration_secs: the length in seconds, or null
+file.waveform;   // the sampled waveform, or null
+file.title;      // the title Discord rewrote the name into, or null
+file.flags;      // AttachmentFlagsBitField: file.flags.has(AttachmentFlags.IsClip)
+file.toJSON();   // every field above, flags as a number and spoiler as the test
+```
 
 Sending a file is `files:` on the options, and it goes as multipart with the
 payload in its own part:
