@@ -2237,7 +2237,7 @@ export class ThreadChannel extends TextChannel {
 
   // The thread's members as the reference hands them over: an object with add,
   // remove, fetch and fetchMe rather than four names on the channel.
-  get members(): ThreadMemberManager { return new ThreadMemberManager(this.client, this.id); }
+  get members(): ThreadMemberManager { return this._members; }
 
   join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
   leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
@@ -7081,41 +7081,60 @@ export class GuildForumThreadManager extends ThreadManager {
 export class ThreadMemberManager {
   client: any;
   channelId: string;
+  thread: any;
+  // What this manager has been told about the thread's members: every fetch,
+  // a join and a leave. discord.js fills its own cache from the gateway's
+  // thread member events, which this tree does not read, so the cache holds
+  // what a caller asked for and `ThreadChannel#joined` reads it.
+  cache: Collection = new Collection();
 
-  constructor(client: any, channelId: string) {
+  constructor(client: any, channelId: string, thread: any = null) {
     this.client = client;
     this.channelId = channelId;
+    this.thread = thread;
+  }
+
+  _wrap(raw: any): ThreadMember {
+    const member: ThreadMember = new ThreadMember(raw, this.thread);
+    this.cache.set(member.userId, member);
+    return member;
   }
 
   // Adding a member is a PUT with no body: the route names both.
   add(userId: string): any {
-    return this.client.rest.put(
+    const data: any = this.client.rest.put(
       Routes.channelThreadMember(this.channelId, userId));
+    if (data !== null && data !== undefined && hasKey(data, "user_id")) {
+      this._wrap(data);
+    }
+    return data;
   }
 
   remove(userId: string): any {
-    return this.client.rest.delete(
+    const data: any = this.client.rest.delete(
       Routes.channelThreadMember(this.channelId, userId));
+    this.cache.delete(userId);
+    return data;
   }
 
   // One member by id, or every member of the thread keyed by user id.
   fetch(userId: string = ""): any {
     if (userId !== "") {
-      return new ThreadMember(this.client.rest.get(
+      return this._wrap(this.client.rest.get(
         Routes.channelThreadMember(this.channelId, userId)));
     }
     const data: any = this.client.rest.get(
       Routes.channelThreadMembers(this.channelId));
     const out: Collection = new Collection();
     for (const raw of data ?? []) {
-      const member = new ThreadMember(raw);
+      const member = this._wrap(raw);
       out.set(member.userId, member);
     }
     return out;
   }
 
   fetchMe(): ThreadMember {
-    return new ThreadMember(this.client.rest.get(
+    return this._wrap(this.client.rest.get(
       Routes.channelThreadMember(this.channelId, "@me")));
   }
 }
