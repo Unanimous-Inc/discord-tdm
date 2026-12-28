@@ -2408,6 +2408,12 @@ export class Attachment {
   height: number | null;
   width: number | null;
   ephemeral: boolean;
+  // A voice message's audio arrives with its length in seconds and a sampled
+  // waveform; a name Discord had to rewrite arrives with its own title. They
+  // are null on any other attachment, the way discord.js answers them.
+  duration: any;
+  waveform: any;
+  title: any;
 
   constructor(data: any) {
     this.id = data.id;
@@ -2416,10 +2422,13 @@ export class Attachment {
     this.contentType = optional(data, "content_type", "");
     this.size = data.size;
     this.url = data.url;
-    this.proxyURL = data.proxy_url;
+    this.proxyURL = optional(data, "proxy_url", "");
     this.height = optional(data, "height", null);
     this.width = optional(data, "width", null);
     this.ephemeral = optional(data, "ephemeral", false) === true;
+    this.duration = optional(data, "duration_secs", null);
+    this.waveform = optional(data, "waveform", null);
+    this.title = optional(data, "title", null);
   }
 
   // Discord marks a spoiler in the filename rather than with a flag, so this is
