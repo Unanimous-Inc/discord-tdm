@@ -72,7 +72,7 @@ export {
   AutoModerationRule, AutoModerationRuleManager, AutoModerationActionExecution,
   AuditLogEntry, WelcomeScreen, Widget, WidgetMember, GuildTemplate, WebhookClient, SKU, Entitlement,
   InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField,
-  ClientApplication, EntitlementManager, SKUFlagsBitField,
+  ClientApplication, EntitlementManager, SKUFlagsBitField, RoleFlagsBitField,
   ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   GuildOnboarding, GuildOnboardingPrompt, GuildOnboardingPromptOption,
 } from "./structures.tdm";
