@@ -1,0 +1,260 @@
+// A thread channel's own state and a thread member's own fields: the invitable
+// and total-message fields a thread carries, whether the bot has joined,
+// whether it may manage, view, edit, join, send in and unarchive the thread,
+// and the member's user, guild member, join time, partial flag and removal.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/355-thread-state.tdm
+//
+// discord.js answers `thread.invitable`, `thread.totalMessageSent`,
+// `thread.joined`, `thread.manageable`, `thread.viewable`, `thread.editable`,
+// `thread.joinable`, `thread.sendable`, `thread.unarchivable` and
+// `thread.guildMembers`, and a `ThreadMember` with `joinedTimestamp`,
+// `joinedAt`, `partial`, `user`, `guildMember`, `manageable` and `remove()`.
+// This tree's thread carried the archive fields only and its member carried a
+// payload, so a ported bot that checked `thread.sendable` or called
+// `member.remove()` got nothing.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, ThreadChannel, ThreadMember, User } from "../../src/structures.tdm";
+import { PermissionFlagsBits } from "../../src/constants.tdm";
+import { parseTimestamp } from "../../src/core.tdm";
+
+const GUILD = "900000000000000001";
+const TEXT = "910000000000000001";
+const THREAD = "920000000000000001";
+const BOT = "100000000000000002";
+const USER = "100000000000000001";
+
+fn channelData(id: string, extra: any = null): any {
+  const out: any = {
+    id: id, type: 0, name: "general", guild_id: GUILD,
+    position: 0, topic: null, nsfw: false, rate_limit_per_user: 0,
+    permission_overwrites: [], parent_id: null, last_message_id: null,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn threadData(extra: any = null): any {
+  const out: any = {
+    id: THREAD, guild_id: GUILD, parent_id: TEXT, owner_id: USER,
+    name: "topic", type: 11, message_count: 2, member_count: 1,
+    total_message_sent: 7, applied_tags: [],
+    thread_metadata: {
+      archived: false, locked: false, auto_archive_duration: 1440,
+      archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: true,
+    },
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+// A guild whose @everyone holds the three thread permissions, with the bot's
+// own member cached so `thread.manageable` has someone to ask about.
+fn wired(permissions: number = 0): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  client.user = new User(client, { id: BOT, username: "bot", discriminator: "0" });
+  const granted: number = permissions === 0
+    ? PermissionFlagsBits.ViewChannel + PermissionFlagsBits.SendMessagesInThreads +
+      PermissionFlagsBits.ManageThreads
+    : permissions;
+  const guild: any = new Guild(client, {
+    id: GUILD, name: "Test Guild", icon: null, owner_id: "1", member_count: 2,
+    roles: [{ id: GUILD, name: "@everyone", color: 0, hoist: false,
+      position: 0, permissions: String(granted), managed: false, mentionable: false }],
+    members: [
+      { user: { id: BOT, username: "bot", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+      { user: { id: USER, username: "arti", discriminator: "0" }, roles: [],
+        joined_at: "2024-01-01T00:00:00Z" },
+    ],
+  });
+  client.guilds.set(guild.id, guild);
+  const parent: any = client._addChannel(channelData(TEXT));
+  return { client: client, fake: fake, guild: guild, parent: parent };
+}
+
+fn thread(wire: any, extra: any = null): any {
+  return new ThreadChannel(wire.client, threadData(extra));
+}
+
+export async fn run(): void {
+  await area("thread-fields", () => {
+    const wire: any = wired();
+    const open: any = thread(wire);
+    eq(open.totalMessageSent, 7, "the total Discord sent");
+    eq(open.invitable, null, "a public thread is never invitable");
+
+    const secret: any = thread(wire, {
+      type: 12,
+      thread_metadata: { archived: false, locked: false, auto_archive_duration: 1440,
+        archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: true },
+    });
+    eq(secret.invitable, true, "a private thread reads its invitable flag");
+    eq(secret.totalMessageSent, 7, "and its total");
+
+    // A patch moves both, and keeps them when it carries neither.
+    secret._patch({ total_message_sent: 9 });
+    eq(secret.totalMessageSent, 9, "a patch moves the total");
+    eq(secret.invitable, true, "and leaves invitable alone");
+    secret._patch({ thread_metadata: { archived: false, locked: false,
+      auto_archive_duration: 1440,
+      archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: false } });
+    eq(secret.invitable, false, "a patch of the metadata moves the flag");
+    eq(secret.totalMessageSent, 9, "and keeps the total");
+
+    // A payload with no total answers null rather than 0.
+    const bare: any = thread(wire, { total_message_sent: null });
+    eq(bare.totalMessageSent, null, "no total reads null");
+  });
+
+  await area("thread-member", () => {
+    const wire: any = wired();
+    const user: any = wire.client._resolveUser({ id: USER, username: "arti" });
+    check(user !== null, "the user is cached");
+
+    wire.fake.answer(200, JSON.stringify({
+      id: THREAD, user_id: USER, join_timestamp: "2026-12-20T00:00:00.000000+00:00",
+      flags: 0, member: { joined_at: "2024-01-01T00:00:00Z", roles: [] },
+    }));
+    const member: any = thread(wire).fetchMember(USER);
+    check(member is ThreadMember, "a ThreadMember");
+    eq(member.thread.id, THREAD, "the member names its thread");
+    eq(member.joinedTimestamp, parseTimestamp("2026-12-20T00:00:00.000000+00:00"),
+      "joinedTimestamp is the payload's join timestamp");
+    check(member.joinedAt is Date, "joinedAt is a Date");
+    eq(member.partial, false, "a payload with flags is whole");
+    eq(member.user.id, USER, "the user out of the client's cache");
+    check(member.guildMember !== null, "and the guild member the payload carried");
+    eq(member.manageable, true, "the thread is open and editable, so the member is");
+
+    // A payload with no flags is partial, and one with no user cached answers null.
+    const bare: any = new ThreadMember({ user_id: "555" }, null);
+    eq(bare.partial, true, "no flags word makes a partial member");
+    eq(bare.user, null, "an unattached member has no user");
+    eq(bare.guildMember, null, "and no guild member");
+    eq(bare.manageable, false, "and nothing it can manage");
+    eq(bare.remove() === bare, true, "remove without a thread still answers itself");
+  });
+
+  await area("thread-member-remove", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify({
+      id: THREAD, user_id: USER,
+      join_timestamp: "2026-12-20T00:00:00.000000+00:00", flags: 0,
+    }));
+    const channel: any = thread(wire);
+    const member: any = channel.fetchMember(USER);
+    wire.fake.answer(204, "");
+    const removed: any = member.remove();
+    eq(wire.fake.last.method, "DELETE", "removing a member is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/" + USER,
+      "on the thread member route");
+    check(removed === member, "the call answers the member it removed");
+    check(channel.members.cache.has(USER) === false,
+      "and the manager's cache forgets it");
+  });
+
+  await area("thread-joined", () => {
+    const wire: any = wired();
+    const channel: any = thread(wire);
+    eq(channel.joined, false, "a thread the bot has not been shown in is not joined");
+
+    wire.fake.answer(200, JSON.stringify({
+      id: THREAD, user_id: BOT,
+      join_timestamp: "2026-12-20T00:00:00.000000+00:00", flags: 0,
+    }));
+    channel.members.fetchMe();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/@me",
+      "fetchMe asks for the bot's own member");
+    eq(channel.joined, true, "a fetched me makes the thread joined");
+
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    channel.leave();
+    eq(wire.fake.last.method, "DELETE", "leaving is a DELETE");
+    eq(channel.joined, false, "and the thread is no longer joined");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      id: THREAD, user_id: BOT,
+      join_timestamp: "2026-12-20T00:00:00.000000+00:00", flags: 0,
+    }));
+    channel.join();
+    eq(wire.fake.last.method, "PUT", "joining is a PUT");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + THREAD + "/thread-members/@me",
+      "on the bot's own member route");
+    eq(channel.joined, true, "and a joined thread knows it");
+
+    // The members map answers the guild member behind each cached thread member.
+    channel.members._wrap({ user_id: USER,
+      join_timestamp: "2026-12-20T00:00:00.000000+00:00", flags: 0 });
+    const guildMembers: any = channel.guildMembers;
+    eq(guildMembers.size, 2, "one entry per cached thread member");
+    eq(guildMembers.get(USER).id, USER, "keyed by user id");
+    eq(guildMembers.get(BOT).id, BOT,
+      "a member the payload gave no guild member for reads the guild's own");
+  });
+
+  await area("thread-permissions", () => {
+    const wire: any = wired();
+    const channel: any = thread(wire);
+    eq(channel.viewable, true, "View Channel makes the thread viewable");
+    eq(channel.manageable, true, "Manage Threads makes it manageable");
+    eq(channel.editable, true, "and editable");
+    eq(channel.sendable, true, "Send Messages in Threads makes it sendable");
+    eq(channel.joinable, true, "and the bot may join a thread it is not in");
+    eq(channel.unarchivable, false, "an open thread is not unarchivable");
+
+    // An archived and locked thread: unarchivable with Manage Threads, and
+    // sendable only while the bot may manage it.
+    const locked: any = thread(wire, {
+      thread_metadata: { archived: true, locked: true, auto_archive_duration: 1440,
+        archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: true },
+    });
+    eq(locked.archived, true, "the thread is archived");
+    eq(locked.sendable, true, "a manager may still send in a locked archive");
+    eq(locked.unarchivable, true, "and unarchive it");
+    eq(locked.joinable, false, "but nobody joins an archived thread");
+
+    // Without Manage Threads the same archive answers nothing.
+    const plain: any = wired(PermissionFlagsBits.ViewChannel +
+      PermissionFlagsBits.SendMessagesInThreads);
+    const stuck: any = thread(plain, {
+      thread_metadata: { archived: true, locked: true, auto_archive_duration: 1440,
+        archive_timestamp: "2026-12-20T00:00:00.000000+00:00", invitable: true },
+    });
+    eq(stuck.manageable, false, "no Manage Threads, no managing");
+    eq(stuck.editable, false, "and no editing");
+    eq(stuck.sendable, false, "a locked archive nobody manages is not sendable");
+    eq(stuck.unarchivable, false, "nor unarchivable");
+    eq(stuck.viewable, true, "but it is still viewable");
+    eq(stuck.joinable, false, "and archived, so not joinable");
+
+    // A private thread is joinable on Manage Threads, which the plain guild lacks.
+    const secret: any = thread(plain, { type: 12 });
+    eq(secret.joinable, false, "a private thread needs Manage Threads to join");
+    const secretAdmin: any = thread(wire, { type: 12 });
+    eq(secretAdmin.joinable, true, "which the guild with it holds");
+
+    // A bot with no guild member cached cannot be asked at all.
+    const orphan: any = new Client(0);
+    orphan.token = "BOT-TOKEN";
+    orphan.rest.setToken("BOT-TOKEN");
+    orphan.user = new User(orphan, { id: BOT, username: "bot", discriminator: "0" });
+    const lost: any = new ThreadChannel(orphan, threadData());
+    eq(lost.manageable, false, "no cached guild member, nothing manageable");
+    eq(lost.viewable, false, "nothing viewable");
+    eq(lost.sendable, false, "nothing sendable");
+    eq(lost.guildMembers.size, 0, "and no members to name");
+  });
+}

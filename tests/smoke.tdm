@@ -84,6 +84,7 @@ import * as invites from "./cases/335-invites.tdm";
 import * as roles from "./cases/340-roles.tdm";
 import * as bitfields from "./cases/345-bitfields.tdm";
 import * as messageReactions from "./cases/350-message-reactions.tdm";
+import * as threadState from "./cases/355-thread-state.tdm";
 
 const names: string[] = [
   "tests/cases/010-core.tdm",
@@ -152,6 +153,7 @@ const names: string[] = [
   "tests/cases/340-roles.tdm",
   "tests/cases/345-bitfields.tdm",
   "tests/cases/350-message-reactions.tdm",
+  "tests/cases/355-thread-state.tdm",
 ];
 
 const runners: (() => any)[] = [
@@ -221,6 +223,7 @@ const runners: (() => any)[] = [
   roles.run,
   bitfields.run,
   messageReactions.run,
+  threadState.run,
 ];
 
 // With a file named on the command line, only that file runs: tests/run.sh
