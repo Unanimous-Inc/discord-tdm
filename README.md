@@ -583,6 +583,26 @@ bot.whenMessage((message: any) => {
 });
 ```
 
+A reaction is an object with its own calls:
+
+```tandem
+const reaction = message.reactions[0];
+reaction.count;          // how many people reacted
+reaction.countDetails;   // { burst, normal }: super reactions and ordinary ones
+reaction.meBurst;        // the bot super-reacted
+reaction.burstColors;    // ["#ff0000", ...], or null
+reaction.partial;        // true when the payload carried no count at all
+reaction.valueOf();      // a custom emoji's id, or a unicode emoji's character
+reaction.toJSON();       // count, me, meBurst, burstColors, countDetails, emoji, message
+await reaction.react();  // the bot's own reaction, on this emoji
+await reaction.remove(); // clear the reaction for everyone; answers the reaction
+await reaction.fetch();  // read the message again and take this count back out
+```
+
+`remove()` answers the reaction with its count at 0. `fetch()` reads the message
+and patches this reaction from it; a reaction the message no longer carries
+reads a count of 0 rather than the stale one.
+
 An attachment's `name` is its filename — Discord calls the field `filename`
 there, and older payloads call it `name`, so both are read — `spoiler` is true
 when the filename starts with `SPOILER_`, and `height`/`width` are `null` rather
