@@ -3073,16 +3073,36 @@ export fn cleanContentText(text: string, channel: any): string {
   return out;
 }
 
+// A reaction's count split into the two kinds Discord counts separately: a
+// super reaction (burst) and an ordinary one. A payload with no details answers
+// both as 0 rather than leaving the object absent.
+fn reactionCountDetails(data: any): any {
+  if (!hasKey(data, "count_details") || data.count_details === null ||
+      data.count_details === undefined) {
+    return { burst: 0, normal: 0 };
+  }
+  return { burst: optional(data.count_details, "burst", 0),
+    normal: optional(data.count_details, "normal", 0) };
+}
+
 export class MessageReaction {
   emoji: Emoji;
-  count: number;
+  count: any;
   me: boolean;
+  meBurst: boolean;
+  burstColors: any;
+  countDetails: any;
   message: any;
+  raw: any;
   constructor(message: any, data: any) {
     this.message = message;
+    this.raw = data;
     this.emoji = new Emoji(data.emoji);
-    this.count = data.count;
+    this.count = data.count === undefined ? null : data.count;
     this.me = data.me === true;
+    this.meBurst = data.me_burst === true;
+    this.burstColors = optional(data, "burst_colors", null);
+    this.countDetails = reactionCountDetails(data);
   }
   // The reference answers a manager here, not a raw list: `reaction.users` is
   // something to ask, and the ask is `fetch`. A getter that fetched made
