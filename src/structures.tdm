@@ -2414,6 +2414,7 @@ export class Attachment {
   duration: any;
   waveform: any;
   title: any;
+  flags: AttachmentFlagsBitField;
 
   constructor(data: any) {
     this.id = data.id;
@@ -2429,6 +2430,7 @@ export class Attachment {
     this.duration = optional(data, "duration_secs", null);
     this.waveform = optional(data, "waveform", null);
     this.title = optional(data, "title", null);
+    this.flags = new AttachmentFlagsBitField(optional(data, "flags", 0));
   }
 
   // Discord marks a spoiler in the filename rather than with a flag, so this is
