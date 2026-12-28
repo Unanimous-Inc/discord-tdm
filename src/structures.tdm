@@ -3157,6 +3157,27 @@ export class MessageReaction {
     else { this._patch(found.raw); }
     return this;
   }
+
+  // What the reaction is keyed by: a custom emoji's id, or a unicode emoji's
+  // own character, which is what the reference's `valueOf` answers.
+  valueOf(): string {
+    return this.emoji.id === "" ? this.emoji.name : this.emoji.id;
+  }
+
+  // The reaction as a plain object: its counts, the emoji by that same key and
+  // the message by id, which is how the reference flattens the two structures.
+  toJSON(): any {
+    return {
+      count: this.count,
+      me: this.me,
+      meBurst: this.meBurst,
+      burstColors: this.burstColors,
+      countDetails: this.countDetails,
+      emoji: this.valueOf(),
+      message: this.message === null || this.message === undefined ? null
+        : this.message.id,
+    };
+  }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
