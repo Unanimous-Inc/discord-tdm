@@ -832,6 +832,36 @@ Manage Channels on the invite's channel; it answers false rather than throwing
 when the member is missing. `invite.fetchTargetUsersJobStatus()` reads the
 target-users job's status with camelCase keys and Dates for the two stamps.
 
+### Roles
+
+A role carries what the reference answers on it, not just its name and colour:
+
+```tandem
+const role = guild.roles.get(roleId);
+role.tags;              // { botId, integrationId, premiumSubscriberRole,
+                        //   subscriptionListingId, availableForPurchase,
+                        //   guildConnections }, or null when the role has none
+role.flags;             // RoleFlagsBitField: role.flags.has(RoleFlags.InPrompt)
+role.colors;            // { primaryColor, secondaryColor, tertiaryColor }
+role.rawPosition;       // the position the API sent
+role.guild;             // the cached Guild, or null when it is not cached
+role.permissionsIn(channel);             // what the role holds in one channel
+role.permissionsIn(channel, false);      // honour the overwrites over Administrator
+role.equals(otherRole);                  // every compared field
+```
+
+`tags` uses the reference's key spelling, and the marker tags Discord sends as
+null-valued keys (`premium_subscriber`, `available_for_purchase`,
+`guild_connections`) read `true`. `flags` reads a number, a name, a list or
+another bitfield, like `SKUFlagsBitField`. `colors` is always an object: a
+payload with no `colors` answers the two gradient stops as `null` beside the
+primary. `permissionsIn(channel, checkAdmin)` takes a channel or its id and
+answers a `PermissionsBitField`: the role's permissions with the `@everyone`
+role's beside them, then that channel's overwrite for `@everyone` and for the
+role, with Administrator meaning every permission unless `checkAdmin` is
+`false`. `equals(role)` compares id, name, colours, hoist, position,
+permissions, managed, icon and unicode emoji.
+
 ### Onboarding
 
 A guild's onboarding flow is read and replaced as one object:
