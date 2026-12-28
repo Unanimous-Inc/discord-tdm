@@ -202,6 +202,13 @@ export const ChannelFlags = {
   IsSpoilerChannel: 2097152,
 };
 
+export const ThreadMemberFlags = {
+  HasInteracted: 1,
+  AllMessages: 2,
+  OnlyMentions: 4,
+  NoMessages: 8,
+};
+
 // ---- messages -------------------------------------------------------------
 export const MessageType = {
   Default: 0,
@@ -259,6 +266,14 @@ export const MessageFlags = {
   IsVoiceMessage: 8192,
   HasSnapshot: 16384,
   IsComponentsV2: 32768,
+};
+
+export const AttachmentFlags = {
+  IsClip: 1,
+  IsThumbnail: 2,
+  IsRemix: 4,
+  IsSpoiler: 8,
+  IsAnimated: 32,
 };
 
 // ---- interactions ---------------------------------------------------------
@@ -492,6 +507,18 @@ export const ActivityType = {
   Competing: 5,
 };
 
+export const ActivityFlags = {
+  Instance: 1,
+  Join: 2,
+  Spectate: 4,
+  JoinRequest: 8,
+  Sync: 16,
+  Play: 32,
+  PartyPrivacyFriends: 64,
+  PartyPrivacyVoiceChannel: 128,
+  Embedded: 256,
+};
+
 export const Status = {
   Online: "online",
   Idle: "idle",
@@ -629,6 +656,25 @@ export const SKUFlags = {
   Available: 4,
   GuildSubscription: 128,
   UserSubscription: 256,
+};
+
+export const ApplicationFlags = {
+  EmbeddedReleased: 2,
+  ManagedEmoji: 4,
+  EmbeddedIAP: 8,
+  GroupDMCreate: 16,
+  ApplicationAutoModerationRuleCreateBadge: 64,
+  RPCHasConnected: 2048,
+  GatewayPresence: 4096,
+  GatewayPresenceLimited: 8192,
+  GatewayGuildMembers: 16384,
+  GatewayGuildMembersLimited: 32768,
+  VerificationPendingGuildLimit: 65536,
+  Embedded: 131072,
+  GatewayMessageContent: 262144,
+  GatewayMessageContentLimited: 524288,
+  EmbeddedFirstParty: 1048576,
+  ApplicationCommandBadge: 8388608,
 };
 
 export const EntitlementType = {
