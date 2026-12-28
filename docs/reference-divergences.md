@@ -390,3 +390,11 @@ payloads.
 - **Why:** the tree's `_patch` and constructor-writes convention answers empty forms rather than leaving a field undefined, every getter in it answers null for an absent structure, and changing `position` would move every role comparison a bot already makes against the API's ordering.
 - **What the case pins:** `tests/cases/340-roles.tdm`, areas `role-colors`, `role-guild-and-position` and `role-permissions-in` — the object with null stops, `position === rawPosition === 3` then `7` after a patch, the bitfield of `0` for an unknown channel, and Administrator answering everything with `checkAdmin: true` and honouring the overwrites with `false`.
 - **If you change it:** change `roleColors` and `permissionsIn` together with this entry and the case, and do not read `role.colors` as possibly undefined.
+
+## The flag tables keep this tree's earlier spellings beside the reference's
+
+- **The reference:** `GuildMemberFlags.DmSettingsUpsellAcknowledged` is bit 512 and `MessageFlags.FailedToMentionSomeRolesInThread` is bit 256.
+- **This tree:** `GuildMemberFlags` carries the reference's `DmSettingsUpsellAcknowledged` beside its own earlier `DMSettingsUpsellAcknowledged`, and `MessageFlags` carries `FailedToMentionSomeRolesInThread` beside `FailedToMentionRoles`, each pair on the same bit, so a `GuildMemberFlagsBitField` or `MessageFlagsBitField` built by the reference's name and one built by the older name read the same mask. `GatewayIntentBits` does the same for `GuildBans`/`GuildModeration` (4) and `GuildEmojisAndStickers`/`GuildExpressions` (8).
+- **Why:** both spellings were already public here (`User` and `GuildMember` flags are read by name through `resolve`), and dropping one would break a bot that wrote it; a second key on the same bit costs nothing and keeps the reference's names working.
+- **What the case pins:** `tests/cases/345-bitfields.tdm`, areas `intents`, `message-flags` and `guild-member-flags` — the two names on each of the three pairs resolve to the same bit.
+- **If you change it:** remove the older spelling only when nothing in `src/`, `tests/` or the README names it, and say so in the same pull request.
