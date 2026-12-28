@@ -862,6 +862,31 @@ role, with Administrator meaning every permission unless `checkAdmin` is
 `false`. `equals(role)` compares id, name, colours, hoist, position,
 permissions, managed, icon and unicode emoji.
 
+### Flag bitfields
+
+Every flag word the reference wraps in a `BitField` has its class here:
+`IntentsBitField`, `MessageFlagsBitField`, `ChannelFlagsBitField`,
+`GuildMemberFlagsBitField`, `SystemChannelFlagsBitField`,
+`ThreadMemberFlagsBitField`, `ActivityFlagsBitField`,
+`AttachmentFlagsBitField`, `ApplicationFlagsBitField` and
+`UserFlagsBitField`. `Flags` names the table, and the constructor and
+`resolve` take a number, a name, a list of them or another bitfield:
+
+```tandem
+new IntentsBitField(["Guilds", "GuildMessages"]).bitfield;   // 513
+MessageFlagsBitField.resolve("HasSnapshot");                 // 16384
+const flags = new MessageFlagsBitField(["Ephemeral"]);
+flags.has(MessageFlags.Ephemeral);                           // true
+```
+
+A name a table does not carry is refused rather than read as `NaN`, and the
+message names the bitfield that refused it. The structures in this tree keep
+their own flag words as numbers (`guild.systemChannelFlags`,
+`message.flags`), so these classes are the helpers that read and build them,
+the part `SKUFlagsBitField` plays for a SKU's flags. `ActivityFlags`,
+`AttachmentFlags`, `ApplicationFlags` and `ThreadMemberFlags` are exported
+beside the flag tables this tree already carried.
+
 ### Onboarding
 
 A guild's onboarding flow is read and replaced as one object:
@@ -1498,7 +1523,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role and its flags bitfield, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField |
+| `src/structures.tdm` | User, Guild, GuildMember, Role and its flags bitfield, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField, and the flag bitfields IntentsBitField, MessageFlagsBitField, ChannelFlagsBitField, GuildMemberFlagsBitField, SystemChannelFlagsBitField, ThreadMemberFlagsBitField, ActivityFlagsBitField, AttachmentFlagsBitField, ApplicationFlagsBitField and UserFlagsBitField |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |
