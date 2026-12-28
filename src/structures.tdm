@@ -155,6 +155,28 @@ export class GuildMemberFlagsBitField extends BitField {
   }
 }
 
+// ---- flag bitfields -------------------------------------------------------
+
+// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
+// names, and `resolve` takes a number, a name, a list of them or another
+// bitfield. The structures in this tree keep their own flag words as numbers,
+// so these are the helpers a bot reads and writes them with - `new
+// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
+// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
+
+// The flags on a guild's system channel, over `SystemChannelFlags`: each one
+// turns a kind of Discord's own announcement off.
+export class SystemChannelFlagsBitField extends BitField {
+  static Flags = SystemChannelFlags;
+  static FLAGS = SystemChannelFlags;
+
+  constructor(bits: any = 0) { super(SystemChannelFlagsBitField.resolve(bits)); }
+
+  static resolve(bits: any): number {
+    return resolveFlagBits(SystemChannelFlags, bits, "system channel flags", "system channel flag");
+  }
+}
+
 // ---- message payloads ------------------------------------------------------
 
 // A string is a content-only message; an object is a full payload.
