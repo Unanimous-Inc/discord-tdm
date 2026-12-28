@@ -84,6 +84,22 @@ awk '
       next
     }
     if ($0 ~ /^  constructor/) { next }
+    if ($0 ~ /^  static [A-Za-z_][A-Za-z0-9_]* *\(/) {
+      m = $0
+      sub(/^  static /, "", m)
+      sub(/[^A-Za-z0-9_].*$/, "", m)
+      if (!((cur "." m) in treeMem)) { ntreeMem++ }
+      treeMem[cur "." m] = 1
+      next
+    }
+    if ($0 ~ /^  static [A-Za-z_][A-Za-z0-9_]* *[=:]/) {
+      m = $0
+      sub(/^  static /, "", m)
+      sub(/[^A-Za-z0-9_].*$/, "", m)
+      if (!((cur "." m) in treeMem)) { ntreeMem++ }
+      treeMem[cur "." m] = 1
+      next
+    }
     if ($0 ~ /^  [A-Za-z_][A-Za-z0-9_]* *\(/) {
       m = $0
       sub(/^  /, "", m)
