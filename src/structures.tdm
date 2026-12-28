@@ -92,15 +92,6 @@ export class IntentsBitField extends BitField {
   }
 }
 
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
-
 // The flags on a message, over `MessageFlags`.
 export class MessageFlagsBitField extends BitField {
   static Flags = MessageFlags;
@@ -112,15 +103,6 @@ export class MessageFlagsBitField extends BitField {
     return resolveFlagBits(MessageFlags, bits, "message flags", "message flag");
   }
 }
-
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
 
 // The flags on a guild channel, over `ChannelFlags`.
 export class ChannelFlagsBitField extends BitField {
@@ -134,15 +116,6 @@ export class ChannelFlagsBitField extends BitField {
   }
 }
 
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
-
 // The flags on a guild member, over `GuildMemberFlags`.
 export class GuildMemberFlagsBitField extends BitField {
   static Flags = GuildMemberFlags;
@@ -154,15 +127,6 @@ export class GuildMemberFlagsBitField extends BitField {
     return resolveFlagBits(GuildMemberFlags, bits, "guild member flags", "guild member flag");
   }
 }
-
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
 
 // The flags on a guild's system channel, over `SystemChannelFlags`: each one
 // turns a kind of Discord's own announcement off.
@@ -177,15 +141,6 @@ export class SystemChannelFlagsBitField extends BitField {
   }
 }
 
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
-
 // The flags on a thread member, over `ThreadMemberFlags`.
 export class ThreadMemberFlagsBitField extends BitField {
   static Flags = ThreadMemberFlags;
@@ -197,15 +152,6 @@ export class ThreadMemberFlagsBitField extends BitField {
     return resolveFlagBits(ThreadMemberFlags, bits, "thread member flags", "thread member flag");
   }
 }
-
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
 
 // The flags on a presence activity, over `ActivityFlags`.
 export class ActivityFlagsBitField extends BitField {
@@ -219,15 +165,6 @@ export class ActivityFlagsBitField extends BitField {
   }
 }
 
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
-
 // The flags on an attachment, over `AttachmentFlags`.
 export class AttachmentFlagsBitField extends BitField {
   static Flags = AttachmentFlags;
@@ -240,15 +177,6 @@ export class AttachmentFlagsBitField extends BitField {
   }
 }
 
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
-
 // The flags on an application, over `ApplicationFlags`.
 export class ApplicationFlagsBitField extends BitField {
   static Flags = ApplicationFlags;
@@ -260,15 +188,6 @@ export class ApplicationFlagsBitField extends BitField {
     return resolveFlagBits(ApplicationFlags, bits, "application flags", "application flag");
   }
 }
-
-// ---- flag bitfields -------------------------------------------------------
-
-// A flag bitfield reads one of Discord's flag words: `Flags` is the table of
-// names, and `resolve` takes a number, a name, a list of them or another
-// bitfield. The structures in this tree keep their own flag words as numbers,
-// so these are the helpers a bot reads and writes them with - `new
-// MessageFlagsBitField(["Ephemeral"])` asks for a flag by name and
-// `MessageFlagsBitField.resolve("HasSnapshot")` answers the bit.
 
 // The flags on a user, over `UserFlags`.
 export class UserFlagsBitField extends BitField {
