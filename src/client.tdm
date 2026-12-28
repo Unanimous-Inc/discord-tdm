@@ -1606,6 +1606,16 @@ export class Discord extends Client {
   static SKU: any = null;
   static SKUFlagsBitField: any = null;
   static RoleFlagsBitField: any = null;
+  static IntentsBitField: any = null;
+  static MessageFlagsBitField: any = null;
+  static ChannelFlagsBitField: any = null;
+  static GuildMemberFlagsBitField: any = null;
+  static SystemChannelFlagsBitField: any = null;
+  static ThreadMemberFlagsBitField: any = null;
+  static ActivityFlagsBitField: any = null;
+  static AttachmentFlagsBitField: any = null;
+  static ApplicationFlagsBitField: any = null;
+  static UserFlagsBitField: any = null;
   static Entitlement: any = null;
   static ApplicationEmoji: any = null;
   static ApplicationEmojiManager: any = null;

@@ -1,7 +1,7 @@
 // permissions.tdm - permission bit sets and channel overwrite math.
 
 import { PermissionFlagsBits } from "./constants.tdm";
-import { BitField, bitHas, bitOr, bitAnd, bitRemove } from "./core.tdm";
+import { BitField, bitHas, bitOr, bitAnd, bitRemove, resolveFlagBits } from "./core.tdm";
 
 export class PermissionsBitField extends BitField {
   static Flags = PermissionFlagsBits;
@@ -18,23 +18,7 @@ export class PermissionsBitField extends BitField {
   // for an unknown name, which travelled into every bit comparison after it
   // and made has() answer false without saying why.
   static resolve(bits: any): number {
-    if (bits is BitField) { return bits.bitfield; }
-    if (Array.isArray(bits)) {
-      let out: number = 0;
-      for (const bit of bits) { out = bitOr(out, PermissionsBitField.resolve(bit)); }
-      return out;
-    }
-    if (kind bits === "number") { return bits; }
-    if (kind bits === "string") {
-      const named: any = PermissionFlagsBits;
-      if (named[bits] !== undefined) { return named[bits]; }
-      const number: number = Number(bits);
-      // NaN is the only value not equal to itself; a numeric string is a
-      // bitfield, anything else is a name that does not exist.
-      if (number === number) { return number; }
-      throw "permissions: '" + bits + "' is not a permission name or a bitfield number";
-    }
-    throw "permissions: cannot read " + String(bits) + " as a permission";
+    return resolveFlagBits(PermissionFlagsBits, bits, "permissions", "permission");
   }
 
   static toName(bits: number): string[] {

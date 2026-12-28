@@ -13,6 +13,10 @@ import {
   GuildScheduledEventManager,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
   ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, RoleFlagsBitField,
+  IntentsBitField, MessageFlagsBitField, ChannelFlagsBitField,
+  GuildMemberFlagsBitField, SystemChannelFlagsBitField, ThreadMemberFlagsBitField,
+  ActivityFlagsBitField, AttachmentFlagsBitField, ApplicationFlagsBitField,
+  UserFlagsBitField,
   Entitlement,
   ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   Widget, WidgetMember, GuildTemplate,
@@ -63,6 +67,16 @@ Discord.EntitlementManager = EntitlementManager;
 Discord.SKU = SKU;
 Discord.SKUFlagsBitField = SKUFlagsBitField;
 Discord.RoleFlagsBitField = RoleFlagsBitField;
+Discord.IntentsBitField = IntentsBitField;
+Discord.MessageFlagsBitField = MessageFlagsBitField;
+Discord.ChannelFlagsBitField = ChannelFlagsBitField;
+Discord.GuildMemberFlagsBitField = GuildMemberFlagsBitField;
+Discord.SystemChannelFlagsBitField = SystemChannelFlagsBitField;
+Discord.ThreadMemberFlagsBitField = ThreadMemberFlagsBitField;
+Discord.ActivityFlagsBitField = ActivityFlagsBitField;
+Discord.AttachmentFlagsBitField = AttachmentFlagsBitField;
+Discord.ApplicationFlagsBitField = ApplicationFlagsBitField;
+Discord.UserFlagsBitField = UserFlagsBitField;
 Discord.Entitlement = Entitlement;
 Discord.ApplicationEmoji = ApplicationEmoji;
 Discord.ApplicationEmojiManager = ApplicationEmojiManager;

@@ -110,7 +110,9 @@ export const GatewayIntentBits = {
   Guilds: 1,
   GuildMembers: 2,
   GuildModeration: 4,
+  GuildBans: 4,
   GuildExpressions: 8,
+  GuildEmojisAndStickers: 8,
   GuildIntegrations: 16,
   GuildWebhooks: 32,
   GuildInvites: 64,
@@ -187,8 +189,24 @@ export const OverwriteType = {
 };
 
 export const ChannelFlags = {
+  GuildFeedRemoved: 1,
   Pinned: 2,
+  ActiveChannelsRemoved: 4,
   RequireTag: 16,
+  IsSpam: 32,
+  IsGuildResourceChannel: 128,
+  ClydeAI: 256,
+  IsScheduledForDeletion: 512,
+  HideMediaDownloadOptions: 32768,
+  ChannelObfuscated: 131072,
+  IsSpoilerChannel: 2097152,
+};
+
+export const ThreadMemberFlags = {
+  HasInteracted: 1,
+  AllMessages: 2,
+  OnlyMentions: 4,
+  NoMessages: 8,
 };
 
 // ---- messages -------------------------------------------------------------
@@ -242,9 +260,20 @@ export const MessageFlags = {
   Ephemeral: 64,
   Loading: 128,
   FailedToMentionRoles: 256,
+  FailedToMentionSomeRolesInThread: 256,
+  ShouldShowLinkNotDiscordWarning: 1024,
   SuppressNotifications: 4096,
   IsVoiceMessage: 8192,
+  HasSnapshot: 16384,
   IsComponentsV2: 32768,
+};
+
+export const AttachmentFlags = {
+  IsClip: 1,
+  IsThumbnail: 2,
+  IsRemix: 4,
+  IsSpoiler: 8,
+  IsAnimated: 32,
 };
 
 // ---- interactions ---------------------------------------------------------
@@ -433,17 +462,25 @@ export const UserFlags = {
   Partner: 2,
   Hypesquad: 4,
   BugHunterLevel1: 8,
+  MFASMS: 16,
+  PremiumPromoDismissed: 32,
   HypeSquadOnlineHouse1: 64,
   HypeSquadOnlineHouse2: 128,
   HypeSquadOnlineHouse3: 256,
   PremiumEarlySupporter: 512,
   TeamPseudoUser: 1024,
+  HasUnreadUrgentMessages: 8192,
   BugHunterLevel2: 16384,
   VerifiedBot: 65536,
   VerifiedDeveloper: 131072,
   CertifiedModerator: 262144,
   BotHTTPInteractions: 524288,
+  Spammer: 1048576,
+  DisablePremium: 2097152,
   ActiveDeveloper: 4194304,
+  Quarantined: 17592186044416,
+  Collaborator: 1125899906842624,
+  RestrictedCollaborator: 2251799813685248,
 };
 
 export const GuildMemberFlags = {
@@ -457,6 +494,8 @@ export const GuildMemberFlags = {
   AutomodQuarantinedUsernameOrGuildNickname: 128,
   AutomodQuarantinedBio: 256,
   DMSettingsUpsellAcknowledged: 512,
+  DmSettingsUpsellAcknowledged: 512,
+  AutoModQuarantinedGuildTag: 1024,
 };
 
 export const ActivityType = {
@@ -466,6 +505,18 @@ export const ActivityType = {
   Watching: 3,
   Custom: 4,
   Competing: 5,
+};
+
+export const ActivityFlags = {
+  Instance: 1,
+  Join: 2,
+  Spectate: 4,
+  JoinRequest: 8,
+  Sync: 16,
+  Play: 32,
+  PartyPrivacyFriends: 64,
+  PartyPrivacyVoiceChannel: 128,
+  Embedded: 256,
 };
 
 export const Status = {
@@ -605,6 +656,25 @@ export const SKUFlags = {
   Available: 4,
   GuildSubscription: 128,
   UserSubscription: 256,
+};
+
+export const ApplicationFlags = {
+  EmbeddedReleased: 2,
+  ManagedEmoji: 4,
+  EmbeddedIAP: 8,
+  GroupDMCreate: 16,
+  ApplicationAutoModerationRuleCreateBadge: 64,
+  RPCHasConnected: 2048,
+  GatewayPresence: 4096,
+  GatewayPresenceLimited: 8192,
+  GatewayGuildMembers: 16384,
+  GatewayGuildMembersLimited: 32768,
+  VerificationPendingGuildLimit: 65536,
+  Embedded: 131072,
+  GatewayMessageContent: 262144,
+  GatewayMessageContentLimited: 524288,
+  EmbeddedFirstParty: 1048576,
+  ApplicationCommandBadge: 8388608,
 };
 
 export const EntitlementType = {
