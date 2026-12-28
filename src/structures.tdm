@@ -3143,6 +3143,20 @@ export class MessageReaction {
     this.count = 0;
     return this;
   }
+
+  // Reading the reaction again asks the message for its reactions and takes
+  // this emoji's count back out; a reaction that has been cleared altogether
+  // reads a count of 0 rather than leaving the old one standing.
+  fetch(): MessageReaction {
+    this.message.fetch();
+    let found: any = null;
+    for (const r of this.message.reactions) {
+      if (r.valueOf() === this.valueOf()) { found = r; }
+    }
+    if (found === null) { this._patch({ count: 0 }); }
+    else { this._patch(found.raw); }
+    return this;
+  }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
