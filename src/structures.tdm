@@ -3111,6 +3111,10 @@ export class MessageReaction {
   get users(): ReactionUserManager {
     return new ReactionUserManager(this);
   }
+
+  // A reaction whose payload carried no count is partial, as the reference
+  // answers it: `count` is the one part of a reaction Discord can leave out.
+  get partial(): boolean { return this.count === null; }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
