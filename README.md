@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.13.0, checked against
-the tree at `f71ccda`. `./tools/parity-count.sh --check` holds every number in
+the tree at `3980708`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader. The counts are
 derived, not hand-edited: after changing `src/` or `tests/`, run
@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 141 |
-| class members | 1939 |
-| case files under `tests/cases/` | 62 |
-| case areas | 532 |
-| assertions | 4899 |
+| exported classes in `src/` | 145 |
+| class members | 1967 |
+| case files under `tests/cases/` | 63 |
+| case areas | 542 |
+| assertions | 5064 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 91 |
-| reference members not here | 279 |
+| reference classes present here | 95 |
+| reference members not here | 271 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **91 of those classes exist here, and 279 members the
+and 1843 declared members. **95 of those classes exist here, and 271 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -799,6 +799,39 @@ set, and patches the answer back onto the object you already hold - the same
 shape as `Role.edit` and `Channel.edit`. An entry in `welcomeChannels` may set
 only some of `{ channelId, description, emojiId, emojiName }`.
 
+### Invites
+
+An invite is an `Invite` carrying the reference's fields: `code`, `type`
+(`InviteType.Guild`, `GroupDM` or `Friend`), `guild` (the cached `Guild` or an
+`InviteGuild` with its `welcomeScreen`), `channel` (a channel structure) and
+`channelId`, `inviter` and `inviterId`, `targetType` (`InviteTargetType.Stream`
+or `EmbeddedApplication`), `targetUser`, `targetApplication`, `roles` (a
+`Collection` of the guild's `Role`s or `InviteRole`s keyed by id, or `null`),
+`uses`, `maxUses`, `maxAge`, `temporary`, `presenceCount` and `memberCount`
+(the approximate counts when Discord sends them), `flags` (an
+`InviteFlagsBitField`), `stageInstance` (an `InviteStageInstance`),
+`guildScheduledEvent`, `createdTimestamp`/`createdAt`,
+`expiresTimestamp`/`expiresAt`, `url`, `toString()` (the url) and `valueOf()`
+(the code).
+
+```tandem
+const invite = bot.fetchInvite("https://discord.gg/abc123");  // a code or a link
+invite.channelId; invite.inviterId; invite.presenceCount;
+invite.targetUser; invite.flags.has(InviteFlags.IsGuestInvite);
+invite.deletable;                    // the bot may delete it
+invite.delete("expired");            // DELETE and answers the invite
+invite.toJSON();                     // the plain object, ids under the id keys
+guild.invites.fetch("https://discord.com/invite/abc123");  // the manager resolves links too
+```
+
+`bot.fetchInvite`, `guild.invites.fetch` and `guild.invites.delete` accept a
+code or a `discord.gg` / `discord.com/invite` / `discordapp.com/invite` link,
+resolved by `resolveInviteCode`. `deletable` is true when the guild is cached
+with the bot's member in it and the bot holds Manage Guild on the guild or
+Manage Channels on the invite's channel; it answers false rather than throwing
+when the member is missing. `invite.fetchTargetUsersJobStatus()` reads the
+target-users job's status with camelCase keys and Dates for the two stamps.
+
 ### Onboarding
 
 A guild's onboarding flow is read and replaced as one object:
@@ -1435,7 +1468,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate |
+| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |

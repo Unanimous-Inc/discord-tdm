@@ -8,7 +8,8 @@ import { Discord, Bot, Client, Commands } from "./client.tdm";
 import {
   Message, User, Guild, GuildMember, Role, Channel, TextChannel, DMChannel,
   ThreadChannel, ForumChannel, VoiceChannel, Attachment, Emoji, Sticker,
-  Invite, Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
+  Invite, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField,
+  Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   GuildScheduledEventManager,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
   ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, Entitlement,
@@ -73,6 +74,10 @@ Discord.Attachment = Attachment;
 Discord.Emoji = Emoji;
 Discord.Sticker = Sticker;
 Discord.Invite = Invite;
+Discord.InviteGuild = InviteGuild;
+Discord.InviteRole = InviteRole;
+Discord.InviteStageInstance = InviteStageInstance;
+Discord.InviteFlagsBitField = InviteFlagsBitField;
 Discord.Webhook = Webhook;
 Discord.Presence = Presence;
 Discord.ApplicationCommand = ApplicationCommand;

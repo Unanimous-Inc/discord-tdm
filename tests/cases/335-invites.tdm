@@ -1,0 +1,441 @@
+// The Invite structure: the reference's fields (type, guild, channel, inviter,
+// targets, roles, counts, flags, stage instance, scheduled event), the
+// InviteGuild / InviteRole / InviteStageInstance / InviteFlagsBitField
+// structures beside it, `deletable`, `toJSON()`, `delete()` answering the
+// invite, and invite links resolved to their code.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/335-invites.tdm
+//
+// discord.js answers an Invite with the guild as an InviteGuild (or the cached
+// Guild), the channel as a channel structure, the inviter and target user as
+// Users, the roles assigned on accept as a Collection, the two approximate
+// counts, the flags as an InviteFlagsBitField, the stage instance and the
+// scheduled event, and `client.fetchInvite` takes a code or an invite link.
+// This tree's Invite carried code/guild/channel/inviter/uses/maxUses/maxAge/
+// temporary and the two timestamps, so a bot ported from the reference read
+// `invite.targetUser`, `invite.presenceCount` or `invite.channelId` and got
+// nothing. These areas pin the structure, the helpers, the links and the routes.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import {
+  Guild, GuildMember, Invite, InviteGuild, InviteRole, InviteStageInstance,
+  InviteFlagsBitField, GuildScheduledEvent, TextChannel, User, WelcomeScreen,
+  resolveInviteCode,
+} from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+import { InviteType, InviteTargetType, InviteFlags } from "../../src/constants.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CHANNEL_ID = "910000000000000001";
+const USER_ID = "920000000000000001";
+const ROLE_ID = "930000000000000001";
+const CODE = "abc123";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn roleData(id: string, extra: any = null): any {
+  const out: any = { id: id, name: "member", color: 0, hoist: false, position: 1,
+    permissions: "0", managed: false, mentionable: false };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn inviteData(extra: any = null): any {
+  const out: any = {
+    code: CODE,
+    type: InviteType.Guild,
+    guild: { id: GUILD_ID, name: "The Guild", icon: null, features: [],
+      welcome_screen: { description: "Welcome", enabled: true,
+        welcome_channels: [] } },
+    channel: { id: CHANNEL_ID, name: "general", type: 0 },
+    inviter: { id: USER_ID, username: "maker", discriminator: "0" },
+    target_type: InviteTargetType.Stream,
+    target_user: { id: "920000000000000002", username: "streamer", discriminator: "0" },
+    target_application: { id: "920000000000000003", name: "Watch Together" },
+    approximate_presence_count: 12,
+    approximate_member_count: 40,
+    temporary: false,
+    max_age: 86400,
+    uses: 3,
+    max_uses: 10,
+    created_at: "2024-01-01T00:00:00.000Z",
+    expires_at: "2024-01-02T00:00:00.000Z",
+    flags: InviteFlags.IsGuestInvite,
+    roles: [roleData(ROLE_ID)],
+    stage_instance: { topic: "Town hall", participant_count: 5, speaker_count: 2,
+      members: [{ user: { id: "920000000000000004", username: "speaker",
+        discriminator: "0" }, roles: [], joined_at: "2024-01-01T00:00:00.000Z" }] },
+    guild_scheduled_event: { id: "940000000000000001", guild_id: GUILD_ID,
+      name: "Launch", scheduled_start_time: "2024-03-01T00:00:00.000Z",
+      scheduled_end_time: "2024-03-01T01:00:00.000Z", privacy_level: 2,
+      status: 1, entity_type: 3, entity_metadata: { location: "here" } },
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("invite-fields", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, inviteData());
+    check(invite is Invite, "an Invite");
+    check(invite.client === wire.client, "it names its client");
+    eq(invite.code, CODE, "the code");
+    eq(invite.type, InviteType.Guild, "the type");
+    check(invite.guild is InviteGuild, "the guild is an InviteGuild");
+    eq(invite.guild.id, GUILD_ID, "with its id");
+    eq(invite.guild.name, "The Guild", "and its name");
+    check(invite.guild.welcomeScreen is WelcomeScreen,
+      "and its welcome screen");
+    eq(invite.guild.welcomeScreen.description, "Welcome", "with its description");
+    check(invite.channel is TextChannel, "the channel is a channel structure");
+    eq(invite.channel.id, CHANNEL_ID, "with its id");
+    eq(invite.channel.name, "general", "and its name");
+    eq(invite.channel.guildId, GUILD_ID, "and the guild it belongs to");
+    eq(invite.channelId, CHANNEL_ID, "channelId is the channel's id");
+    check(invite.inviter is User, "the inviter is a User");
+    eq(invite.inviter.id, USER_ID, "with its id");
+    eq(invite.inviterId, USER_ID, "inviterId is the inviter's id");
+    eq(invite.targetType, InviteTargetType.Stream, "the target type");
+    check(invite.targetUser is User, "the target user is a User");
+    eq(invite.targetUser.id, "920000000000000002", "with its id");
+    eq(invite.targetApplication, { id: "920000000000000003", name: "Watch Together" },
+      "the target application payload");
+    eq(invite.uses, 3, "the uses");
+    eq(invite.maxUses, 10, "the max uses");
+    eq(invite.maxAge, 86400, "the max age");
+    eq(invite.temporary, false, "temporary");
+    eq(invite.presenceCount, 12, "the approximate presence count");
+    eq(invite.memberCount, 40, "the approximate member count");
+    check(invite.flags is InviteFlagsBitField, "the flags are a bitfield");
+    eq(invite.flags.bitfield, 1, "carrying the guest-invite bit");
+    check(invite.flags.has(InviteFlags.IsGuestInvite), "which reads as set");
+    eq(invite.createdTimestamp, 1704067200000, "created_at as epoch milliseconds");
+    check(invite.createdAt is Date, "createdAt is a Date");
+    eq(invite.expiresTimestamp, 1704153600000, "expires_at as epoch milliseconds");
+    check(invite.expiresAt is Date, "expiresAt is a Date");
+    eq(invite.url, "https://discord.gg/" + CODE, "the url");
+    eq(invite.toString(), invite.url, "toString is the url");
+    eq(invite.valueOf(), CODE, "valueOf is the code");
+  });
+
+  await area("invite-partial", () => {
+    const wire: any = wired();
+    const bare: any = new Invite(wire.client, { code: CODE });
+    eq(bare.type, InviteType.Guild, "no type reads Guild");
+    eq(bare.guild, null, "no guild reads null");
+    eq(bare.channel, null, "no channel reads null");
+    eq(bare.channelId, "", "no channel id reads empty");
+    eq(bare.inviter, null, "no inviter reads null");
+    eq(bare.inviterId, "", "no inviter id reads empty");
+    eq(bare.targetType, null, "no target type reads null");
+    eq(bare.targetUser, null, "no target user reads null");
+    eq(bare.targetApplication, null, "no target application reads null");
+    eq(bare.roles, null, "no roles reads null");
+    eq(bare.uses, 0, "no uses reads 0");
+    eq(bare.maxUses, 0, "no max uses reads 0");
+    eq(bare.maxAge, 0, "no max age reads 0");
+    eq(bare.temporary, false, "no temporary reads false");
+    eq(bare.presenceCount, null, "no presence count reads null");
+    eq(bare.memberCount, null, "no member count reads null");
+    eq(bare.flags.bitfield, 0, "no flags reads 0");
+    eq(bare.stageInstance, null, "no stage instance reads null");
+    eq(bare.guildScheduledEvent, null, "no scheduled event reads null");
+    eq(bare.expiresTimestamp, 0, "no expiry reads 0");
+    eq(bare.expiresAt, null, "and expiresAt is null rather than the epoch");
+
+    // A permanent invite with a creation time has no expiry either.
+    const forever: any = new Invite(wire.client, {
+      code: CODE, created_at: "2024-01-01T00:00:00.000Z", max_age: 0,
+    });
+    eq(forever.expiresAt, null, "a permanent invite has no expiry");
+    eq(forever.expiresTimestamp, 0, "and no expiry timestamp");
+
+    // A bounded invite with no expires_at is one max_age after creation.
+    const bounded: any = new Invite(wire.client, {
+      code: CODE, created_at: "2024-01-01T00:00:00.000Z", max_age: 3600,
+    });
+    eq(bounded.expiresTimestamp, 1704070800000, "max_age after creation");
+    check(bounded.expiresAt is Date, "as a Date");
+  });
+
+  await area("invite-guild-and-channel", () => {
+    const wire: any = wired();
+    // A cached guild is answered instead of a fresh InviteGuild.
+    const cached: any = new Guild(wire.client, { id: GUILD_ID, name: "Cached" });
+    wire.client.guilds.set(GUILD_ID, cached);
+    const invite: any = new Invite(wire.client, inviteData());
+    check(invite.guild === cached, "a cached guild is answered as-is");
+
+    // A channel_id with no channel payload resolves the cached channel.
+    const channel: any = new TextChannel(wire.client, {
+      id: CHANNEL_ID, guild_id: GUILD_ID, name: "general", type: 0,
+      position: 0, permission_overwrites: [],
+    });
+    wire.client.channels.set(CHANNEL_ID, channel);
+    const byId: any = new Invite(wire.client, {
+      code: CODE, guild: { id: GUILD_ID, name: "Cached" }, channel_id: CHANNEL_ID,
+    });
+    check(byId.channel === channel, "a channel_id resolves the cached channel");
+    eq(byId.channelId, CHANNEL_ID, "and channelId is set");
+
+    // A channel payload with no type is kept as the raw object rather than
+    // built into a channel with no type.
+    const raw: any = new Invite(wire.client, {
+      code: CODE, channel: { id: CHANNEL_ID, name: "general" },
+    });
+    eq(raw.channel, { id: CHANNEL_ID, name: "general" }, "a typeless channel stays raw");
+    eq(raw.channelId, CHANNEL_ID, "and channelId is still read");
+
+    // An inviter_id with no inviter payload resolves the cached user.
+    const user: any = wire.client._resolveUser({ id: USER_ID, username: "maker",
+      discriminator: "0" });
+    const byInviterId: any = new Invite(wire.client, {
+      code: CODE, inviter_id: USER_ID,
+    });
+    check(byInviterId.inviter === user, "an inviter_id resolves the cached user");
+    eq(byInviterId.inviterId, USER_ID, "and inviterId is set");
+  });
+
+  await area("invite-roles", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, inviteData());
+    check(invite.roles is Collection, "roles are a Collection");
+    eq(invite.roles.size, 1, "one role");
+    check(invite.roles.get(ROLE_ID) is InviteRole, "an InviteRole");
+    eq(invite.roles.get(ROLE_ID).name, "member", "with its name");
+    eq(invite.roles.get(ROLE_ID).id, ROLE_ID, "and its id");
+    eq(invite.roles.get(ROLE_ID).guildId, "", "with no guild of its own");
+
+    // A cached guild's role is answered instead of a fresh InviteRole.
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild",
+      roles: [roleData(ROLE_ID, { name: "cached" })] });
+    wire.client.guilds.set(GUILD_ID, guild);
+    const cached: any = new Invite(wire.client, inviteData());
+    check(cached.roles.get(ROLE_ID) === guild.roles.get(ROLE_ID),
+      "a cached guild's role is answered as-is");
+
+    // role_ids (the gateway's form) are keyed by id, with the cached role or null.
+    const byIds: any = new Invite(wire.client, {
+      code: CODE, guild: { id: GUILD_ID, name: "The Guild" },
+      role_ids: [ROLE_ID, "930000000000000002"],
+    });
+    check(byIds.roles is Collection, "role_ids make a Collection");
+    eq(byIds.roles.size, 2, "one entry per id");
+    check(byIds.roles.get(ROLE_ID) === guild.roles.get(ROLE_ID),
+      "a cached role is resolved");
+    eq(byIds.roles.get("930000000000000002"), null, "an uncached one reads null");
+  });
+
+  await area("invite-flags", () => {
+    const wire: any = wired();
+    const fromNumber: any = new InviteFlagsBitField(1);
+    check(fromNumber.has(InviteFlags.IsGuestInvite), "a number reads its bit");
+    const fromName: any = new InviteFlagsBitField("IsGuestInvite");
+    eq(fromName.bitfield, 1, "a name resolves to its bit");
+    const fromList: any = new InviteFlagsBitField(["IsGuestInvite"]);
+    eq(fromList.bitfield, 1, "a list resolves to its bits");
+    const fromField: any = new InviteFlagsBitField(fromName);
+    eq(fromField.bitfield, 1, "another bitfield resolves to its value");
+    eq(new InviteFlagsBitField().bitfield, 0, "no bits reads 0");
+    eq(InviteFlagsBitField.resolve(0), 0, "resolve reads 0");
+    eq(InviteFlagsBitField.resolve("1"), 1, "resolve reads a numeric string");
+    check(InviteFlagsBitField.Flags === InviteFlags, "Flags names the enum");
+
+    // An invite with no flags reads an empty bitfield, not null.
+    const invite: any = new Invite(wire.client, { code: CODE });
+    check(invite.flags is InviteFlagsBitField, "an invite's flags are a bitfield");
+    eq(invite.flags.bitfield, 0, "with no bits set");
+  });
+
+  await area("invite-stage-and-event", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild" });
+    wire.client.guilds.set(GUILD_ID, guild);
+    const invite: any = new Invite(wire.client, inviteData());
+    check(invite.stageInstance is InviteStageInstance, "the stage instance");
+    eq(invite.stageInstance.topic, "Town hall", "with its topic");
+    eq(invite.stageInstance.participantCount, 5, "its participant count");
+    eq(invite.stageInstance.speakerCount, 2, "its speaker count");
+    eq(invite.stageInstance.channelId, CHANNEL_ID, "the channel it is for");
+    eq(invite.stageInstance.guildId, GUILD_ID, "the guild it is in");
+    check(invite.stageInstance.guild === guild, "its guild resolves from the cache");
+    eq(invite.stageInstance.members.size, 1, "one member in the stage");
+    check(invite.stageInstance.members.get("920000000000000004") is GuildMember,
+      "as a GuildMember");
+    eq(invite.stageInstance.members.get("920000000000000004").user.username,
+      "speaker", "with its user");
+    check(guild.members.get("920000000000000004") is GuildMember,
+      "and cached on the guild");
+
+    check(invite.guildScheduledEvent is GuildScheduledEvent,
+      "the scheduled event is a GuildScheduledEvent");
+    eq(invite.guildScheduledEvent.id, "940000000000000001", "with its id");
+    eq(invite.guildScheduledEvent.name, "Launch", "and its name");
+    eq(invite.guildScheduledEvent.guildId, GUILD_ID, "and its guild");
+  });
+
+  await area("invite-deletable", () => {
+    const wire: any = wired();
+    wire.client.user = new User(wire.client, { id: "1", username: "bot",
+      discriminator: "0" });
+
+    // An uncached guild is not deletable.
+    const uncached: any = new Invite(wire.client, inviteData());
+    eq(uncached.deletable, false, "an uncached guild is not deletable");
+
+    // A cached guild with no bot member is not deletable.
+    const noMe: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild",
+      roles: [roleData(GUILD_ID, { name: "@everyone", permissions: "0" })] });
+    wire.client.guilds.set(GUILD_ID, noMe);
+    const withoutMe: any = new Invite(wire.client, inviteData());
+    eq(withoutMe.deletable, false, "no bot member is not deletable");
+
+    // The bot holding Manage Guild on the guild can delete it.
+    const manager: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild",
+      roles: [roleData(GUILD_ID, { name: "@everyone", permissions: "32" })],
+      members: [{ user: { id: "1", username: "bot", discriminator: "0" },
+        roles: [], joined_at: "2024-01-01T00:00:00.000Z" }] });
+    wire.client.guilds.set(GUILD_ID, manager);
+    const byGuild: any = new Invite(wire.client, inviteData());
+    eq(byGuild.deletable, true, "Manage Guild makes it deletable");
+
+    // Without Manage Guild, Manage Channels on the invite's channel is enough.
+    const channelManager: any = new Guild(wire.client, { id: GUILD_ID,
+      name: "The Guild",
+      roles: [roleData(GUILD_ID, { name: "@everyone", permissions: "0" })],
+      members: [{ user: { id: "1", username: "bot", discriminator: "0" },
+        roles: [], joined_at: "2024-01-01T00:00:00.000Z" }] });
+    wire.client.guilds.set(GUILD_ID, channelManager);
+    const allowed: any = new Invite(wire.client, inviteData({
+      channel: { id: CHANNEL_ID, name: "general", type: 0,
+        permission_overwrites: [{ id: "1", type: 1, allow: "16", deny: "0" }] },
+    }));
+    eq(allowed.deletable, true, "Manage Channels on the channel makes it deletable");
+
+    // Neither permission leaves it not deletable.
+    const neither: any = new Invite(wire.client, inviteData({
+      channel: { id: CHANNEL_ID, name: "general", type: 0,
+        permission_overwrites: [] },
+    }));
+    eq(neither.deletable, false, "neither permission is not deletable");
+  });
+
+  await area("invite-methods", () => {
+    const wire: any = wired();
+    const invite: any = new Invite(wire.client, inviteData());
+
+    // delete sends the DELETE with the reason and answers the invite.
+    wire.fake.answer(204, "");
+    const deleted: any = invite.delete("expired");
+    eq(wire.fake.last.method, "DELETE", "delete deletes");
+    eq(wire.fake.last.url, "https://discord.com/api/v10/invites/" + CODE,
+      "on the invite's own route");
+    eq(wire.fake.header(-1, "x-audit-log-reason"), "expired", "with its reason");
+    check(deleted === invite, "delete answers the invite");
+
+    // toJSON is the plain object the reference answers.
+    const json: any = invite.toJSON();
+    eq(json.code, CODE, "toJSON carries the code");
+    eq(json.type, InviteType.Guild, "the type");
+    eq(json.guildId, GUILD_ID, "the guild id");
+    eq(json.channelId, CHANNEL_ID, "the channel id");
+    eq(json.inviterId, USER_ID, "the inviter id");
+    eq(json.targetType, InviteTargetType.Stream, "the target type");
+    eq(json.targetUser, "920000000000000002", "the target user id");
+    eq(json.targetApplication, "920000000000000003", "the target application id");
+    eq(json.temporary, false, "temporary");
+    eq(json.maxAge, 86400, "the max age");
+    eq(json.maxUses, 10, "the max uses");
+    eq(json.createdTimestamp, 1704067200000, "the creation timestamp");
+    eq(json.expiresTimestamp, 1704153600000, "the expiry timestamp");
+    eq(json.url, "https://discord.gg/" + CODE, "the url");
+    eq(json.flags, 1, "the flags as a number");
+    eq(json.roles, [ROLE_ID], "the role ids");
+    eq(json.stageInstance.topic, "Town hall", "the stage instance");
+    eq(json.guildScheduledEvent, "940000000000000001", "the event id");
+    check(json.uses === undefined, "uses is left out");
+    check(json.presenceCount === undefined, "presenceCount is left out");
+    check(json.memberCount === undefined, "memberCount is left out");
+
+    // The job status read is unchanged: camelCase keys, Dates for the stamps.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({ status: 2, total_users: 10,
+      processed_users: 10, created_at: "2024-01-01T00:00:00.000Z",
+      completed_at: "2024-01-01T00:01:00.000Z", error_message: null }));
+    const job: any = invite.fetchTargetUsersJobStatus();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/invites/" + CODE + "/target-users/job-status",
+      "on the job-status route");
+    eq(job.status, 2, "the status");
+    eq(job.totalUsers, 10, "the total");
+    eq(job.processedUsers, 10, "the processed count");
+    check(job.createdAt is Date, "createdAt is a Date");
+    eq(job.errorMessage, null, "no error");
+  });
+
+  await area("invite-links", () => {
+    eq(resolveInviteCode(CODE), CODE, "a bare code is kept");
+    eq(resolveInviteCode("https://discord.gg/" + CODE), CODE, "a discord.gg link");
+    eq(resolveInviteCode("discord.gg/" + CODE), CODE, "a bare discord.gg link");
+    eq(resolveInviteCode("https://discord.gg/invite/" + CODE), CODE,
+      "a discord.gg/invite link");
+    eq(resolveInviteCode("https://discord.com/invite/" + CODE), CODE,
+      "a discord.com/invite link");
+    eq(resolveInviteCode("https://discordapp.com/invite/" + CODE), CODE,
+      "a discordapp.com/invite link");
+    eq(resolveInviteCode("https://discord.gg/" + CODE + "?event=1"), CODE,
+      "a query is dropped");
+    eq(resolveInviteCode("https://discord.gg/" + CODE + "#top"), CODE,
+      "a fragment is dropped");
+    eq(resolveInviteCode("https://discord.gg/" + CODE + "/"), CODE,
+      "a trailing slash is dropped");
+
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(inviteData()));
+    const invite: any = wire.client.fetchInvite("https://discord.gg/" + CODE);
+    eq(wire.fake.last.url, "https://discord.com/api/v10/invites/" + CODE,
+      "fetchInvite resolves a link to its code");
+    check(invite is Invite, "and answers an Invite");
+    eq(invite.code, CODE, "with the code");
+
+    // The guild's invite manager resolves a link too, on fetch and delete.
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild" });
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(inviteData()));
+    const one: any = guild.invites.fetch("https://discord.com/invite/" + CODE);
+    eq(wire.fake.last.url, "https://discord.com/api/v10/invites/" + CODE,
+      "the manager's fetch resolves a link");
+    eq(one.code, CODE, "and answers the invite");
+    wire.fake.reset();
+    wire.fake.answer(204, "");
+    guild.invites.delete("https://discord.gg/" + CODE);
+    eq(wire.fake.last.url, "https://discord.com/api/v10/invites/" + CODE,
+      "the manager's delete resolves a link");
+    eq(guild.invites.cache.has(CODE), false, "and removes the code from the cache");
+  });
+
+  await area("wiring", () => {
+    check(Discord.InviteGuild === InviteGuild, "Discord.InviteGuild");
+    check(Discord.InviteRole === InviteRole, "Discord.InviteRole");
+    check(Discord.InviteStageInstance === InviteStageInstance,
+      "Discord.InviteStageInstance");
+    check(Discord.InviteFlagsBitField === InviteFlagsBitField,
+      "Discord.InviteFlagsBitField");
+    eq(InviteType.Friend, 2, "InviteType.Friend");
+    eq(InviteTargetType.EmbeddedApplication, 2, "InviteTargetType.EmbeddedApplication");
+    eq(InviteFlags.IsGuestInvite, 1, "InviteFlags.IsGuestInvite");
+    eq(Routes.invite(CODE), "/invites/" + CODE, "the invite route");
+  });
+}
