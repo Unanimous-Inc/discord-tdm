@@ -7145,12 +7145,21 @@ export class ThreadMember {
   joinTimestamp: number;
   flags: number;
   member: any;
+  thread: any;
+  client: any;
+  // Whether the payload carried a flags word: discord.js's ThreadMember is
+  // partial when it has none, and the tree's `flags` reads 0 there rather than
+  // being null, so the presence of the key is what tells the two apart.
+  hasFlags: boolean;
 
-  constructor(data: any) {
+  constructor(data: any, thread: any = null) {
+    this.thread = thread;
+    this.client = thread === null || thread === undefined ? null : thread.client;
     this.id = data.id ?? "";
     this.userId = data.user_id ?? "";
     this.joinTimestamp = parseTimestamp(data.join_timestamp ?? null);
     this.flags = data.flags ?? 0;
+    this.hasFlags = data.flags !== undefined && data.flags !== null;
     this.member = data.member ?? null;
   }
 }
