@@ -24,7 +24,7 @@ had constructed found that five documented fetchers still handed back raw JSON,
 so the structures they name were unreachable. When a row changes, change the test
 with it.
 
-Regenerate the counts with `tools/coverage-count.sh`; it prints 185 rows, 185 of 185 implemented, 184 full, 1 partial, 0 not at all (counted 27 Dec 2026). The
+Regenerate the counts with `tools/coverage-count.sh`; it prints 186 rows, 186 of 186 implemented, 185 full, 1 partial, 0 not at all (counted 27 Dec 2026). The
 library-wide numbers the README quotes come from `tools/parity-count.sh`, which
 also prints the reference surface this matrix is measured against. The one partial is
 `ShardingManager.spawn()`, which forks — a fork inside the suite is this binary
