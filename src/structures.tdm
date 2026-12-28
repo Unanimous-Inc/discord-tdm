@@ -11,7 +11,7 @@ import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, b
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
   GuildScheduledEventStatus, GuildScheduledEventEntityType, SKUFlags,
-  EntitlementOwnerType, InviteFlags, InviteType } from "./constants.tdm";
+  EntitlementOwnerType, InviteFlags, InviteType, RoleFlags } from "./constants.tdm";
 import { Builder, Embed, Row, Button, Menu, checkComponent } from "./builders.tdm";
 import { WebhookType } from "./constants.tdm";
 
@@ -566,6 +566,71 @@ export class User {
 
 // ---- Role -----------------------------------------------------------------
 
+// The flags on a role: `InPrompt` is the one Discord defines, and the bitfield
+// reads a number, a name, a list or another bitfield, the way
+// SKUFlagsBitField does.
+export class RoleFlagsBitField extends BitField {
+  static Flags = RoleFlags;
+  static FLAGS = RoleFlags;
+
+  constructor(bits: any = 0) {
+    super(RoleFlagsBitField.resolve(bits));
+  }
+
+  static resolve(bits: any): number {
+    if (bits is BitField) { return bits.bitfield; }
+    if (Array.isArray(bits)) {
+      let out: number = 0;
+      for (const bit of bits) { out = bitOr(out, RoleFlagsBitField.resolve(bit)); }
+      return out;
+    }
+    if (kind bits === "number") { return bits; }
+    if (kind bits === "string") {
+      const named: any = RoleFlags;
+      if (named[bits] !== undefined) { return named[bits]; }
+      const number: number = Number(bits);
+      if (number === number) { return number; }
+      throw "role flags: '" + bits + "' is not a role flag name or a bitfield number";
+    }
+    throw "role flags: cannot read " + String(bits) + " as a role flag";
+  }
+}
+
+// The colours of a role: the primary one Discord always sends as `color`, and
+// the two gradient stops a `colors` object carries. A payload with no `colors`
+// still answers the object, with the two stops null, so a caller reading
+// `role.colors.primaryColor` never has to guard.
+fn roleColors(data: any): any {
+  if (hasKey(data, "colors") && data.colors !== null && data.colors !== undefined) {
+    return {
+      primaryColor: optional(data.colors, "primary_color", optional(data, "color", 0)),
+      secondaryColor: optional(data.colors, "secondary_color", null),
+      tertiaryColor: optional(data.colors, "tertiary_color", null),
+    };
+  }
+  return { primaryColor: optional(data, "color", 0), secondaryColor: null,
+    tertiaryColor: null };
+}
+
+// The tags on a role, in the reference's key spelling: the bot or integration
+// the role belongs to, the premium subscriber role, the subscription listing
+// the role sells, and the two booleans Discord sends as empty keys.
+fn roleTags(data: any): any {
+  if (!hasKey(data, "tags") || data.tags === null || data.tags === undefined) {
+    return null;
+  }
+  const out: any = {};
+  if (hasKey(data.tags, "bot_id")) { out.botId = data.tags.bot_id; }
+  if (hasKey(data.tags, "integration_id")) { out.integrationId = data.tags.integration_id; }
+  if (hasKey(data.tags, "premium_subscriber")) { out.premiumSubscriberRole = true; }
+  if (hasKey(data.tags, "subscription_listing_id")) {
+    out.subscriptionListingId = data.tags.subscription_listing_id;
+  }
+  if (hasKey(data.tags, "available_for_purchase")) { out.availableForPurchase = true; }
+  if (hasKey(data.tags, "guild_connections")) { out.guildConnections = true; }
+  return out;
+}
+
 export class Role {
   client: any;
   raw: any;
@@ -580,6 +645,10 @@ export class Role {
   managed: boolean;
   mentionable: boolean;
   guildId: string;
+  rawPosition: number;
+  colors: any;
+  flags: RoleFlagsBitField;
+  tags: any;
 
   constructor(client: any, guildId: string, data: any) {
     this.client = client;
@@ -592,9 +661,13 @@ export class Role {
     this.icon = optional(data, "icon", null);
     this.unicodeEmoji = optional(data, "unicode_emoji", null);
     this.position = data.position;
+    this.rawPosition = data.position;
     this.permissions = new PermissionsBitField(Number(data.permissions));
     this.managed = optional(data, "managed", false);
     this.mentionable = data.mentionable;
+    this.colors = roleColors(data);
+    this.flags = new RoleFlagsBitField(optional(data, "flags", 0));
+    this.tags = roleTags(data);
   }
 
   get createdTimestamp(): number { return SnowflakeUtil.timestamp(this.id); }
@@ -613,6 +686,59 @@ export class Role {
       if (m.roles.has(this.id)) { out.set(m.id, m); }
     }
     return out;
+  }
+
+  // The guild the role belongs to, out of the client's cache; a role whose
+  // guild is not cached answers null rather than undefined.
+  get guild(): any {
+    if (this.client === null || this.client === undefined || this.guildId === "") {
+      return null;
+    }
+    const cached: any = this.client.guilds.get(this.guildId);
+    return cached === undefined ? null : cached;
+  }
+
+  // What this role holds in one channel: the role's own permissions with the
+  // @everyone role's beside them, then that channel's overwrite for @everyone
+  // and for this role, in the API's order. Administrator is all of them unless
+  // the caller asks for the overwrites to be honoured (`checkAdmin: false`).
+  permissionsIn(channel: any, checkAdmin: boolean = true): PermissionsBitField {
+    const target: any = kind channel === "string"
+      ? this.client.channels.get(channel) : channel;
+    if (target === undefined || target === null) { return new PermissionsBitField(0); }
+    if (checkAdmin && this.permissions.has(PermissionFlagsBits.Administrator)) {
+      return new PermissionsBitField(PermissionsBitField.All);
+    }
+    let base: number = this.permissions.bitfield;
+    const guild: any = this.guild;
+    if (guild !== null) {
+      const everyone: any = guild.roles.get(guild.id);
+      if (everyone !== undefined) {
+        base = bitOr(base, everyone.permissions.bitfield);
+      }
+    }
+    const overwrites: any[] = target.permissionOverwrites ?? [];
+    for (const ow of overwrites) {
+      if (ow.type !== 0) { continue; }
+      if (ow.id !== this.guildId && ow.id !== this.id) { continue; }
+      base = bitRemove(base, ow.deny.bitfield);
+      base = bitOr(base, ow.allow.bitfield);
+    }
+    return new PermissionsBitField(base);
+  }
+
+  // Every field the reference compares, so two roles with the same name,
+  // colours, position, permissions and icon answer true.
+  equals(role: any): boolean {
+    if (role === null || role === undefined) { return false; }
+    return this.id === role.id && this.name === role.name &&
+      this.colors.primaryColor === role.colors.primaryColor &&
+      this.colors.secondaryColor === role.colors.secondaryColor &&
+      this.colors.tertiaryColor === role.colors.tertiaryColor &&
+      this.hoist === role.hoist && this.position === role.position &&
+      this.permissions.bitfield === role.permissions.bitfield &&
+      this.managed === role.managed && this.icon === role.icon &&
+      this.unicodeEmoji === role.unicodeEmoji;
   }
 
   edit(options: any, reason: string = ""): Role {
@@ -668,6 +794,15 @@ export class Role {
     }
     if (present(data, "mentionable")) { this.mentionable = data.mentionable; }
     if (present(data, "managed")) { this.managed = data.managed; }
+    if (present(data, "position")) {
+      this.position = data.position;
+      this.rawPosition = data.position;
+    }
+    if (hasKey(data, "colors")) { this.colors = roleColors(data); }
+    if (hasKey(data, "flags")) {
+      this.flags = new RoleFlagsBitField(optional(data, "flags", 0));
+    }
+    if (hasKey(data, "tags")) { this.tags = roleTags(data); }
   }
 
   // Positive when this role sits above the other one, which is how a bot asks
