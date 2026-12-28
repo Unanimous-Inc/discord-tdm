@@ -1325,7 +1325,41 @@ timestamp. The active and archived answers are `{ threads, members }` — both
 
 `thread.parentId` is the channel it hangs under, `archived` and `locked` come
 from what Discord sent, `archiveTimestamp` and `archivedAt` say when it was
-archived, and `messageCount` counts what is in it. Type 11 is a public thread
+archived, and `messageCount` counts what is in it. `invitable` is the private thread's flag from its
+metadata and `null` on any other thread, and `totalMessageSent` is the count
+Discord sends beside `messageCount` (null when it sends none).
+
+A thread answers what the bot may do in it, the way the reference does:
+
+```tandem
+thread.joined;        // the bot's member is in this thread's member cache
+thread.viewable;      // it can see the thread
+thread.manageable;    // Manage Threads, and not timed out
+thread.editable;      // its own thread, or one it can manage
+thread.joinable;      // open, not joined, and View Channel or Manage Threads
+thread.sendable;      // Send Messages in Threads, and not a locked archive
+thread.unarchivable;  // archived, sendable, and unlocked or manageable
+thread.guildMembers;  // the members behind the cached thread members
+```
+
+`joined` reads the cache `thread.members` keeps: `fetch()`, `fetchMe()`,
+`join()` and `leave()` fill and clear it, and `thread.members` is one manager
+per channel (so the cache survives between calls). discord.js fills the same
+cache from the gateway's thread member events, which this tree does not read —
+a thread nobody has fetched answers `joined` false.
+
+A thread member carries its own fields and can take itself off:
+
+```tandem
+const member = thread.fetchMember(userId);
+member.thread;           // the ThreadChannel it was read from
+member.joinedTimestamp;  // the join time, and joinedAt as a Date
+member.partial;          // the payload carried no flags word
+member.user;             // the cached User, or null
+member.guildMember;      // the payload's member, else the guild's, else null
+member.manageable;       // the thread is open and the bot may edit it
+member.remove();         // DELETE the thread member route, answers the member
+``` Type 11 is a public thread
 and 12 a private one. `channel.createThread(options)` and
 `channel.fetchActiveThreads()` remain as the channel's short doors, and the
 gateway's `THREAD_CREATE`, `THREAD_UPDATE` and `THREAD_DELETE` keep the parent's
