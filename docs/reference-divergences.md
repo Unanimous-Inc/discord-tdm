@@ -406,3 +406,11 @@ payloads.
 - **Why:** a `joined` that guessed from the guild member's state would be wrong in a private thread the bot was never added to; an honest empty cache answers "not known to be joined" rather than inventing a membership.
 - **What the case pins:** `tests/cases/355-thread-state.tdm`, area `thread-joined` — a fresh thread reads false, `fetchMe()` makes it true, `leave()` false again and `join()` true.
 - **If you change it:** fill the cache from `THREAD_MEMBERS_UPDATE` first, and keep the four calls that fill it today.
+
+## An attachment's spoiler is still its filename, not its flag
+
+- **The reference:** `Attachment#spoiler` is `flags.has(AttachmentFlags.IsSpoiler)`.
+- **This tree:** `spoiler` stays the filename test it has always been (`SPOILER_` at the front of the name), while `flags` is now an `AttachmentFlagsBitField` that reads the payload's flags word (`IsClip`, `IsThumbnail`, `IsRemix`, `IsSpoiler`, `IsAnimated`). Discord marks an upload a spoiler in the filename, so the two agree on anything this tree sends; a payload that carries only the flag reads `spoiler` false and `flags.has(AttachmentFlags.IsSpoiler)` true.
+- **Why:** the filename test predates the flags word here and the suite pins it; changing it would move a field bots already read.
+- **What the case pins:** `tests/cases/360-attachments.tdm`, area `attachment-flags` — `SPOILER_x.png` reads `spoiler` true with no flag set, and a payload with `flags: 8` reads the flag by name.
+- **If you change it:** change `spoiler` to the flag test together with this entry and the cases in `tests/cases/111-messages.tdm` that pin the filename rule.
