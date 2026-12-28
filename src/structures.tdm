@@ -2087,6 +2087,12 @@ export class ThreadChannel extends TextChannel {
   memberCount: number = 0;
   threadMetadata: any = null;
   appliedTags: string[] = [];
+  // Only a private thread can be made invitable, so any other thread answers
+  // null, the way discord.js reads `thread_metadata.invitable`; the total is
+  // the count Discord sends beside the message count, null when it does not.
+  invitable: any = null;
+  totalMessageSent: any = null;
+  _members: any = null;
 
   constructor(client: any, data: any) {
     super(client, data);
@@ -2095,13 +2101,18 @@ export class ThreadChannel extends TextChannel {
     this.memberCount = optional(data, "member_count", 0);
     this.threadMetadata = optional(data, "thread_metadata", null);
     this.appliedTags = optional(data, "applied_tags", []);
+    this.totalMessageSent = optional(data, "total_message_sent", null);
     if (this.threadMetadata !== null) {
       this.archived = optional(this.threadMetadata, "archived", false);
       this.locked = optional(this.threadMetadata, "locked", false);
       this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
       this.archiveTimestamp = parseTimestamp(
         optional(this.threadMetadata, "archive_timestamp", null));
+      if (this.type === ChannelType.PrivateThread) {
+        this.invitable = optional(this.threadMetadata, "invitable", false);
+      }
     }
+    this._members = new ThreadMemberManager(client, this.id, this);
   }
 
   // When the thread was archived, as the reference answers it: the payload's
@@ -2120,6 +2131,9 @@ export class ThreadChannel extends TextChannel {
     if (present(data, "message_count")) { this.messageCount = data.message_count; }
     if (present(data, "member_count")) { this.memberCount = data.member_count; }
     if (present(data, "applied_tags")) { this.appliedTags = data.applied_tags; }
+    if (present(data, "total_message_sent")) {
+      this.totalMessageSent = data.total_message_sent;
+    }
     if (present(data, "thread_metadata")) {
       this.threadMetadata = data.thread_metadata;
       this.archived = optional(this.threadMetadata, "archived", false);
@@ -2127,6 +2141,9 @@ export class ThreadChannel extends TextChannel {
       this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
       this.archiveTimestamp = parseTimestamp(
         optional(this.threadMetadata, "archive_timestamp", null));
+      if (this.type === ChannelType.PrivateThread) {
+        this.invitable = optional(this.threadMetadata, "invitable", false);
+      }
     }
   }
 
