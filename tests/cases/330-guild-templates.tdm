@@ -1,0 +1,294 @@
+// Guild templates: the `GuildTemplate` structure with its creator, both
+// timestamps, the dirty flag and `edit`/`sync`/`delete`/`createGuild`,
+// `guild.fetchTemplates()`/`createTemplate()` answering it, and
+// `client.fetchGuildTemplate` resolving a code or a template link.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/330-guild-templates.tdm
+//
+// discord.js answers a guild's templates as `GuildTemplate` objects keyed by
+// code, with `edit`, `sync`, `delete` and `createGuild` on the structure, and
+// `client.fetchGuildTemplate` takes a code or a `discord.new` /
+// `discord.com/template` link. This tree had a `Template` with the fields only,
+// no client and no calls, `fetchTemplates()` answered a plain list, and the
+// client's fetcher was named `fetchTemplate` and took a bare code. These areas
+// pin the structure, the four calls, the collection, the link resolution and
+// the routes.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, GuildTemplate, User, resolveTemplateCode } from "../../src/structures.tdm";
+import { Collection } from "../../src/core.tdm";
+import { Routes } from "../../src/rest.tdm";
+import { Discord } from "../../src/index.tdm";
+
+const GUILD_ID = "900000000000000001";
+const CODE = "FKvmczH2HyUf";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn templateData(extra: any = null): any {
+  const out: any = {
+    code: CODE,
+    name: "Layout",
+    description: "our layout",
+    usage_count: 4,
+    creator_id: "7",
+    creator: { id: "7", username: "maker", discriminator: "0", avatar: null },
+    created_at: "2024-01-01T00:00:00.000Z",
+    updated_at: "2024-02-01T00:00:00.000Z",
+    source_guild_id: GUILD_ID,
+    serialized_source_guild: { name: "Templated" },
+    is_dirty: true,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("template-fields", () => {
+    const wire: any = wired();
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    check(tpl is GuildTemplate, "a GuildTemplate");
+    check(tpl.client === wire.client, "it names its client");
+    eq(tpl.code, CODE, "the code");
+    eq(tpl.name, "Layout", "the name");
+    eq(tpl.description, "our layout", "the description");
+    eq(tpl.usageCount, 4, "usage_count");
+    eq(tpl.creatorId, "7", "the creator id");
+    check(tpl.creator is User, "the creator is a User");
+    eq(tpl.creator.id, "7", "with its id");
+    eq(tpl.creator.username, "maker", "and its username");
+    check(wire.client.users.get("7") === tpl.creator, "cached on the client");
+    eq(tpl.createdTimestamp, 1704067200000, "created_at as epoch milliseconds");
+    check(tpl.createdAt is Date, "createdAt is a Date");
+    eq(tpl.createdAt.getTime(), tpl.createdTimestamp, "at the same instant");
+    eq(tpl.updatedTimestamp, 1706745600000, "updated_at as epoch milliseconds");
+    check(tpl.updatedAt is Date, "updatedAt is a Date");
+    eq(tpl.updatedAt.getTime(), tpl.updatedTimestamp, "at the same instant");
+    eq(tpl.guildId, GUILD_ID, "the source guild id");
+    eq(tpl.serializedGuild, { name: "Templated" }, "the serialized guild");
+    eq(tpl.unSynced, true, "is_dirty true reads unSynced true");
+    eq(tpl.url, "https://discord.new/" + CODE, "the template url");
+    eq(tpl.toString(), CODE, "toString is the code");
+  });
+
+  await area("template-partial", () => {
+    const wire: any = wired();
+    const bare: any = new GuildTemplate(wire.client, { code: CODE });
+    eq(bare.name, "", "no name reads empty");
+    eq(bare.description, null, "no description reads null");
+    eq(bare.usageCount, 0, "no usage count reads 0");
+    eq(bare.creatorId, "", "no creator id reads empty");
+    eq(bare.creator, null, "no creator reads null");
+    eq(bare.createdTimestamp, 0, "no created_at reads 0");
+    eq(bare.updatedTimestamp, 0, "no updated_at reads 0");
+    eq(bare.updatedAt, null, "and updatedAt is null rather than the epoch");
+    eq(bare.guildId, "", "no source guild id reads empty");
+    eq(bare.serializedGuild, null, "no serialized guild reads null");
+    eq(bare.unSynced, null, "no is_dirty reads null");
+    eq(bare.guild, null, "no guild id means no guild");
+
+    // is_dirty false is a real answer, not the absent null.
+    const clean: any = new GuildTemplate(wire.client, templateData({ is_dirty: false }));
+    eq(clean.unSynced, false, "is_dirty false reads unSynced false");
+
+    // A partial patch keeps what it did not carry and clears a nullable one.
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    tpl._patch({ name: "Renamed", description: null });
+    eq(tpl.name, "Renamed", "the name is patched");
+    eq(tpl.description, null, "a null description clears it");
+    eq(tpl.code, CODE, "the code it did not carry is untouched");
+    eq(tpl.usageCount, 4, "and so is the usage count");
+    eq(tpl.unSynced, null, "a frame without is_dirty reads null");
+
+    // The guild getter resolves through the client's cache.
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "Templated" });
+    wire.client.guilds.set(GUILD_ID, guild);
+    eq(tpl.guild, guild, "the guild resolves from the cache");
+  });
+
+  await area("template-edit", () => {
+    const wire: any = wired();
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    wire.fake.answer(200, JSON.stringify(templateData({ name: "Renamed", description: "new" })));
+    const edited: any = tpl.edit({ name: "Renamed", description: "new" });
+    eq(wire.fake.last.method, "PATCH", "edit patches");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/templates/" + CODE,
+      "the template's own route");
+    eq(wire.fake.body(), { name: "Renamed", description: "new" },
+      "with the name and description");
+    check(edited === tpl, "edit answers the same object");
+    eq(tpl.name, "Renamed", "patched with the answer");
+    eq(tpl.description, "new", "including the description");
+
+    // Only the fields the caller set are sent.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(templateData({ name: "Again" })));
+    tpl.edit({ name: "Again" });
+    eq(wire.fake.body(), { name: "Again" }, "an edit with no description sends only the name");
+  });
+
+  await area("template-sync", () => {
+    const wire: any = wired();
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    wire.fake.answer(200, JSON.stringify(templateData({ is_dirty: false, usage_count: 5 })));
+    const synced: any = tpl.sync();
+    eq(wire.fake.last.method, "PUT", "sync puts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/templates/" + CODE,
+      "on the template's own route");
+    check(synced === tpl, "sync answers the same object");
+    eq(tpl.unSynced, false, "patched with the clean flag");
+    eq(tpl.usageCount, 5, "and the usage count");
+  });
+
+  await area("template-delete", () => {
+    const wire: any = wired();
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    wire.fake.answer(204, "");
+    const deleted: any = tpl.delete();
+    eq(wire.fake.last.method, "DELETE", "delete deletes");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/templates/" + CODE,
+      "on the template's own route");
+    check(deleted === tpl, "delete answers the same object");
+  });
+
+  await area("template-create-guild", () => {
+    const wire: any = wired();
+    const tpl: any = new GuildTemplate(wire.client, templateData());
+    wire.fake.answer(200, JSON.stringify({
+      id: "900000000000000009", name: "From Template", icon: null,
+      owner_id: "7", member_count: 1, roles: [],
+    }));
+    const guild: any = tpl.createGuild("From Template");
+    eq(wire.fake.last.method, "POST", "createGuild posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/templates/" + CODE,
+      "on the template's public route");
+    eq(wire.fake.body(), { name: "From Template" }, "with the name and no icon");
+    check(guild is Guild, "the answer is a Guild");
+    eq(guild.id, "900000000000000009", "with its id");
+    check(wire.client.guilds.get("900000000000000009") === guild, "cached on the client");
+
+    // An icon travels when one is given, and a cached guild is answered as-is.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      id: "900000000000000010", name: "With Icon", icon: "hash",
+      owner_id: "7", member_count: 1, roles: [],
+    }));
+    const second: any = tpl.createGuild("With Icon", "data:image/png;base64,AAAA");
+    eq(wire.fake.body(), { name: "With Icon", icon: "data:image/png;base64,AAAA" },
+      "the icon is sent when given");
+    eq(second.id, "900000000000000010", "the new guild is answered");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify({
+      id: "900000000000000010", name: "With Icon", icon: "hash",
+      owner_id: "7", member_count: 1, roles: [],
+    }));
+    const again: any = tpl.createGuild("With Icon");
+    check(again === second, "a guild already cached is answered without a second object");
+  });
+
+  await area("guild-templates", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "Templated" });
+    wire.fake.answer(200, JSON.stringify([
+      templateData(),
+      templateData({ code: "second", name: "Second" }),
+    ]));
+    const templates: any = guild.fetchTemplates();
+    eq(wire.fake.last.method, "GET", "fetchTemplates gets");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/templates",
+      "on the guild's templates route");
+    check(templates is Collection, "the answer is a Collection");
+    eq(templates.size, 2, "both templates");
+    check(templates.get(CODE) is GuildTemplate, "keyed by code");
+    eq(templates.get(CODE).name, "Layout", "carrying the first");
+    eq(templates.get("second").name, "Second", "and the second");
+    check(templates.get(CODE).client === wire.client, "built with the client");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(templateData({ code: "made", name: "Made" })));
+    const made: any = guild.createTemplate("Made", "a description");
+    eq(wire.fake.last.method, "POST", "createTemplate posts");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/" + GUILD_ID + "/templates",
+      "on the guild's templates route");
+    eq(wire.fake.body(), { name: "Made", description: "a description" },
+      "with the name and description");
+    check(made is GuildTemplate, "the answer is a GuildTemplate");
+    eq(made.code, "made", "carrying its code");
+    check(made.client === wire.client, "and its client");
+  });
+
+  await area("client-fetch-template", () => {
+    const wire: any = wired();
+    wire.fake.answer(200, JSON.stringify(templateData()));
+    const tpl: any = wire.client.fetchGuildTemplate(CODE);
+    eq(wire.fake.last.method, "GET", "fetchGuildTemplate gets");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/templates/" + CODE,
+      "on the template route with the code");
+    check(tpl is GuildTemplate, "the answer is a GuildTemplate");
+    eq(tpl.code, CODE, "carrying its code");
+    check(tpl.client === wire.client, "built with the client");
+
+    // A link is resolved to its code before the request.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(templateData()));
+    wire.client.fetchGuildTemplate("https://discord.new/" + CODE);
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/templates/" + CODE,
+      "a discord.new link is resolved to its code");
+
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(templateData()));
+    wire.client.fetchGuildTemplate("https://discord.com/template/" + CODE + "?utm=1");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/templates/" + CODE,
+      "a discord.com/template link is resolved, query dropped");
+
+    // The older name answers the same structure.
+    wire.fake.reset();
+    wire.fake.answer(200, JSON.stringify(templateData()));
+    const older: any = wire.client.fetchTemplate(CODE);
+    check(older is GuildTemplate, "fetchTemplate answers a GuildTemplate too");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/guilds/templates/" + CODE,
+      "on the same route");
+  });
+
+  await area("resolve-template-code", () => {
+    eq(resolveTemplateCode(CODE), CODE, "a bare code is kept");
+    eq(resolveTemplateCode("https://discord.new/" + CODE), CODE, "a discord.new link");
+    eq(resolveTemplateCode("https://discord.com/template/" + CODE), CODE,
+      "a discord.com/template link");
+    eq(resolveTemplateCode("https://discordapp.com/template/" + CODE), CODE,
+      "a discordapp.com/template link");
+    eq(resolveTemplateCode("https://discord.new/" + CODE + "?x=1"), CODE,
+      "a query is dropped");
+    eq(resolveTemplateCode("https://discord.new/" + CODE + "#top"), CODE,
+      "a fragment is dropped");
+    eq(resolveTemplateCode("https://discord.new/" + CODE + "/"), CODE,
+      "a trailing slash is dropped");
+  });
+
+  await area("wiring", () => {
+    check(Discord.GuildTemplate === GuildTemplate, "Discord.GuildTemplate");
+    eq(Routes.guildTemplate(GUILD_ID, CODE),
+      "/guilds/" + GUILD_ID + "/templates/" + CODE, "the guildTemplate route");
+    eq(Routes.template(CODE), "/guilds/templates/" + CODE, "the template route");
+  });
+}

@@ -15,7 +15,7 @@ import {
   User, Role, Guild, GuildMember, Message, TextChannel, DMChannel,
   ForumChannel, CategoryChannel, VoiceChannel, StageChannel, ThreadChannel,
   Presence, Activity, ActivityAssets, StageInstance, Emoji, ApplicationCommand,
-  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, Template, Sticker,
+  AutoModerationRule, AuditLogEntry, WelcomeScreen, Widget, GuildTemplate, Sticker,
   ThreadMember, ThreadMemberManager, PrimaryGuild, StickerPack, VoiceRegion, SoundboardSound,
   Webhook,
   GuildScheduledEvent,

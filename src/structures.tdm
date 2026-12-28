@@ -4060,10 +4060,10 @@ export class Guild {
   // and description and answers with the template it created; fetchTemplates
   // already builds that structure here, so the create path answers with the
   // same shape rather than the raw object.
-  createTemplate(name: string, description: string = ""): Template {
+  createTemplate(name: string, description: string = ""): GuildTemplate {
     const data: any = this.client.rest.post(Routes.guildTemplates(this.id),
       { body: { name: name, description: description } });
-    return new Template(data);
+    return new GuildTemplate(this.client, data);
   }
 
 
@@ -4293,10 +4293,15 @@ export class Guild {
       { body: body, reason: options.reason === undefined ? "" : options.reason });
     return new GuildOnboarding(this.client, data);
   }
-  fetchTemplates(): Template[] {
+  // Every template of the guild, keyed by its code, as the reference answers
+  // it; the tree used to answer a plain list.
+  fetchTemplates(): Collection {
     const data: any = this.client.rest.get(Routes.guildTemplates(this.id));
-    const out: Template[] = [];
-    for (const t of data ?? []) { out.push(new Template(t)); }
+    const out: Collection = new Collection();
+    for (const t of data ?? []) {
+      const template = new GuildTemplate(this.client, t);
+      out.set(template.code, template);
+    }
     return out;
   }
   // Every scheduled event of the guild, keyed by id, through the manager that
@@ -8715,26 +8720,146 @@ export class FollowedChannel {
   }
 }
 
-export class Template {
-  code: string;
-  name: string;
-  description: string;
-  usageCount: number;
-  creatorId: string;
-  createdAt: number;
-  serializedSourceGuild: any;
+// The code out of a template link (`https://discord.new/<code>`,
+// `https://discord.com/template/<code>`), or the string itself when it is
+// already a code. discord.js runs the reference's `GuildTemplatesPattern`
+// RegExp over the input; Tandem has no RegExp, so the same two shapes are read
+// by hand and a query or fragment is dropped first.
+export fn resolveTemplateCode(input: string): string {
+  let text: string = input;
+  const q: number = text.indexOf("?");
+  if (q >= 0) { text = text.slice(0, q); }
+  const h: number = text.indexOf("#");
+  if (h >= 0) { text = text.slice(0, h); }
+  let rest: string = "";
+  const marker: string = "/template/";
+  const at: number = text.indexOf(marker);
+  if (at >= 0) {
+    rest = text.slice(at + marker.length);
+  } else {
+    const host: string = "discord.new/";
+    const h2: number = text.indexOf(host);
+    if (h2 >= 0) { rest = text.slice(h2 + host.length); }
+  }
+  if (rest === "") { return text; }
+  const slash: number = rest.indexOf("/");
+  if (slash >= 0) { rest = rest.slice(0, slash); }
+  return rest;
+}
 
-  constructor(data: any) {
-    this.code = data.code;
-    this.name = data.name;
-    this.description = data.description ?? "";
-    this.usageCount = data.usage_count ?? 0;
-    this.creatorId = data.creator_id;
-    this.createdAt = parseTimestamp(data.created_at);
-    this.serializedSourceGuild = data.serialized_source_guild;
+// A guild template: the saved copy of a guild's layout that
+// `/guilds/{id}/templates` and `/guilds/templates/{code}` carry. discord.js
+// answers it as `GuildTemplate` with the creator, both timestamps, the dirty
+// flag and the four calls that edit, sync, delete or instantiate it; the
+// tree's `Template` carried only the fields, named the number `createdAt` and
+// had no client, so none of the four calls could exist.
+export class GuildTemplate {
+  client: any;
+  code: string = "";
+  name: string = "";
+  description: any = null;
+  usageCount: number = 0;
+  creatorId: string = "";
+  creator: any = null;
+  createdTimestamp: number = 0;
+  updatedTimestamp: number = 0;
+  guildId: string = "";
+  serializedGuild: any = null;
+  unSynced: any = null;
+
+  constructor(client: any, data: any) {
+    this.client = client;
+    this._patch(data);
   }
 
+  _patch(data: any): GuildTemplate {
+    if (data === null || data === undefined) { return this; }
+    if (hasKey(data, "code")) { this.code = data.code === null ? "" : data.code; }
+    if (hasKey(data, "name")) { this.name = data.name === null ? "" : data.name; }
+    if (hasKey(data, "description")) {
+      this.description = data.description === null ||
+        data.description === undefined ? null : data.description;
+    }
+    if (hasKey(data, "usage_count")) { this.usageCount = data.usage_count; }
+    if (hasKey(data, "creator_id")) {
+      this.creatorId = data.creator_id === null ? "" : data.creator_id;
+    }
+    if (hasKey(data, "creator")) {
+      this.creator = data.creator === null || data.creator === undefined
+        ? null : this.client._resolveUser(data.creator);
+    }
+    if (hasKey(data, "created_at")) {
+      this.createdTimestamp = parseTimestamp(data.created_at);
+    }
+    if (hasKey(data, "updated_at")) {
+      this.updatedTimestamp = parseTimestamp(data.updated_at);
+    }
+    if (hasKey(data, "source_guild_id")) {
+      this.guildId = data.source_guild_id === null ? "" : data.source_guild_id;
+    }
+    if (hasKey(data, "serialized_source_guild")) {
+      this.serializedGuild = data.serialized_source_guild;
+    }
+    this.unSynced = hasKey(data, "is_dirty") ? data.is_dirty === true : null;
+    return this;
+  }
+
+  // PATCH the template's own route with the fields the caller set, patch this
+  // object with the answer and answer it.
+  edit(options: any = null): GuildTemplate {
+    const body: any = {};
+    if (options !== null && options !== undefined) {
+      if (hasKey(options, "name")) { body.name = options.name; }
+      if (hasKey(options, "description")) { body.description = options.description; }
+    }
+    const data: any = this.client.rest.patch(
+      Routes.guildTemplate(this.guildId, this.code), { body: body });
+    this._patch(data);
+    return this;
+  }
+
+  // DELETE the template and answer the object, as the reference does.
+  delete(): GuildTemplate {
+    this.client.rest.delete(Routes.guildTemplate(this.guildId, this.code));
+    return this;
+  }
+
+  // PUT the template's route to copy the guild's current layout into it.
+  sync(): GuildTemplate {
+    const data: any = this.client.rest.put(
+      Routes.guildTemplate(this.guildId, this.code));
+    this._patch(data);
+    return this;
+  }
+
+  // POST the template's public route to make a guild from it; the answer is
+  // the new guild, cached the way `client.fetchGuild` caches one.
+  createGuild(name: string, icon: any = null): Guild {
+    const body: any = { name: name };
+    if (icon !== null && icon !== undefined) { body.icon = icon; }
+    const data: any = this.client.rest.post(Routes.template(this.code),
+      { body: body });
+    const cached: any = this.client.guilds.get(data.id);
+    if (cached !== undefined) { return cached; }
+    const guild = new Guild(this.client, data);
+    this.client.guilds.set(guild.id, guild);
+    return guild;
+  }
+
+  get createdAt(): any { return new Date(this.createdTimestamp); }
+  get updatedAt(): any {
+    return this.updatedTimestamp === 0 ? null : new Date(this.updatedTimestamp);
+  }
+  get guild(): any {
+    if (this.client === null || this.client === undefined || this.guildId === "") {
+      return null;
+    }
+    const cached: any = this.client.guilds.get(this.guildId);
+    return cached === undefined ? null : cached;
+  }
   get url(): string { return "https://discord.new/" + this.code; }
+
+  toString(): string { return this.code; }
 }
 
 // A webhook with just an id and a token - no client or gateway needed.
