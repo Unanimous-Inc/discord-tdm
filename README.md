@@ -148,20 +148,20 @@ claim fails a command rather than misinforming a reader.
 | measure | count |
 | --- | --- |
 | exported classes in `src/` | 156 |
-| class members | 2151 |
-| case files under `tests/cases/` | 65 |
-| case areas | 561 |
-| assertions | 5224 |
+| class members | 2162 |
+| case files under `tests/cases/` | 66 |
+| case areas | 568 |
+| assertions | 5265 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
 | reference classes present here | 106 |
-| reference members not here | 276 |
+| reference members not here | 267 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **106 of those classes exist here, and 276 members the
+and 1843 declared members. **106 of those classes exist here, and 267 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -582,6 +582,26 @@ bot.whenMessage((message: any) => {
   }
 });
 ```
+
+A reaction is an object with its own calls:
+
+```tandem
+const reaction = message.reactions[0];
+reaction.count;          // how many people reacted
+reaction.countDetails;   // { burst, normal }: super reactions and ordinary ones
+reaction.meBurst;        // the bot super-reacted
+reaction.burstColors;    // ["#ff0000", ...], or null
+reaction.partial;        // true when the payload carried no count at all
+reaction.valueOf();      // a custom emoji's id, or a unicode emoji's character
+reaction.toJSON();       // count, me, meBurst, burstColors, countDetails, emoji, message
+await reaction.react();  // the bot's own reaction, on this emoji
+await reaction.remove(); // clear the reaction for everyone; answers the reaction
+await reaction.fetch();  // read the message again and take this count back out
+```
+
+`remove()` answers the reaction with its count at 0. `fetch()` reads the message
+and patches this reaction from it; a reaction the message no longer carries
+reads a count of 0 rather than the stale one.
 
 An attachment's `name` is its filename — Discord calls the field `filename`
 there, and older payloads call it `name`, so both are read — `spoiler` is true

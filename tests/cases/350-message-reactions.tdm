@@ -1,0 +1,192 @@
+// A message reaction: its super-reaction count and burst colours, whether it is
+// partial, and the three calls the reference answers on it - react, remove,
+// fetch - plus valueOf and toJSON.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/350-message-reactions.tdm
+//
+// discord.js hands a bot a `MessageReaction` it can read again (`fetch`), clear
+// (`remove`), apply (`react`), key by (`valueOf`) and serialise (`toJSON`), and
+// it carries `meBurst`, `burstColors`, `countDetails` and `partial`. This
+// tree's reaction carried emoji, count and me, so a ported bot that called
+// `reaction.remove()` or read `reaction.countDetails.burst` got nothing.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Message, MessageReaction } from "../../src/structures.tdm";
+
+const CHANNEL = "910000000000000001";
+const MESSAGE = "920000000000000001";
+const CUSTOM_ID = "930000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn messageData(reactions: any[]): any {
+  return {
+    id: MESSAGE, channel_id: CHANNEL, guild_id: "900000000000000001",
+    author: { id: "4", username: "arti" }, content: "hi", type: 0,
+    reactions: reactions,
+  };
+}
+
+fn unicodeReaction(extra: any = null): any {
+  const out: any = { count: 3, me: true, emoji: { id: null, name: "wave" } };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+fn customReaction(extra: any = null): any {
+  const out: any = {
+    count: 2, me: false, emoji: { id: CUSTOM_ID, name: "party", animated: false },
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+export async fn run(): void {
+  await area("reaction-counts", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([
+      unicodeReaction({ me_burst: true, burst_colors: ["#ff0000", "#00ff00"],
+        count_details: { burst: 1, normal: 2 } }),
+    ]));
+    const reaction: any = message.reactions[0];
+    check(reaction is MessageReaction, "a message reaction");
+    eq(reaction.me, true, "me reads the payload's flag");
+    eq(reaction.meBurst, true, "a super reaction by the bot");
+    eq(reaction.burstColors, ["#ff0000", "#00ff00"], "the burst colours");
+    eq(reaction.countDetails.burst, 1, "one super reaction");
+    eq(reaction.countDetails.normal, 2, "two ordinary ones");
+    eq(reaction.count, 3, "and the count Discord gave");
+
+    // A payload with neither details nor burst answers the empty forms.
+    const plain: any = new Message(wire.client, messageData([unicodeReaction()]))
+      .reactions[0];
+    eq(plain.meBurst, false, "no me_burst reads false");
+    eq(plain.burstColors, null, "no burst colors reads null");
+    eq(plain.countDetails, { burst: 0, normal: 0 }, "no details reads two zeroes");
+    eq(plain.partial, false, "a count makes it whole");
+  });
+
+  await area("reaction-partial", () => {
+    const wire: any = wired();
+    const without: any = { me: false, emoji: { id: null, name: "wave" } };
+    const reaction: any = new Message(wire.client, messageData([without]))
+      .reactions[0];
+    eq(reaction.partial, true, "a payload with no count is partial");
+    eq(reaction.count, null, "and its count is null, not zero");
+  });
+
+  await area("reaction-patch", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([
+      customReaction({ count_details: { burst: 1, normal: 1 }, me_burst: true }),
+    ]));
+    const reaction: any = message.reactions[0];
+
+    // A frame that carries a count moves it and keeps the rest.
+    reaction._patch({ count: 5 });
+    eq(reaction.count, 5, "the count moves");
+    eq(reaction.meBurst, true, "the burst flag it did not carry stays");
+    eq(reaction.countDetails.burst, 1, "and so do the details");
+
+    // A frame that carries details moves those.
+    reaction._patch({ count_details: { burst: 0, normal: 5 } });
+    eq(reaction.countDetails, { burst: 0, normal: 5 }, "the details move");
+
+    // The emoji a patch carries replaces the one the reaction had.
+    reaction._patch({ emoji: { id: null, name: "tada" } });
+    eq(reaction.emoji.name, "tada", "the emoji moves with the patch");
+  });
+
+  await area("reaction-value", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([
+      unicodeReaction(), customReaction(),
+    ]));
+    const unicode: any = message.reactions[0];
+    const custom: any = message.reactions[1];
+    eq(unicode.valueOf(), "wave", "a unicode emoji is keyed by its character");
+    eq(custom.valueOf(), CUSTOM_ID, "a custom one by its id");
+    eq(custom.toJSON().emoji, CUSTOM_ID, "toJSON keeps that key");
+    eq(custom.toJSON().message, MESSAGE, "and names the message by id");
+    eq(custom.toJSON().count, 2, "with its count");
+    eq(custom.toJSON().meBurst, false, "and its burst flag");
+    eq(custom.toJSON().countDetails, { burst: 0, normal: 0 }, "and its details");
+    eq(unicode.toJSON().burstColors, null, "a payload with none names null");
+  });
+
+  await area("reaction-react", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([
+      customReaction(), unicodeReaction(),
+    ]));
+    wire.fake.answer(204, "");
+    message.reactions[0].react();
+    eq(wire.fake.last.method, "PUT", "reacting is a PUT");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
+      "/reactions/party%3A" + CUSTOM_ID + "/@me",
+      "on the reaction route for this emoji, as the bot");
+
+    wire.fake.answer(204, "");
+    message.reactions[1].react();
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
+      "/reactions/wave/@me",
+      "a unicode emoji travels as its own character");
+  });
+
+  await area("reaction-remove", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([unicodeReaction()]));
+    const reaction: any = message.reactions[0];
+    wire.fake.answer(204, "");
+    const cleared: any = reaction.remove();
+    eq(wire.fake.last.method, "DELETE", "clearing a reaction is a DELETE");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE +
+      "/reactions/wave",
+      "on the route with no user, which takes every user off");
+    check(cleared === reaction, "the call answers the reaction back");
+    eq(reaction.count, 0, "and the count reads zero");
+  });
+
+  await area("reaction-fetch", () => {
+    const wire: any = wired();
+    const message: any = new Message(wire.client, messageData([unicodeReaction()]));
+    const reaction: any = message.reactions[0];
+
+    // The message comes back with the reaction's count raised.
+    wire.fake.answer(200, JSON.stringify(messageData([
+      unicodeReaction({ count: 7, me_burst: true,
+        count_details: { burst: 2, normal: 5 } }),
+    ])));
+    const again: any = reaction.fetch();
+    eq(wire.fake.last.method, "GET", "reading it again reads the message");
+    eq(wire.fake.last.url,
+      "https://discord.com/api/v10/channels/" + CHANNEL + "/messages/" + MESSAGE,
+      "on the message's own route");
+    check(again === reaction, "fetch answers the reaction it was called on");
+    eq(reaction.count, 7, "the count moved to the payload's");
+    eq(reaction.meBurst, true, "the burst flag came with it");
+    eq(reaction.countDetails.burst, 2, "and the details");
+
+    // A message that no longer carries this reaction reads a count of zero.
+    wire.fake.answer(200, JSON.stringify(messageData([
+      customReaction(),
+    ])));
+    reaction.fetch();
+    eq(reaction.count, 0, "a reaction that is gone reads zero");
+
+    // The other emoji's reaction is not the one this call touched.
+    eq(message.reactions[0].valueOf(), CUSTOM_ID, "the message's list is the fresh one");
+  });
+}

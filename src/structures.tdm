@@ -3073,16 +3073,36 @@ export fn cleanContentText(text: string, channel: any): string {
   return out;
 }
 
+// A reaction's count split into the two kinds Discord counts separately: a
+// super reaction (burst) and an ordinary one. A payload with no details answers
+// both as 0 rather than leaving the object absent.
+fn reactionCountDetails(data: any): any {
+  if (!hasKey(data, "count_details") || data.count_details === null ||
+      data.count_details === undefined) {
+    return { burst: 0, normal: 0 };
+  }
+  return { burst: optional(data.count_details, "burst", 0),
+    normal: optional(data.count_details, "normal", 0) };
+}
+
 export class MessageReaction {
   emoji: Emoji;
-  count: number;
+  count: any;
   me: boolean;
+  meBurst: boolean;
+  burstColors: any;
+  countDetails: any;
   message: any;
+  raw: any;
   constructor(message: any, data: any) {
     this.message = message;
+    this.raw = data;
     this.emoji = new Emoji(data.emoji);
-    this.count = data.count;
+    this.count = data.count === undefined ? null : data.count;
     this.me = data.me === true;
+    this.meBurst = data.me_burst === true;
+    this.burstColors = optional(data, "burst_colors", null);
+    this.countDetails = reactionCountDetails(data);
   }
   // The reference answers a manager here, not a raw list: `reaction.users` is
   // something to ask, and the ask is `fetch`. A getter that fetched made
@@ -3090,6 +3110,73 @@ export class MessageReaction {
   // JSON rather than the `User` structures the rest of the tree hands back.
   get users(): ReactionUserManager {
     return new ReactionUserManager(this);
+  }
+
+  // A reaction whose payload carried no count is partial, as the reference
+  // answers it: `count` is the one part of a reaction Discord can leave out.
+  get partial(): boolean { return this.count === null; }
+
+  // A partial frame - a reaction added or removed, a re-read of the message -
+  // moves the fields it carries and keeps the ones it leaves out.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "emoji")) { this.emoji = new Emoji(data.emoji); }
+    if (present(data, "count")) { this.count = data.count; }
+    if (present(data, "me")) { this.me = data.me === true; }
+    if (present(data, "me_burst")) { this.meBurst = data.me_burst === true; }
+    if (present(data, "burst_colors")) { this.burstColors = data.burst_colors; }
+    if (present(data, "count_details")) {
+      this.countDetails = reactionCountDetails(data);
+    }
+  }
+
+  // Reacting with the emoji this reaction is for is the message's own call:
+  // the route, the identifier and the `@me` are the same either way.
+  react(): any { return this.message.react(this.emoji); }
+
+  // Clearing the reaction takes every user off it: the route without a user id
+  // is Discord's delete-all, and the reference answers the reaction back.
+  remove(): MessageReaction {
+    this.message.client.rest.delete(
+      Routes.channelMessageReactions(this.message.channelId, this.message.id,
+        this.emoji.identifier));
+    this.count = 0;
+    return this;
+  }
+
+  // Reading the reaction again asks the message for its reactions and takes
+  // this emoji's count back out; a reaction that has been cleared altogether
+  // reads a count of 0 rather than leaving the old one standing.
+  fetch(): MessageReaction {
+    this.message.fetch();
+    let found: any = null;
+    for (const r of this.message.reactions) {
+      if (r.valueOf() === this.valueOf()) { found = r; }
+    }
+    if (found === null) { this._patch({ count: 0 }); }
+    else { this._patch(found.raw); }
+    return this;
+  }
+
+  // What the reaction is keyed by: a custom emoji's id, or a unicode emoji's
+  // own character, which is what the reference's `valueOf` answers.
+  valueOf(): string {
+    return this.emoji.id === "" ? this.emoji.name : this.emoji.id;
+  }
+
+  // The reaction as a plain object: its counts, the emoji by that same key and
+  // the message by id, which is how the reference flattens the two structures.
+  toJSON(): any {
+    return {
+      count: this.count,
+      me: this.me,
+      meBurst: this.meBurst,
+      burstColors: this.burstColors,
+      countDetails: this.countDetails,
+      emoji: this.valueOf(),
+      message: this.message === null || this.message === undefined ? null
+        : this.message.id,
+    };
   }
 }
 
