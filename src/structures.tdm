@@ -3138,7 +3138,7 @@ export class MessageReaction {
   // is Discord's delete-all, and the reference answers the reaction back.
   remove(): MessageReaction {
     this.message.client.rest.delete(
-      Routes.channelMessageReaction(this.message.channelId, this.message.id,
+      Routes.channelMessageReactions(this.message.channelId, this.message.id,
         this.emoji.identifier));
     this.count = 0;
     return this;
