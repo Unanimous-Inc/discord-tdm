@@ -1605,6 +1605,7 @@ export class Discord extends Client {
   static EntitlementManager: any = null;
   static SKU: any = null;
   static SKUFlagsBitField: any = null;
+  static RoleFlagsBitField: any = null;
   static Entitlement: any = null;
   static ApplicationEmoji: any = null;
   static ApplicationEmojiManager: any = null;

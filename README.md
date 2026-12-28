@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.13.0, checked against
-the tree at `3980708`. `./tools/parity-count.sh --check` holds every number in
+the tree at `07272ab`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader. The counts are
 derived, not hand-edited: after changing `src/` or `tests/`, run
@@ -147,21 +147,21 @@ claim fails a command rather than misinforming a reader.
 
 | measure | count |
 | --- | --- |
-| exported classes in `src/` | 145 |
-| class members | 1967 |
-| case files under `tests/cases/` | 63 |
-| case areas | 542 |
-| assertions | 5064 |
+| exported classes in `src/` | 146 |
+| class members | 1974 |
+| case files under `tests/cases/` | 64 |
+| case areas | 549 |
+| assertions | 5122 |
 | events in `Events` | 85 |
 | reference classes | 206 |
 | reference class members | 1843 |
-| reference classes present here | 95 |
-| reference members not here | 271 |
+| reference classes present here | 96 |
+| reference members not here | 266 |
 
 The reference side is `tools/reference-surface.txt`: the names discord.js 14.28.1
 exports, taken from the package's `typings/index.d.ts` and committed here because
 the suite never touches the network. It holds names only, no code — 206 classes
-and 1843 declared members. **95 of those classes exist here, and 271 members the
+and 1843 declared members. **96 of those classes exist here, and 266 members the
 reference declares on the classes that do exist are not in this tree.** The
 script prints both lists by name, so "what is missing" is a command rather than a
 paragraph that goes stale.
@@ -832,6 +832,36 @@ Manage Channels on the invite's channel; it answers false rather than throwing
 when the member is missing. `invite.fetchTargetUsersJobStatus()` reads the
 target-users job's status with camelCase keys and Dates for the two stamps.
 
+### Roles
+
+A role carries what the reference answers on it, not just its name and colour:
+
+```tandem
+const role = guild.roles.get(roleId);
+role.tags;              // { botId, integrationId, premiumSubscriberRole,
+                        //   subscriptionListingId, availableForPurchase,
+                        //   guildConnections }, or null when the role has none
+role.flags;             // RoleFlagsBitField: role.flags.has(RoleFlags.InPrompt)
+role.colors;            // { primaryColor, secondaryColor, tertiaryColor }
+role.rawPosition;       // the position the API sent
+role.guild;             // the cached Guild, or null when it is not cached
+role.permissionsIn(channel);             // what the role holds in one channel
+role.permissionsIn(channel, false);      // honour the overwrites over Administrator
+role.equals(otherRole);                  // every compared field
+```
+
+`tags` uses the reference's key spelling, and the marker tags Discord sends as
+null-valued keys (`premium_subscriber`, `available_for_purchase`,
+`guild_connections`) read `true`. `flags` reads a number, a name, a list or
+another bitfield, like `SKUFlagsBitField`. `colors` is always an object: a
+payload with no `colors` answers the two gradient stops as `null` beside the
+primary. `permissionsIn(channel, checkAdmin)` takes a channel or its id and
+answers a `PermissionsBitField`: the role's permissions with the `@everyone`
+role's beside them, then that channel's overwrite for `@everyone` and for the
+role, with Administrator meaning every permission unless `checkAdmin` is
+`false`. `equals(role)` compares id, name, colours, hoist, position,
+permissions, managed, icon and unicode emoji.
+
 ### Onboarding
 
 A guild's onboarding flow is read and replaced as one object:
@@ -1468,7 +1498,7 @@ registration on READY, identify, resume, heartbeat and zombie detection.
 | `src/rest.tdm` | Routes and the REST client |
 | `src/gateway.tdm` | WebSocket gateway: identify, resume, RESUMED, invalid-session flag, heartbeat, zombie detection, reconnect, sharding fields |
 | `src/client.tdm` | Bot/Client, caches, event dispatch, command registry, component/form/autocomplete routing, interaction responses |
-| `src/structures.tdm` | User, Guild, GuildMember, Role, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField |
+| `src/structures.tdm` | User, Guild, GuildMember, Role and its flags bitfield, channels, Message, Attachment, Emoji, Sticker, Invite, Webhook, Presence, ApplicationCommand, Poll, ThreadManager and its text and forum subclasses, ThreadMember and its manager, GuildPreview, StickerPack, SoundboardSound, VoiceRegion, PrimaryGuild, GuildOnboarding and its prompt and option, GuildScheduledEvent and its manager, AutoModerationRule and its manager and action execution, StageInstance and its manager, SKU and its flags bitfield, Entitlement and its manager, ClientApplication, ApplicationEmoji and its manager, Subscription and its manager, Widget and WidgetMember, GuildTemplate, InviteGuild, InviteRole, InviteStageInstance, InviteFlagsBitField |
 | `src/interactions.tdm` | Interaction classes, option resolver, modal fields |
 | `src/shards.tdm` | `Shard`, `Shards`, `ShardingManager` and `ShardProcess` |
 | `src/collectors.tdm` | `ComponentCollector`: waiting for the next click on a message |

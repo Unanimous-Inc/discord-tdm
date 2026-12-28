@@ -651,6 +651,8 @@ export const InviteTargetType = { Stream: 1, EmbeddedApplication: 2 };
 
 export const InviteFlags = { IsGuestInvite: 1 };
 
+export const RoleFlags = { InPrompt: 1 };
+
 export const AuditLogEvent = {
   GuildUpdate: 1,
   ChannelCreate: 10,

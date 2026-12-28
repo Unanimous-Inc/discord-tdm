@@ -12,7 +12,8 @@ import {
   Webhook, Presence, ApplicationCommand, Poll, GuildScheduledEvent,
   GuildScheduledEventManager,
   ThreadManager, GuildTextThreadManager, GuildForumThreadManager,
-  ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, Entitlement,
+  ClientApplication, EntitlementManager, SKU, SKUFlagsBitField, RoleFlagsBitField,
+  Entitlement,
   ApplicationEmoji, ApplicationEmojiManager, Subscription, SubscriptionManager,
   Widget, WidgetMember, GuildTemplate,
   StageInstance, StageInstanceManager, AutoModerationRule, AutoModerationRuleManager,
@@ -61,6 +62,7 @@ Discord.ClientApplication = ClientApplication;
 Discord.EntitlementManager = EntitlementManager;
 Discord.SKU = SKU;
 Discord.SKUFlagsBitField = SKUFlagsBitField;
+Discord.RoleFlagsBitField = RoleFlagsBitField;
 Discord.Entitlement = Entitlement;
 Discord.ApplicationEmoji = ApplicationEmoji;
 Discord.ApplicationEmojiManager = ApplicationEmojiManager;

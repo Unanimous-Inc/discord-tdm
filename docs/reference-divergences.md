@@ -382,3 +382,11 @@ payloads.
   exports.
 - **If you change it:** put the raw payloads back only with a second structure for the
   reference's `Invite`, and rewrite this entry in the same pull request.
+
+## A role's colours are always an object, and its position is the API's number
+
+- **The reference:** `Role#colors` is set only when the payload carries `colors`, so an older payload leaves it undefined; `Role#position` is a rank computed by counting the guild's roles, and `rawPosition` is the API's number.
+- **This tree:** `Role#colors` is always `{ primaryColor, secondaryColor, tertiaryColor }`, with the two gradient stops `null` when the payload carried no `colors` (the primary falls back to `color`), so `role.colors.primaryColor` never has to be guarded; `Role#position` and `Role#rawPosition` both read the API's number the payload carried, which is what `position`, `comparePositionTo` and the setters already answered before this unit; `Role#permissionsIn(channel)` answers a `PermissionsBitField` of `0` for an unknown channel and every permission for an Administrator role unless `checkAdmin` is `false`, where the reference throws `GuildChannelResolve` for the channel; `Role#guild` answers `null` when the guild is not cached.
+- **Why:** the tree's `_patch` and constructor-writes convention answers empty forms rather than leaving a field undefined, every getter in it answers null for an absent structure, and changing `position` would move every role comparison a bot already makes against the API's ordering.
+- **What the case pins:** `tests/cases/340-roles.tdm`, areas `role-colors`, `role-guild-and-position` and `role-permissions-in` — the object with null stops, `position === rawPosition === 3` then `7` after a patch, the bitfield of `0` for an unknown channel, and Administrator answering everything with `checkAdmin: true` and honouring the overwrites with `false`.
+- **If you change it:** change `roleColors` and `permissionsIn` together with this entry and the case, and do not read `role.colors` as possibly undefined.

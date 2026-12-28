@@ -1,0 +1,249 @@
+// The Role structure: the tags, flags, colours and raw position the reference
+// answers, the guild it belongs to, its channel permissions and `equals`.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/340-roles.tdm
+//
+// discord.js answers a role with `tags` (the bot, integration, premium
+// subscriber, subscription listing, purchase and guild-connection markers),
+// `flags` as a `RoleFlagsBitField`, `colors` (the primary colour plus the two
+// gradient stops), `rawPosition`, `guild`, `permissionsIn(channel, checkAdmin)`
+// and `equals(role)`. This tree's `Role` carried name/colour/hoist/position/
+// permissions and the setters only, so a bot ported from the reference that
+// read `role.tags.premiumSubscriberRole`, `role.flags` or checked a role's
+// permissions in one channel got nothing. These areas pin the fields, the
+// helper, the permission math and the equality check.
+
+import { area, check, eq } from "../support/harness.tdm";
+import { FakeRest } from "../support/fakes.tdm";
+import { Client } from "../../src/client.tdm";
+import { Guild, Role, RoleFlagsBitField, TextChannel } from "../../src/structures.tdm";
+import { PermissionFlagsBits, RoleFlags } from "../../src/constants.tdm";
+import { Discord } from "../../src/index.tdm";
+
+const GUILD_ID = "900000000000000001";
+const ROLE_ID = "930000000000000001";
+const CHANNEL_ID = "910000000000000001";
+
+fn wired(): any {
+  const client: any = new Client(0);
+  client.token = "BOT-TOKEN";
+  client.rest.setToken("BOT-TOKEN");
+  const fake = new FakeRest();
+  client.rest.withTransport(fake);
+  return { client: client, fake: fake };
+}
+
+fn roleData(extra: any = null): any {
+  const out: any = {
+    id: ROLE_ID, name: "Moderator", color: 3447003, hoist: true,
+    position: 3, permissions: String(PermissionFlagsBits.ManageMessages),
+    managed: false, mentionable: true,
+  };
+  if (extra !== null) { for (const k of Object.keys(extra)) { out[k] = extra[k]; } }
+  return out;
+}
+
+// The @everyone role's id is the guild's own id, as Discord keys it.
+fn everyoneData(permissions: number): any {
+  return { id: GUILD_ID, name: "@everyone", color: 0, hoist: false,
+    position: 0, permissions: String(permissions), managed: false,
+    mentionable: false };
+}
+
+fn channelData(overwrites: any[]): any {
+  return { id: CHANNEL_ID, guild_id: GUILD_ID, name: "general", type: 0,
+    position: 0, permission_overwrites: overwrites };
+}
+
+export async fn run(): void {
+  await area("role-tags", () => {
+    const wire: any = wired();
+    const bot: any = new Role(wire.client, GUILD_ID, roleData({
+      tags: { bot_id: "920000000000000001", integration_id: 0 },
+    }));
+    eq(bot.tags.botId, "920000000000000001", "tags.botId");
+    eq(bot.tags.integrationId, 0, "tags.integrationId (0 is a value)");
+    check(bot.tags.premiumSubscriberRole === undefined,
+      "a tag the payload did not carry is not invented");
+
+    // Discord sends the marker tags as null-valued keys; each reads as true.
+    const markers: any = new Role(wire.client, GUILD_ID, roleData({
+      tags: { premium_subscriber: null, available_for_purchase: null,
+        guild_connections: null, subscription_listing_id: "950000000000000001" },
+    }));
+    eq(markers.tags.premiumSubscriberRole, true, "premium_subscriber reads true");
+    eq(markers.tags.availableForPurchase, true, "available_for_purchase reads true");
+    eq(markers.tags.guildConnections, true, "guild_connections reads true");
+    eq(markers.tags.subscriptionListingId, "950000000000000001",
+      "subscription_listing_id");
+
+    // A role with no tags payload answers null, as the reference does.
+    const plain: any = new Role(wire.client, GUILD_ID, roleData());
+    eq(plain.tags, null, "no tags reads null");
+
+    // A partial patch keeps the tags it did not carry and takes new ones.
+    bot._patch({ tags: { premium_subscriber: null } });
+    check(bot.tags.premiumSubscriberRole === true, "a patch replaces the tags");
+    eq(bot.tags.botId, undefined, "and drops the ones it did not carry");
+  });
+
+  await area("role-colors", () => {
+    const wire: any = wired();
+    const plain: any = new Role(wire.client, GUILD_ID, roleData());
+    eq(plain.colors, { primaryColor: 3447003, secondaryColor: null, tertiaryColor: null },
+      "a colour-only payload answers an object with null gradient stops");
+    eq(plain.colors.primaryColor, plain.color, "the primary is the role's colour");
+
+    const gradient: any = new Role(wire.client, GUILD_ID, roleData({
+      color: 0, colors: { primary_color: 11127295, secondary_color: 16759788,
+        tertiary_color: 16761760 },
+    }));
+    eq(gradient.colors.primaryColor, 11127295, "primary from colors");
+    eq(gradient.colors.secondaryColor, 16759788, "the first gradient stop");
+    eq(gradient.colors.tertiaryColor, 16761760, "the second gradient stop");
+
+    // A patch with colours moves them onto the object.
+    plain._patch({ colors: { primary_color: 1, secondary_color: 2, tertiary_color: null } });
+    eq(plain.colors.primaryColor, 1, "a patch updates the primary");
+    eq(plain.colors.secondaryColor, 2, "and the secondary");
+    eq(plain.colors.tertiaryColor, null, "a null stop reads null");
+  });
+
+  await area("role-flags", () => {
+    const wire: any = wired();
+    const flagged: any = new Role(wire.client, GUILD_ID, roleData({ flags: 1 }));
+    check(flagged.flags is RoleFlagsBitField, "flags are a RoleFlagsBitField");
+    eq(flagged.flags.bitfield, 1, "carrying the bit");
+    check(flagged.flags.has(RoleFlags.InPrompt), "the InPrompt bit reads set");
+
+    const plain: any = new Role(wire.client, GUILD_ID, roleData());
+    check(plain.flags is RoleFlagsBitField, "a payload with no flags still answers one");
+    eq(plain.flags.bitfield, 0, "with no bits set");
+
+    // The bitfield reads a number, a name, a list or another bitfield.
+    eq(new RoleFlagsBitField(1).bitfield, 1, "a number");
+    eq(new RoleFlagsBitField("InPrompt").bitfield, 1, "a name");
+    eq(new RoleFlagsBitField(["InPrompt"]).bitfield, 1, "a list");
+    eq(new RoleFlagsBitField(new RoleFlagsBitField(1)).bitfield, 1, "a bitfield");
+    eq(RoleFlagsBitField.resolve(0), 0, "resolve reads 0");
+    eq(RoleFlagsBitField.resolve("1"), 1, "resolve reads a numeric string");
+    check(RoleFlagsBitField.Flags === RoleFlags, "Flags names the enum");
+
+    // A patch moves the flags the frame carried.
+    flagged._patch({ flags: 0 });
+    eq(flagged.flags.bitfield, 0, "a patch with no flags clears them");
+  });
+
+  await area("role-guild-and-position", () => {
+    const wire: any = wired();
+    const role: any = new Role(wire.client, GUILD_ID, roleData());
+    eq(role.guild, null, "an uncached guild reads null");
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild",
+      roles: [] });
+    wire.client.guilds.set(GUILD_ID, guild);
+    check(role.guild === guild, "the guild resolves from the client's cache");
+    eq(role.rawPosition, 3, "rawPosition is the payload's position");
+    eq(role.position, 3, "and so is position");
+
+    // A patch with a position moves both.
+    role._patch({ position: 7 });
+    eq(role.rawPosition, 7, "a patch moves rawPosition");
+    eq(role.position, 7, "and position");
+  });
+
+  await area("role-permissions-in", () => {
+    const wire: any = wired();
+    const guild: any = new Guild(wire.client, { id: GUILD_ID, name: "The Guild",
+      roles: [everyoneData(PermissionFlagsBits.ViewChannel)] });
+    wire.client.guilds.set(GUILD_ID, guild);
+    const role: any = new Role(wire.client, GUILD_ID, roleData({
+      permissions: String(PermissionFlagsBits.ManageMessages),
+    }));
+
+    // With no overwrites the role holds its own permissions plus @everyone's.
+    const open: any = new TextChannel(wire.client, channelData([]));
+    wire.client.channels.set(open.id, open);
+    const base: any = role.permissionsIn(open);
+    check(base.has(PermissionFlagsBits.ManageMessages), "the role's own permission");
+    check(base.has(PermissionFlagsBits.ViewChannel), "and @everyone's");
+
+    // The channel's @everyone overwrite removes what it denies and adds what it
+    // allows; the role's own overwrite then acts on top of that.
+    const blocked: any = new TextChannel(wire.client, channelData([
+      { id: GUILD_ID, type: 0, allow: "0", deny: String(PermissionFlagsBits.ViewChannel) },
+      { id: ROLE_ID, type: 0, allow: String(PermissionFlagsBits.SendMessages),
+        deny: String(PermissionFlagsBits.ManageMessages) },
+    ]));
+    wire.client.channels.set(blocked.id, blocked);
+    const denied: any = role.permissionsIn(blocked);
+    eq(denied.has(PermissionFlagsBits.ViewChannel), false,
+      "@everyone's deny removes the view permission");
+    eq(denied.has(PermissionFlagsBits.ManageMessages), false,
+      "the role's own deny removes ManageMessages");
+    eq(denied.has(PermissionFlagsBits.SendMessages), true,
+      "and its own allow adds SendMessages");
+
+    // Another role's overwrite is not this role's.
+    const other: any = new TextChannel(wire.client, channelData([
+      { id: "930000000000000099", type: 0, allow: String(PermissionFlagsBits.SendMessages),
+        deny: "0" },
+    ]));
+    wire.client.channels.set(other.id, other);
+    eq(role.permissionsIn(other).has(PermissionFlagsBits.SendMessages), false,
+      "another role's overwrite is ignored");
+
+    // A member overwrite is not a role overwrite either.
+    const memberOw: any = new TextChannel(wire.client, channelData([
+      { id: "920000000000000001", type: 1, allow: String(PermissionFlagsBits.SendMessages),
+        deny: "0" },
+    ]));
+    wire.client.channels.set(memberOw.id, memberOw);
+    eq(role.permissionsIn(memberOw).has(PermissionFlagsBits.SendMessages), false,
+      "a member overwrite is ignored");
+
+    // The channel may be named by its id.
+    eq(role.permissionsIn(CHANNEL_ID).has(PermissionFlagsBits.ViewChannel), true,
+      "a channel id resolves the cached channel");
+    eq(role.permissionsIn("910000000000000099").bitfield, 0,
+      "an unknown channel reads 0 rather than throwing");
+
+    // Administrator is every permission, unless the caller asks the overwrites
+    // to be honoured.
+    const admin: any = new Role(wire.client, GUILD_ID, roleData({
+      permissions: String(PermissionFlagsBits.Administrator),
+    }));
+    check(admin.permissionsIn(blocked).has(PermissionFlagsBits.ViewChannel),
+      "Administrator is everything, whatever the overwrites say");
+    eq(admin.permissionsIn(blocked, false).has(PermissionFlagsBits.ViewChannel, false),
+      false, "checkAdmin: false honours the overwrites");
+  });
+
+  await area("role-equals", () => {
+    const wire: any = wired();
+    const one: any = new Role(wire.client, GUILD_ID, roleData());
+    const two: any = new Role(wire.client, GUILD_ID, roleData());
+    eq(one.equals(two), true, "two roles with the same fields are equal");
+    eq(one.equals(null), false, "nothing is not equal to a role");
+    eq(one.equals(undefined), false, "undefined is not equal either");
+
+    const renamed: any = new Role(wire.client, GUILD_ID, roleData({ name: "Other" }));
+    eq(one.equals(renamed), false, "a different name is not equal");
+    const moved: any = new Role(wire.client, GUILD_ID, roleData({ position: 9 }));
+    eq(one.equals(moved), false, "a different position is not equal");
+    const colored: any = new Role(wire.client, GUILD_ID, roleData({
+      colors: { primary_color: 1, secondary_color: 2, tertiary_color: 3 },
+    }));
+    eq(one.equals(colored), false, "different colours are not equal");
+    const stronger: any = new Role(wire.client, GUILD_ID, roleData({
+      permissions: String(PermissionFlagsBits.Administrator),
+    }));
+    eq(one.equals(stronger), false, "different permissions are not equal");
+    const emoji: any = new Role(wire.client, GUILD_ID, roleData({ unicode_emoji: "🔧" }));
+    eq(one.equals(emoji), false, "a different unicode emoji is not equal");
+  });
+
+  await area("wiring", () => {
+    check(Discord.RoleFlagsBitField === RoleFlagsBitField, "Discord.RoleFlagsBitField");
+    eq(RoleFlags.InPrompt, 1, "RoleFlags.InPrompt");
+  });
+}
