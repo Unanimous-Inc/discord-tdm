@@ -1,0 +1,232 @@
+// The reference's flag bitfields: the intent, message, channel, guild member,
+// system channel, thread member, activity, attachment, application and user
+// flag words, each as a BitField over the table Discord defines.
+//
+//   ../tandem/bin/tandem run tests/smoke.tdm -- tests/cases/345-bitfields.tdm
+//
+// discord.js hands a bot `IntentsBitField`, `MessageFlagsBitField`,
+// `ChannelFlagsBitField`, `GuildMemberFlagsBitField`,
+// `SystemChannelFlagsBitField`, `ThreadMemberFlagsBitField`,
+// `ActivityFlagsBitField`, `AttachmentFlagsBitField`,
+// `ApplicationFlagsBitField` and `UserFlagsBitField`: `Flags` is the table and
+// `resolve` takes a number, a name, a list of them or another bitfield. This
+// tree carried the tables without the classes, so a ported bot that wrote
+// `new IntentsBitField(["Guilds"])` or `MessageFlagsBitField.resolve("Ephemeral")`
+// got nothing. These areas pin the classes, their tables and the shared
+// refusal of an unknown name.
+
+import { area, check, eq } from "../support/harness.tdm";
+import {
+  IntentsBitField, MessageFlagsBitField, ChannelFlagsBitField,
+  GuildMemberFlagsBitField, SystemChannelFlagsBitField,
+  ThreadMemberFlagsBitField, ActivityFlagsBitField, AttachmentFlagsBitField,
+  ApplicationFlagsBitField, UserFlagsBitField,
+} from "../../src/structures.tdm";
+import {
+  GatewayIntentBits, MessageFlags, ChannelFlags, GuildMemberFlags,
+  SystemChannelFlags, ThreadMemberFlags, ActivityFlags, AttachmentFlags,
+  ApplicationFlags, UserFlags,
+} from "../../src/constants.tdm";
+import { Discord } from "../../src/index.tdm";
+
+export async fn run(): void {
+  await area("intents", () => {
+    check(IntentsBitField.Flags === GatewayIntentBits, "Flags is the intent table");
+    eq(new IntentsBitField(0).bitfield, 0, "no intents by default");
+    eq(new IntentsBitField().bitfield, 0, "the constructor defaults to 0");
+    eq(new IntentsBitField(["Guilds", "GuildMessages"]).bitfield, 513,
+      "two names read as one mask");
+    eq(new IntentsBitField([GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.MessageContent]).bitfield, 32771,
+      "the prefix every bot opens with");
+    check(new IntentsBitField(["Guilds"]).has(GatewayIntentBits.Guilds), "has the bit");
+    check(new IntentsBitField(["Guilds"]).any(GatewayIntentBits.GuildMembers) === false,
+      "and not the one beside it");
+
+    // The reference's two older spellings of the same bits.
+    eq(IntentsBitField.resolve("GuildBans"), 4, "GuildBans is GuildModeration");
+    eq(IntentsBitField.resolve("GuildEmojisAndStickers"), 8,
+      "GuildEmojisAndStickers is GuildExpressions");
+    eq(IntentsBitField.resolve("GuildPresences"), 256, "a name resolves to its bit");
+    eq(IntentsBitField.resolve("1"), 1, "a numeric string resolves to itself");
+    eq(IntentsBitField.resolve(new IntentsBitField(2)), 2, "a bitfield resolves to its bits");
+    eq(IntentsBitField.resolve(4), 4, "a number resolves to itself");
+  });
+
+  await area("message-flags", () => {
+    check(MessageFlagsBitField.Flags === MessageFlags, "Flags is the message flag table");
+    const flags: any = new MessageFlagsBitField(["Ephemeral", "SuppressEmbeds"]);
+    eq(flags.bitfield, 68, "Ephemeral and SuppressEmbeds");
+    check(flags.has(MessageFlags.Ephemeral), "has Ephemeral");
+    check(flags.has(MessageFlags.SuppressEmbeds), "has SuppressEmbeds");
+    check(flags.has(MessageFlags.HasThread) === false, "and not HasThread");
+    eq(new MessageFlagsBitField(MessageFlags.HasSnapshot).bitfield, 16384,
+      "a number through the constructor");
+    eq(MessageFlagsBitField.resolve("HasSnapshot"), 16384, "HasSnapshot by name");
+    eq(MessageFlagsBitField.resolve("ShouldShowLinkNotDiscordWarning"), 1024,
+      "ShouldShowLinkNotDiscordWarning");
+    eq(MessageFlagsBitField.resolve("FailedToMentionSomeRolesInThread"), 256,
+      "the reference name for the mention refusal");
+    eq(MessageFlagsBitField.resolve("FailedToMentionRoles"), 256,
+      "and this tree's older spelling of the same bit");
+    eq(flags.toArray().length, 2, "two bits read back");
+    eq(flags.toArray()[0], MessageFlags.SuppressEmbeds, "lowest bit first");
+    eq(flags.toArray()[1], MessageFlags.Ephemeral, "then the higher one");
+  });
+
+  await area("channel-flags", () => {
+    check(ChannelFlagsBitField.Flags === ChannelFlags, "Flags is the channel flag table");
+    eq(ChannelFlagsBitField.resolve("Pinned"), 2, "Pinned");
+    eq(ChannelFlagsBitField.resolve("RequireTag"), 16, "RequireTag");
+    eq(ChannelFlagsBitField.resolve("HideMediaDownloadOptions"), 32768,
+      "HideMediaDownloadOptions");
+    eq(ChannelFlagsBitField.resolve("IsSpoilerChannel"), 2097152, "IsSpoilerChannel");
+    eq(ChannelFlagsBitField.resolve("IsGuildResourceChannel"), 128,
+      "IsGuildResourceChannel");
+    const flags: any = new ChannelFlagsBitField(["Pinned"]);
+    check(flags.has(ChannelFlags.Pinned), "a list of one name");
+    flags.add(ChannelFlags.RequireTag);
+    eq(flags.bitfield, 18, "add sets the second bit");
+    flags.remove(ChannelFlags.Pinned);
+    eq(flags.bitfield, 16, "remove clears the first");
+    eq(flags.equals(16), true, "equals reads the mask");
+  });
+
+  await area("guild-member-flags", () => {
+    check(GuildMemberFlagsBitField.Flags === GuildMemberFlags,
+      "Flags is the guild member flag table");
+    eq(GuildMemberFlagsBitField.resolve("IsGuest"), 16, "IsGuest");
+    eq(GuildMemberFlagsBitField.resolve("CompletedOnboarding"), 2, "CompletedOnboarding");
+    eq(GuildMemberFlagsBitField.resolve("DmSettingsUpsellAcknowledged"), 512,
+      "the reference name of the upsell flag");
+    eq(GuildMemberFlagsBitField.resolve("DMSettingsUpsellAcknowledged"), 512,
+      "and this tree's older spelling of the same bit");
+    eq(GuildMemberFlagsBitField.resolve("AutoModQuarantinedGuildTag"), 1024,
+      "AutoModQuarantinedGuildTag");
+    const flags: any = new GuildMemberFlagsBitField([GuildMemberFlags.IsGuest,
+      GuildMemberFlags.AutoModQuarantinedGuildTag]);
+    eq(flags.bitfield, 1040, "IsGuest with the quarantined tag");
+  });
+
+  await area("system-channel-flags", () => {
+    check(SystemChannelFlagsBitField.Flags === SystemChannelFlags,
+      "Flags is the system channel flag table");
+    eq(SystemChannelFlagsBitField.resolve("SuppressJoinNotifications"), 1,
+      "SuppressJoinNotifications");
+    eq(SystemChannelFlagsBitField.resolve("SuppressPremiumSubscriptions"), 2,
+      "SuppressPremiumSubscriptions");
+    eq(SystemChannelFlagsBitField.resolve("SuppressGuildReminderNotifications"), 4,
+      "SuppressGuildReminderNotifications");
+    eq(SystemChannelFlagsBitField.resolve("SuppressRoleSubscriptionPurchaseNotificationReplies"),
+      32, "the role subscription reply flag");
+    const quiet: any = new SystemChannelFlagsBitField(["SuppressJoinNotifications",
+      "SuppressJoinNotificationReplies"]);
+    eq(quiet.bitfield, 9, "a guild that keeps its joins to itself");
+    check(quiet.has(SystemChannelFlags.SuppressJoinNotificationReplies), "and reads it back");
+  });
+
+  await area("thread-member-flags", () => {
+    check(ThreadMemberFlagsBitField.Flags === ThreadMemberFlags,
+      "Flags is the thread member flag table");
+    eq(ThreadMemberFlagsBitField.resolve("HasInteracted"), 1, "HasInteracted");
+    eq(ThreadMemberFlagsBitField.resolve("AllMessages"), 2, "AllMessages");
+    eq(ThreadMemberFlagsBitField.resolve("OnlyMentions"), 4, "OnlyMentions");
+    eq(ThreadMemberFlagsBitField.resolve("NoMessages"), 8, "NoMessages");
+    eq(new ThreadMemberFlagsBitField(["NoMessages"]).bitfield, 8, "through the constructor");
+  });
+
+  await area("activity-flags", () => {
+    check(ActivityFlagsBitField.Flags === ActivityFlags, "Flags is the activity flag table");
+    eq(ActivityFlagsBitField.resolve("Instance"), 1, "Instance");
+    eq(ActivityFlagsBitField.resolve("Join"), 2, "Join");
+    eq(ActivityFlagsBitField.resolve("JoinRequest"), 8, "JoinRequest");
+    eq(ActivityFlagsBitField.resolve("PartyPrivacyFriends"), 64, "PartyPrivacyFriends");
+    eq(ActivityFlagsBitField.resolve("Embedded"), 256, "Embedded");
+    const flags: any = new ActivityFlagsBitField(["Join", "Spectate", "JoinRequest"]);
+    eq(flags.bitfield, 14, "a joinable and watchable activity");
+  });
+
+  await area("attachment-flags", () => {
+    check(AttachmentFlagsBitField.Flags === AttachmentFlags,
+      "Flags is the attachment flag table");
+    eq(AttachmentFlagsBitField.resolve("IsClip"), 1, "IsClip");
+    eq(AttachmentFlagsBitField.resolve("IsThumbnail"), 2, "IsThumbnail");
+    eq(AttachmentFlagsBitField.resolve("IsRemix"), 4, "IsRemix");
+    eq(AttachmentFlagsBitField.resolve("IsSpoiler"), 8, "IsSpoiler");
+    eq(AttachmentFlagsBitField.resolve("IsAnimated"), 32, "IsAnimated");
+    const flags: any = new AttachmentFlagsBitField(["IsSpoiler", "IsAnimated"]);
+    eq(flags.bitfield, 40, "a spoiler animation");
+  });
+
+  await area("application-flags", () => {
+    check(ApplicationFlagsBitField.Flags === ApplicationFlags,
+      "Flags is the application flag table");
+    eq(ApplicationFlagsBitField.resolve("EmbeddedReleased"), 2, "EmbeddedReleased");
+    eq(ApplicationFlagsBitField.resolve("GroupDMCreate"), 16, "GroupDMCreate");
+    eq(ApplicationFlagsBitField.resolve("ApplicationAutoModerationRuleCreateBadge"), 64,
+      "ApplicationAutoModerationRuleCreateBadge");
+    eq(ApplicationFlagsBitField.resolve("GatewayPresence"), 4096, "GatewayPresence");
+    eq(ApplicationFlagsBitField.resolve("GatewayMessageContent"), 262144,
+      "GatewayMessageContent");
+    eq(ApplicationFlagsBitField.resolve("ApplicationCommandBadge"), 8388608,
+      "ApplicationCommandBadge");
+    const verified: any = new ApplicationFlagsBitField(["GatewayPresence",
+      "GatewayPresenceLimited", "GatewayGuildMembers", "GatewayGuildMembersLimited"]);
+    eq(verified.bitfield, 61440, "the four uncapped gateway flags");
+  });
+
+  await area("user-flags", () => {
+    check(UserFlagsBitField.Flags === UserFlags, "Flags is the user flag table");
+    eq(UserFlagsBitField.resolve("Staff"), 1, "Staff");
+    eq(UserFlagsBitField.resolve("MFASMS"), 16, "MFASMS");
+    eq(UserFlagsBitField.resolve("HasUnreadUrgentMessages"), 8192,
+      "HasUnreadUrgentMessages");
+    eq(UserFlagsBitField.resolve("ActiveDeveloper"), 4194304, "ActiveDeveloper");
+    eq(UserFlagsBitField.resolve("Quarantined"), 17592186044416, "Quarantined, bit 44");
+    eq(UserFlagsBitField.resolve("Collaborator"), 1125899906842624,
+      "Collaborator, bit 50");
+    eq(UserFlagsBitField.resolve("RestrictedCollaborator"), 2251799813685248,
+      "RestrictedCollaborator, bit 51");
+    const staff: any = new UserFlagsBitField([UserFlags.Staff, UserFlags.Collaborator]);
+    check(staff.has(UserFlags.Collaborator), "a high bit survives toArray and has");
+    eq(staff.toArray().length, 2, "two bits, above 2^50");
+  });
+
+  await area("refusals", () => {
+    // Every table refuses a name it does not carry, saying which bitfield
+    // refused it; the shared resolver keeps that message for each one.
+    let message: string = "";
+    try { MessageFlagsBitField.resolve("NotAMessageFlag"); } catch (e) { message = String(e); }
+    check(message.indexOf("message flags") === 0, "message flags names itself: " + message);
+    check(message.indexOf("NotAMessageFlag") > 0, "and the name it refused");
+
+    message = "";
+    try { IntentsBitField.resolve("NotAnIntent"); } catch (e) { message = String(e); }
+    check(message.indexOf("intents") === 0, "intents names itself: " + message);
+
+    message = "";
+    try { new UserFlagsBitField(true); } catch (e) { message = String(e); }
+    check(message.indexOf("cannot read") > 0, "a boolean is not a flag: " + message);
+  });
+
+  await area("wiring", () => {
+    check(Discord.IntentsBitField === IntentsBitField, "Discord.IntentsBitField");
+    check(Discord.MessageFlagsBitField === MessageFlagsBitField,
+      "Discord.MessageFlagsBitField");
+    check(Discord.ChannelFlagsBitField === ChannelFlagsBitField,
+      "Discord.ChannelFlagsBitField");
+    check(Discord.GuildMemberFlagsBitField === GuildMemberFlagsBitField,
+      "Discord.GuildMemberFlagsBitField");
+    check(Discord.SystemChannelFlagsBitField === SystemChannelFlagsBitField,
+      "Discord.SystemChannelFlagsBitField");
+    check(Discord.ThreadMemberFlagsBitField === ThreadMemberFlagsBitField,
+      "Discord.ThreadMemberFlagsBitField");
+    check(Discord.ActivityFlagsBitField === ActivityFlagsBitField,
+      "Discord.ActivityFlagsBitField");
+    check(Discord.AttachmentFlagsBitField === AttachmentFlagsBitField,
+      "Discord.AttachmentFlagsBitField");
+    check(Discord.ApplicationFlagsBitField === ApplicationFlagsBitField,
+      "Discord.ApplicationFlagsBitField");
+    check(Discord.UserFlagsBitField === UserFlagsBitField, "Discord.UserFlagsBitField");
+  });
+}
