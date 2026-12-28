@@ -6,7 +6,7 @@ Tandem's own vocabulary, for people writing Tandem bots who would rather not
 carry TypeScript and a `node_modules` tree.
 
 **Docs status:** documents discord-tdm against Tandem 4.13.0, checked against
-the tree at `3980708`. `./tools/parity-count.sh --check` holds every number in
+the tree at `07272ab`. `./tools/parity-count.sh --check` holds every number in
 [Parity with discord.js](#parity-with-discordjs) to `src/` and `tests/`, so a
 stale count fails a command rather than misinforming a reader. The counts are
 derived, not hand-edited: after changing `src/` or `tests/`, run
