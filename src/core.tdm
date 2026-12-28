@@ -635,6 +635,32 @@ export class BitField {
   }
 }
 
+// Read a bits argument against one flag table, the way discord.js's
+// `BitField.resolve` does: another bitfield, a list of them, a number, or a
+// flag name out of the table, and a refusal for anything else. `label` names
+// the table in the refusal ("role flags") and `noun` one flag ("role flag");
+// a table whose noun starts with a vowel passes "an" as the article.
+export fn resolveFlagBits(flags: any, bits: any, label: string, noun: string,
+    article: string = "a"): number {
+  if (bits is BitField) { return bits.bitfield; }
+  if (Array.isArray(bits)) {
+    let out: number = 0;
+    for (const bit of bits) {
+      out = bitOr(out, resolveFlagBits(flags, bit, label, noun, article));
+    }
+    return out;
+  }
+  if (kind bits === "number") { return bits; }
+  if (kind bits === "string") {
+    if (flags[bits] !== undefined) { return flags[bits]; }
+    const number: number = Number(bits);
+    if (number === number) { return number; }
+    throw label + ": '" + bits + "' is not " + article + " " + noun +
+      " name or a bitfield number";
+  }
+  throw label + ": cannot read " + String(bits) + " as " + article + " " + noun;
+}
+
 // ---- Emitter --------------------------------------------------------------
 
 export class Emitter {

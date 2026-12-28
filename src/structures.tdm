@@ -6,7 +6,7 @@
 
 import { Routes, REST } from "./rest.tdm";
 import { Collection, SnowflakeUtil, parseTimestamp, optional, hasKey, present, bitOr,
-  bitRemove, resolveColor, parseEmoji, BitField }
+  bitRemove, resolveColor, parseEmoji, BitField, resolveFlagBits }
   from "./core.tdm";
 import { PermissionsBitField, PermissionOverwrites } from "./permissions.tdm";
 import { ChannelType, MessageFlags, ComponentType, ChannelFlags, PermissionFlagsBits,
@@ -578,21 +578,7 @@ export class RoleFlagsBitField extends BitField {
   }
 
   static resolve(bits: any): number {
-    if (bits is BitField) { return bits.bitfield; }
-    if (Array.isArray(bits)) {
-      let out: number = 0;
-      for (const bit of bits) { out = bitOr(out, RoleFlagsBitField.resolve(bit)); }
-      return out;
-    }
-    if (kind bits === "number") { return bits; }
-    if (kind bits === "string") {
-      const named: any = RoleFlags;
-      if (named[bits] !== undefined) { return named[bits]; }
-      const number: number = Number(bits);
-      if (number === number) { return number; }
-      throw "role flags: '" + bits + "' is not a role flag name or a bitfield number";
-    }
-    throw "role flags: cannot read " + String(bits) + " as a role flag";
+    return resolveFlagBits(RoleFlags, bits, "role flags", "role flag");
   }
 }
 
@@ -4578,21 +4564,7 @@ export class InviteFlagsBitField extends BitField {
   }
 
   static resolve(bits: any): number {
-    if (bits is BitField) { return bits.bitfield; }
-    if (Array.isArray(bits)) {
-      let out: number = 0;
-      for (const bit of bits) { out = bitOr(out, InviteFlagsBitField.resolve(bit)); }
-      return out;
-    }
-    if (kind bits === "number") { return bits; }
-    if (kind bits === "string") {
-      const named: any = InviteFlags;
-      if (named[bits] !== undefined) { return named[bits]; }
-      const number: number = Number(bits);
-      if (number === number) { return number; }
-      throw "invite flags: '" + bits + "' is not an invite flag name or a bitfield number";
-    }
-    throw "invite flags: cannot read " + String(bits) + " as an invite flag";
+    return resolveFlagBits(InviteFlags, bits, "invite flags", "invite flag", "an");
   }
 }
 
@@ -7570,21 +7542,7 @@ export class SKUFlagsBitField extends BitField {
   }
 
   static resolve(bits: any): number {
-    if (bits is BitField) { return bits.bitfield; }
-    if (Array.isArray(bits)) {
-      let out: number = 0;
-      for (const bit of bits) { out = bitOr(out, SKUFlagsBitField.resolve(bit)); }
-      return out;
-    }
-    if (kind bits === "number") { return bits; }
-    if (kind bits === "string") {
-      const named: any = SKUFlags;
-      if (named[bits] !== undefined) { return named[bits]; }
-      const number: number = Number(bits);
-      if (number === number) { return number; }
-      throw "sku flags: '" + bits + "' is not a SKU flag name or a bitfield number";
-    }
-    throw "sku flags: cannot read " + String(bits) + " as a SKU flag";
+    return resolveFlagBits(SKUFlags, bits, "sku flags", "SKU flag");
   }
 }
 
