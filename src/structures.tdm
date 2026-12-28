@@ -7162,6 +7162,51 @@ export class ThreadMember {
     this.hasFlags = data.flags !== undefined && data.flags !== null;
     this.member = data.member ?? null;
   }
+
+  // The reference's name for the join time, beside the tree's camelCase field,
+  // as the Date form of it: null when the payload carried no join timestamp.
+  get joinedTimestamp(): number { return this.joinTimestamp; }
+  get joinedAt(): any {
+    return this.joinTimestamp === 0 ? null : new Date(this.joinTimestamp);
+  }
+
+  // A member the payload gave no flags for is partial.
+  get partial(): boolean { return !this.hasFlags; }
+
+  // The user behind the member, out of the client's user cache; null when the
+  // member is not attached to a thread or the user is not cached.
+  get user(): any {
+    if (this.client === null || this.client === undefined) { return null; }
+    const cached: any = this.client.users.get(this.userId);
+    return cached === undefined ? null : cached;
+  }
+
+  // The guild member the payload carried, or the one the thread's guild has
+  // cached for this user.
+  get guildMember(): any {
+    if (this.member !== null && this.member !== undefined) { return this.member; }
+    if (this.thread === null || this.thread === undefined) { return null; }
+    const guild: any = this.thread.guild;
+    if (guild === null || guild === undefined) { return null; }
+    const cached: any = guild.members.get(this.userId);
+    return cached === undefined ? null : cached;
+  }
+
+  // A member can be managed in a thread the bot can still edit that is not
+  // archived, as the reference answers it.
+  get manageable(): boolean {
+    if (this.thread === null || this.thread === undefined) { return false; }
+    return !this.thread.archived && this.thread.editable;
+  }
+
+  // Taking this member off the thread is the thread's own member route, and
+  // the call answers the member it removed.
+  remove(): ThreadMember {
+    if (this.thread !== null && this.thread !== undefined) {
+      this.thread.members.remove(this.userId);
+    }
+    return this;
+  }
 }
 
 // discord.js's trigger-metadata setters each spread the metadata that is already
