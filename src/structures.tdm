@@ -3129,6 +3129,10 @@ export class MessageReaction {
       this.countDetails = reactionCountDetails(data);
     }
   }
+
+  // Reacting with the emoji this reaction is for is the message's own call:
+  // the route, the identifier and the `@me` are the same either way.
+  react(): any { return this.message.react(this.emoji); }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
