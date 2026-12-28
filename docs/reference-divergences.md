@@ -398,3 +398,11 @@ payloads.
 - **Why:** both spellings were already public here (`User` and `GuildMember` flags are read by name through `resolve`), and dropping one would break a bot that wrote it; a second key on the same bit costs nothing and keeps the reference's names working.
 - **What the case pins:** `tests/cases/345-bitfields.tdm`, areas `intents`, `message-flags` and `guild-member-flags` — the two names on each of the three pairs resolve to the same bit.
 - **If you change it:** remove the older spelling only when nothing in `src/`, `tests/` or the README names it, and say so in the same pull request.
+
+## `thread.joined` reads the member cache this tree fills by asking
+
+- **The reference:** `ThreadChannel#joined` is `members.cache.has(client.user.id)`, and that cache is filled by the gateway's `THREAD_MEMBERS_UPDATE` frames; a bot that has connected sees its own membership without asking.
+- **This tree:** the same cache and the same field, but nothing reads thread member frames, so `joined` answers true only after `thread.members.fetch()`, `fetchMe()`, `thread.join()` or `fetchMember()` has put the bot's own member in the cache, and false until then; `thread.leave()` and `thread.members.remove(id)` clear it. `thread.members` is one manager per channel so the cache survives between calls.
+- **Why:** a `joined` that guessed from the guild member's state would be wrong in a private thread the bot was never added to; an honest empty cache answers "not known to be joined" rather than inventing a membership.
+- **What the case pins:** `tests/cases/355-thread-state.tdm`, area `thread-joined` — a fresh thread reads false, `fetchMe()` makes it true, `leave()` false again and `join()` true.
+- **If you change it:** fill the cache from `THREAD_MEMBERS_UPDATE` first, and keep the four calls that fill it today.

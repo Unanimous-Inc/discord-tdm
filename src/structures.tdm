@@ -2087,6 +2087,12 @@ export class ThreadChannel extends TextChannel {
   memberCount: number = 0;
   threadMetadata: any = null;
   appliedTags: string[] = [];
+  // Only a private thread can be made invitable, so any other thread answers
+  // null, the way discord.js reads `thread_metadata.invitable`; the total is
+  // the count Discord sends beside the message count, null when it does not.
+  invitable: any = null;
+  totalMessageSent: any = null;
+  _members: any = null;
 
   constructor(client: any, data: any) {
     super(client, data);
@@ -2095,13 +2101,18 @@ export class ThreadChannel extends TextChannel {
     this.memberCount = optional(data, "member_count", 0);
     this.threadMetadata = optional(data, "thread_metadata", null);
     this.appliedTags = optional(data, "applied_tags", []);
+    this.totalMessageSent = optional(data, "total_message_sent", null);
     if (this.threadMetadata !== null) {
       this.archived = optional(this.threadMetadata, "archived", false);
       this.locked = optional(this.threadMetadata, "locked", false);
       this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
       this.archiveTimestamp = parseTimestamp(
         optional(this.threadMetadata, "archive_timestamp", null));
+      if (this.type === ChannelType.PrivateThread) {
+        this.invitable = optional(this.threadMetadata, "invitable", false);
+      }
     }
+    this._members = new ThreadMemberManager(client, this.id, this);
   }
 
   // When the thread was archived, as the reference answers it: the payload's
@@ -2120,6 +2131,9 @@ export class ThreadChannel extends TextChannel {
     if (present(data, "message_count")) { this.messageCount = data.message_count; }
     if (present(data, "member_count")) { this.memberCount = data.member_count; }
     if (present(data, "applied_tags")) { this.appliedTags = data.applied_tags; }
+    if (present(data, "total_message_sent")) {
+      this.totalMessageSent = data.total_message_sent;
+    }
     if (present(data, "thread_metadata")) {
       this.threadMetadata = data.thread_metadata;
       this.archived = optional(this.threadMetadata, "archived", false);
@@ -2127,6 +2141,9 @@ export class ThreadChannel extends TextChannel {
       this.autoArchiveDuration = optional(this.threadMetadata, "auto_archive_duration", 0);
       this.archiveTimestamp = parseTimestamp(
         optional(this.threadMetadata, "archive_timestamp", null));
+      if (this.type === ChannelType.PrivateThread) {
+        this.invitable = optional(this.threadMetadata, "invitable", false);
+      }
     }
   }
 
@@ -2173,7 +2190,7 @@ export class ThreadChannel extends TextChannel {
   fetchMember(userId: string): ThreadMember {
     const data: any = this.client.rest.get(
       Routes.channelThreadMember(this.id, userId));
-    return new ThreadMember(data);
+    return this.members._wrap(data);
   }
 
 
@@ -2220,10 +2237,117 @@ export class ThreadChannel extends TextChannel {
 
   // The thread's members as the reference hands them over: an object with add,
   // remove, fetch and fetchMe rather than four names on the channel.
-  get members(): ThreadMemberManager { return new ThreadMemberManager(this.client, this.id); }
+  get members(): ThreadMemberManager { return this._members; }
 
-  join(): any { return this.client.rest.put(Routes.channelThreadMember(this.id, "@me")); }
-  leave(): any { return this.client.rest.delete(Routes.channelThreadMember(this.id, "@me")); }
+  // The bot's own membership of the thread: whether its member is in the
+  // member cache this manager keeps, which a fetch, a join or a leave moves.
+  get joined(): boolean {
+    if (this.client.user === null || this.client.user === undefined) { return false; }
+    return this.members.cache.has(this.client.user.id);
+  }
+
+  // The bot's own guild member, which is who every "may the client act here"
+  // question is asked about; null when the guild or the member is not cached.
+  _botMember(): any {
+    const guild: any = this.guild;
+    if (guild === null || guild === undefined) { return null; }
+    return guild.me;
+  }
+
+  // Whether the bot may edit the thread's name, archive state and archive
+  // duration: its own thread, or one the bot can manage.
+  get editable(): boolean {
+    if (this.client.user === null || this.client.user === undefined) { return false; }
+    if (this.ownerId === this.client.user.id &&
+        (this.type !== ChannelType.PrivateThread || this.joined)) {
+      return true;
+    }
+    return this.manageable;
+  }
+
+  // Whether the bot may manage the thread - delete it, edit its slow mode or
+  // lock it. Administrator answers yes even while the bot is timed out.
+  get manageable(): boolean {
+    const me: any = this._botMember();
+    if (me === null) { return false; }
+    const permissions: PermissionsBitField = this.permissionsFor(me);
+    if (permissions.has(PermissionFlagsBits.Administrator, false)) { return true; }
+    return me.communicationDisabledUntilTimestamp < Date.now() &&
+      permissions.has(PermissionFlagsBits.ManageThreads, false);
+  }
+
+  // Whether the bot may join: not archived, not already in it, and holding
+  // Manage Threads for a private thread or View Channel for any other.
+  get joinable(): boolean {
+    if (this.archived || this.joined) { return false; }
+    const me: any = this._botMember();
+    if (me === null) { return false; }
+    const permission: number = this.type === ChannelType.PrivateThread
+      ? PermissionFlagsBits.ManageThreads : PermissionFlagsBits.ViewChannel;
+    return this.permissionsFor(me).has(permission, false);
+  }
+
+  // Whether the bot can see the thread: the guild's owner always can.
+  get viewable(): boolean {
+    if (this.client.user === null || this.client.user === undefined) { return false; }
+    const guild: any = this.guild;
+    if (guild !== null && guild !== undefined &&
+        guild.ownerId === this.client.user.id) { return true; }
+    const me: any = this._botMember();
+    if (me === null) { return false; }
+    return this.permissionsFor(me).has(PermissionFlagsBits.ViewChannel, false);
+  }
+
+  // Whether the bot can send in the thread: an archived and locked thread needs
+  // Manage Threads, a private thread needs membership or Manage Threads, and a
+  // timed-out bot cannot send at all.
+  get sendable(): boolean {
+    const me: any = this._botMember();
+    if (me === null) { return false; }
+    const permissions: PermissionsBitField = this.permissionsFor(me);
+    if (permissions.has(PermissionFlagsBits.Administrator, false)) { return true; }
+    return !(this.archived && this.locked && !this.manageable) &&
+      (this.type !== ChannelType.PrivateThread || this.joined || this.manageable) &&
+      permissions.has(PermissionFlagsBits.SendMessagesInThreads, false) &&
+      me.communicationDisabledUntilTimestamp < Date.now();
+  }
+
+  // Whether the bot can unarchive: an archived thread it can send in, and a
+  // locked one only with Manage Threads.
+  get unarchivable(): boolean {
+    return this.archived && this.sendable && (!this.locked || this.manageable);
+  }
+
+  // The guild members behind the thread's cached thread members, keyed the same
+  // way: a member the payload carried no guild member for reads null.
+  get guildMembers(): Collection {
+    const out: Collection = new Collection();
+    for (const key of this.members.cache.keys()) {
+      const member: any = this.members.cache.get(key);
+      out.set(key, member.guildMember);
+    }
+    return out;
+  }
+
+  join(): any {
+    const data: any = this.client.rest.put(
+      Routes.channelThreadMember(this.id, "@me"));
+    if (this.client.user !== null && this.client.user !== undefined) {
+      this.members._wrap({ user_id: this.client.user.id,
+        join_timestamp: new Date().toISOString(), flags: 0 });
+    }
+    return data;
+  }
+
+  leave(): any {
+    const data: any = this.client.rest.delete(
+      Routes.channelThreadMember(this.id, "@me"));
+    if (this.client.user !== null && this.client.user !== undefined) {
+      this.members.cache.delete(this.client.user.id);
+    }
+    return data;
+  }
+
   fetchMembers(): any { return this.client.rest.get(Routes.channelThreadMembers(this.id)); }
 }
 
@@ -7064,41 +7188,60 @@ export class GuildForumThreadManager extends ThreadManager {
 export class ThreadMemberManager {
   client: any;
   channelId: string;
+  thread: any;
+  // What this manager has been told about the thread's members: every fetch,
+  // a join and a leave. discord.js fills its own cache from the gateway's
+  // thread member events, which this tree does not read, so the cache holds
+  // what a caller asked for and `ThreadChannel#joined` reads it.
+  cache: Collection = new Collection();
 
-  constructor(client: any, channelId: string) {
+  constructor(client: any, channelId: string, thread: any = null) {
     this.client = client;
     this.channelId = channelId;
+    this.thread = thread;
+  }
+
+  _wrap(raw: any): ThreadMember {
+    const member: ThreadMember = new ThreadMember(raw, this.thread);
+    this.cache.set(member.userId, member);
+    return member;
   }
 
   // Adding a member is a PUT with no body: the route names both.
   add(userId: string): any {
-    return this.client.rest.put(
+    const data: any = this.client.rest.put(
       Routes.channelThreadMember(this.channelId, userId));
+    if (data !== null && data !== undefined && hasKey(data, "user_id")) {
+      this._wrap(data);
+    }
+    return data;
   }
 
   remove(userId: string): any {
-    return this.client.rest.delete(
+    const data: any = this.client.rest.delete(
       Routes.channelThreadMember(this.channelId, userId));
+    this.cache.delete(userId);
+    return data;
   }
 
   // One member by id, or every member of the thread keyed by user id.
   fetch(userId: string = ""): any {
     if (userId !== "") {
-      return new ThreadMember(this.client.rest.get(
+      return this._wrap(this.client.rest.get(
         Routes.channelThreadMember(this.channelId, userId)));
     }
     const data: any = this.client.rest.get(
       Routes.channelThreadMembers(this.channelId));
     const out: Collection = new Collection();
     for (const raw of data ?? []) {
-      const member = new ThreadMember(raw);
+      const member = this._wrap(raw);
       out.set(member.userId, member);
     }
     return out;
   }
 
   fetchMe(): ThreadMember {
-    return new ThreadMember(this.client.rest.get(
+    return this._wrap(this.client.rest.get(
       Routes.channelThreadMember(this.channelId, "@me")));
   }
 }
@@ -7109,13 +7252,67 @@ export class ThreadMember {
   joinTimestamp: number;
   flags: number;
   member: any;
+  thread: any;
+  client: any;
+  // Whether the payload carried a flags word: discord.js's ThreadMember is
+  // partial when it has none, and the tree's `flags` reads 0 there rather than
+  // being null, so the presence of the key is what tells the two apart.
+  hasFlags: boolean;
 
-  constructor(data: any) {
+  constructor(data: any, thread: any = null) {
+    this.thread = thread;
+    this.client = thread === null || thread === undefined ? null : thread.client;
     this.id = data.id ?? "";
     this.userId = data.user_id ?? "";
     this.joinTimestamp = parseTimestamp(data.join_timestamp ?? null);
     this.flags = data.flags ?? 0;
+    this.hasFlags = data.flags !== undefined && data.flags !== null;
     this.member = data.member ?? null;
+  }
+
+  // The reference's name for the join time, beside the tree's camelCase field,
+  // as the Date form of it: null when the payload carried no join timestamp.
+  get joinedTimestamp(): number { return this.joinTimestamp; }
+  get joinedAt(): any {
+    return this.joinTimestamp === 0 ? null : new Date(this.joinTimestamp);
+  }
+
+  // A member the payload gave no flags for is partial.
+  get partial(): boolean { return !this.hasFlags; }
+
+  // The user behind the member, out of the client's user cache; null when the
+  // member is not attached to a thread or the user is not cached.
+  get user(): any {
+    if (this.client === null || this.client === undefined) { return null; }
+    const cached: any = this.client.users.get(this.userId);
+    return cached === undefined ? null : cached;
+  }
+
+  // The guild member the payload carried, or the one the thread's guild has
+  // cached for this user.
+  get guildMember(): any {
+    if (this.member !== null && this.member !== undefined) { return this.member; }
+    if (this.thread === null || this.thread === undefined) { return null; }
+    const guild: any = this.thread.guild;
+    if (guild === null || guild === undefined) { return null; }
+    const cached: any = guild.members.get(this.userId);
+    return cached === undefined ? null : cached;
+  }
+
+  // A member can be managed in a thread the bot can still edit that is not
+  // archived, as the reference answers it.
+  get manageable(): boolean {
+    if (this.thread === null || this.thread === undefined) { return false; }
+    return !this.thread.archived && this.thread.editable;
+  }
+
+  // Taking this member off the thread is the thread's own member route, and
+  // the call answers the member it removed.
+  remove(): ThreadMember {
+    if (this.thread !== null && this.thread !== undefined) {
+      this.thread.members.remove(this.userId);
+    }
+    return this;
   }
 }
 
