@@ -22,7 +22,6 @@ import { Discord } from "../../src/index.tdm";
 
 const GUILD_ID = "900000000000000001";
 const ROLE_ID = "930000000000000001";
-const EVERYONE_ID = "930000000000000002";
 const CHANNEL_ID = "910000000000000001";
 
 fn wired(): any {
@@ -44,8 +43,9 @@ fn roleData(extra: any = null): any {
   return out;
 }
 
+// The @everyone role's id is the guild's own id, as Discord keys it.
 fn everyoneData(permissions: number): any {
-  return { id: EVERYONE_ID, name: "@everyone", color: 0, hoist: false,
+  return { id: GUILD_ID, name: "@everyone", color: 0, hoist: false,
     position: 0, permissions: String(permissions), managed: false,
     mentionable: false };
 }
@@ -214,8 +214,8 @@ export async fn run(): void {
     }));
     check(admin.permissionsIn(blocked).has(PermissionFlagsBits.ViewChannel),
       "Administrator is everything, whatever the overwrites say");
-    eq(admin.permissionsIn(blocked, false).has(PermissionFlagsBits.ViewChannel), false,
-      "checkAdmin: false honours the overwrites");
+    eq(admin.permissionsIn(blocked, false).has(PermissionFlagsBits.ViewChannel, false),
+      false, "checkAdmin: false honours the overwrites");
   });
 
   await area("role-equals", () => {
