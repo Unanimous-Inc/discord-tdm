@@ -3115,6 +3115,20 @@ export class MessageReaction {
   // A reaction whose payload carried no count is partial, as the reference
   // answers it: `count` is the one part of a reaction Discord can leave out.
   get partial(): boolean { return this.count === null; }
+
+  // A partial frame - a reaction added or removed, a re-read of the message -
+  // moves the fields it carries and keeps the ones it leaves out.
+  _patch(data: any): void {
+    this.raw = data;
+    if (present(data, "emoji")) { this.emoji = new Emoji(data.emoji); }
+    if (present(data, "count")) { this.count = data.count; }
+    if (present(data, "me")) { this.me = data.me === true; }
+    if (present(data, "me_burst")) { this.meBurst = data.me_burst === true; }
+    if (present(data, "burst_colors")) { this.burstColors = data.burst_colors; }
+    if (present(data, "count_details")) {
+      this.countDetails = reactionCountDetails(data);
+    }
+  }
 }
 
 // Who reacted, as the reference asks it: `reaction.users.fetch({ limit, after })`
