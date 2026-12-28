@@ -609,6 +609,17 @@ when the filename starts with `SPOILER_`, and `height`/`width` are `null` rather
 than 0 for a file with no dimensions. A sticker in a message carries no `type`, so it reads
 as a standard sticker (1) unless it names a guild.
 
+A voice message's attachment carries its own fields, and every attachment
+answers a bitfield and a plain object:
+
+```tandem
+file.duration;   // duration_secs: the length in seconds, or null
+file.waveform;   // the sampled waveform, or null
+file.title;      // the title Discord rewrote the name into, or null
+file.flags;      // AttachmentFlagsBitField: file.flags.has(AttachmentFlags.IsClip)
+file.toJSON();   // every field above, flags as a number and spoiler as the test
+```
+
 Sending a file is `files:` on the options, and it goes as multipart with the
 payload in its own part:
 
