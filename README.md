@@ -35,17 +35,17 @@ on any of them is the same one-line option.
 
 ## Requirements
 
-- The Tandem compiler, 4.12.0 or newer. Install the latest release with the
-  one-script installer:
+- The Tandem compiler, 4.13.0 (the current release; Tandem is rolling release
+  and the latest is the supported one). Install it with the release's
+  `install.sh`:
 
   ```sh
   curl -fsSL https://github.com/Unanimous-Inc/tandem/releases/latest/download/install.sh | sh
   ```
 
-  or build `../tandem/bin/tandem` with `make` there. Tandem is rolling release:
-  there is no LTS, and the latest release is the only supported version. This
-  tree is documented against 4.13.0, and CI builds the `v4.13.0` tag; a unit
-  that needs a newer compiler moves the pin in its own commit.
+  or build `../tandem/bin/tandem` with `make` from a checkout. This tree is
+  documented against 4.13.0, and CI builds the `v4.13.0` tag; a unit that
+  needs a newer compiler moves the pin in its own commit.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
