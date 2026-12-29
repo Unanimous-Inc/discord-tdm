@@ -9,12 +9,11 @@ prints when it does not.
 
 - A Linux x86-64 machine, or macOS on Apple silicon or Intel. There is no
   Windows build; on Windows run Tandem inside WSL.
-- The Tandem compiler (4.12.0 or newer; the latest release is 4.13.0). Tandem
-  is rolling release, so the latest is the only supported version.
+- The latest Tandem release (4.13.0; Tandem is rolling release, so the latest
+  is the only supported version).
 - A Discord account, and permission to add a bot to a server you own.
 
-You do not need Node, Bun, npm or Python: the library and the compiler have no
-package manager between them.
+You do not need Node, Bun, npm or Python.
 
 ## 2. Install Tandem
 
@@ -22,6 +21,9 @@ package manager between them.
 curl -fsSL https://github.com/Unanimous-Inc/tandem/releases/latest/download/install.sh | sh
 tandem --version
 ```
+
+The Linux release carries its own clang and linker; the macOS release uses the
+Xcode command-line tools' clang.
 
 Or build it from a checkout (needs a C compiler and `make`; compiling a
 program also needs `clang` and `lld` today, on Arch
@@ -53,6 +55,9 @@ Keep the token out of the file. Put it in the environment instead:
 ```sh
 export DISCORD_TOKEN='paste-the-token-here'
 ```
+
+Tandem loads a project `.env` at start-up, so putting `DISCORD_TOKEN=...` in a
+git-ignored `.env` also works.
 
 Never commit it, and never paste it into a message, an issue or a screenshot. If
 it has ever been in a file that went into git, reset it in the portal — the old
