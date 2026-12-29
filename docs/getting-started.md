@@ -7,15 +7,26 @@ prints when it does not.
 
 ## 1. What you need
 
-- A Linux or macOS machine with a C compiler and `make`.
-- `clang` and `lld` for Tandem to build programs (on Arch:
-  `sudo pacman -S --needed llvm clang`).
+- A Linux x86-64 or macOS (arm64 or x86-64) machine. There is no Windows build;
+  on Windows run inside WSL.
+- The latest Tandem release (Tandem is rolling release: the latest is the
+  supported one).
 - A Discord account, and permission to add a bot to a server you own.
 
-You do not need Node, Bun, npm or Python: the library and the compiler have no
-package manager between them.
+You do not need Node, Bun, npm or Python.
 
-## 2. Build Tandem
+## 2. Install Tandem
+
+One command installs the latest release for the machine:
+
+```sh
+curl -fsSL https://github.com/Unanimous-Inc/tandem/releases/latest/download/install.sh | sh
+tandem --version
+```
+
+The Linux release carries its own clang and linker; the macOS release uses the
+Xcode command-line tools' clang. From a checkout instead, `make` builds
+`bin/tandem` and needs `cc`, `make` and `clang`:
 
 ```sh
 git clone https://github.com/Unanimous-Inc/tandem
@@ -24,7 +35,8 @@ make -j
 ./bin/tandem run examples/01-hello.tdm      # prints a hello line if it worked
 ```
 
-`../tandem/bin/tandem` is the only tool you need from here on.
+`tandem` on `PATH` (or `../tandem/bin/tandem` from a checkout) is the only tool
+you need from here on.
 
 ## 3. Get a token
 
@@ -43,15 +55,18 @@ Keep the token out of the file. Put it in the environment instead:
 export DISCORD_TOKEN='paste-the-token-here'
 ```
 
+Tandem loads a project `.env` at start-up, so putting `DISCORD_TOKEN=...` in a
+git-ignored `.env` also works.
+
 Never commit it, and never paste it into a message, an issue or a screenshot. If
 it has ever been in a file that went into git, reset it in the portal — the old
 one is public.
 
 ## 4. Your first bot
 
-Save this as `my-bot.tdm` anywhere. The import is a path — there is no package
-manager to resolve a bare name — and an absolute path works as well as a
-relative one:
+Save this as `my-bot.tdm` anywhere. This library is not published as a
+Tandem package yet, so the import is a path; an absolute path works as well as
+a relative one:
 
 ```tandem
 // relative, if the file sits in the library checkout as examples/my-bot.tdm

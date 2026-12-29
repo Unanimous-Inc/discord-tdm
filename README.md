@@ -35,10 +35,11 @@ on any of them is the same one-line option.
 
 ## Requirements
 
-- The Tandem compiler, 4.12.0 or newer: `../tandem/bin/tandem` (build it with
-  `make` there, or install a release). This tree is documented against 4.13.0,
-  and CI builds the `v4.13.0` tag; a unit that needs a newer compiler moves the
-  pin in its own commit.
+- The Tandem compiler, 4.13.0 (the current release; Tandem is rolling release
+  and the latest is the supported one). Install it with the release's
+  `install.sh`, or build `../tandem/bin/tandem` with `make` from a checkout.
+  This tree is documented against 4.13.0, and CI builds the `v4.13.0` tag; a
+  unit that needs a newer compiler moves the pin in its own commit.
 - Nothing else. Networking, WebSockets, TLS and the filesystem are in the
   Tandem runtime.
 
