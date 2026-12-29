@@ -7,15 +7,27 @@ prints when it does not.
 
 ## 1. What you need
 
-- A Linux or macOS machine with a C compiler and `make`.
-- `clang` and `lld` for Tandem to build programs (on Arch:
-  `sudo pacman -S --needed llvm clang`).
+- A Linux x86-64 machine, or macOS on Apple silicon or Intel. There is no
+  Windows build; on Windows run Tandem inside WSL.
+- The latest Tandem release (4.13.0; Tandem is rolling release, so the latest
+  is the only supported version).
 - A Discord account, and permission to add a bot to a server you own.
 
-You do not need Node, Bun, npm or Python: the library and the compiler have no
-package manager between them.
+You do not need Node, Bun, npm or Python.
 
-## 2. Build Tandem
+## 2. Install Tandem
+
+```sh
+curl -fsSL https://github.com/Unanimous-Inc/tandem/releases/latest/download/install.sh | sh
+tandem --version
+```
+
+The Linux release carries its own clang and linker; the macOS release uses the
+Xcode command-line tools' clang.
+
+Or build it from a checkout (needs a C compiler and `make`; compiling a
+program also needs `clang` and `lld` today, on Arch
+`sudo pacman -S --needed llvm clang`):
 
 ```sh
 git clone https://github.com/Unanimous-Inc/tandem
@@ -24,7 +36,8 @@ make -j
 ./bin/tandem run examples/01-hello.tdm      # prints a hello line if it worked
 ```
 
-`../tandem/bin/tandem` is the only tool you need from here on.
+`../tandem/bin/tandem` in this repository's instructions is that compiler: the
+release binary on `PATH`, or the checkout's `bin/tandem` if you built one.
 
 ## 3. Get a token
 
@@ -43,15 +56,20 @@ Keep the token out of the file. Put it in the environment instead:
 export DISCORD_TOKEN='paste-the-token-here'
 ```
 
+Tandem loads a project `.env` at start-up, so putting `DISCORD_TOKEN=...` in a
+git-ignored `.env` also works.
+
 Never commit it, and never paste it into a message, an issue or a screenshot. If
 it has ever been in a file that went into git, reset it in the portal — the old
 one is public.
 
 ## 4. Your first bot
 
-Save this as `my-bot.tdm` anywhere. The import is a path — there is no package
-manager to resolve a bare name — and an absolute path works as well as a
-relative one:
+Save this as `my-bot.tdm` anywhere. This library is a checkout and is imported
+by path — an absolute path works as well as a relative one. (Tandem itself
+resolves a bare dependency name such as `"discord-tdm"` through an installed
+package and `package.tdm`, managed by `loki`; this repository is not published
+that way.)
 
 ```tandem
 // relative, if the file sits in the library checkout as examples/my-bot.tdm

@@ -337,7 +337,7 @@ pull request.
 - **Why:** the reference's class is `GuildTemplate` and its `fetchTemplates()` answers a Collection
   keyed by code; the tree's `Template` had no client, so none of the four calls could exist, and
   `createdAt` was the number the reference calls `createdTimestamp`. `GuildTemplatesPattern` is a
-  RegExp in the reference and Tandem has no RegExp, so `resolveTemplateCode` reads the same
+  RegExp in the reference, while `resolveTemplateCode` reads the same
   `discord.new` and `discord.com/template` links by hand and `fetchGuildTemplate` accepts a code or
   a link.
 - **What the cases pin:** `tests/cases/330-guild-templates.tdm` — the fields, the partial payload
@@ -373,7 +373,7 @@ payloads.
   raw payload because the tree has no `IntegrationApplication`/`Application`; `deletable` answers
   false rather than throwing `GuildUncachedMe` when the bot's member is not cached, the way
   `Role.editable` does; `flags` is not frozen because the tree's `BitField` has no `freeze()`;
-  and `InvitesPattern` is a RegExp in the reference while Tandem has no RegExp, so
+  and `InvitesPattern` is a RegExp in the reference while
   `resolveInviteCode` reads the same links by hand.
 - **What the cases pin:** `tests/cases/335-invites.tdm` — the fields, the partial payload, the
   guild/channel resolution, the roles, the flags bitfield, the stage instance and scheduled
